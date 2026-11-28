@@ -171,3 +171,19 @@ importieren · 7. UV als GPU exportieren · 8. Gezielt fixieren/ignorieren ·
 9. PM-Parameter bearbeiten · 10. **Stundenplanerstellung** · 11. Plan-Editor ·
 12. Lösung sichern · 14. Lösung verbessern · 15. Minimale Änderungen (Solver) ·
 18.–20. Klassen- und Lehrerpläne erzeugen · 21. Stammdaten (StD) bearbeiten.
+
+---
+
+## Lizenz
+
+Copyright (c) 2026 Dr. Ansgar Lerner (schulsoftware-KI)
+
+Licensed under the EUPL – das gesamte Repository (Stundenplanprogramm, Vertretungsmodul, Vertretungs-API, App und
+Betriebsskripte) steht unter der **Europäischen Öffentlichen Lizenz (EUPL) v1.2**, siehe [`LICENSE`](LICENSE).
+Alle Sprachfassungen sind gleichwertig; deutsche Fassung:
+https://joinup.ec.europa.eu/collection/eupl/eupl-text-eupl-12
+
+Kurz gesagt: Nutzen, Ändern und Weitergeben sind erlaubt. Wer das Programm in veränderter Form weitergibt oder als Dienst
+anbietet, muss den Quellcode ebenfalls unter der EUPL offenlegen. Das Programm wird ohne Gewähr bereitgestellt (Art. 7 und 8
+der EUPL). Fremde Bestandteile (u. a. Google OR-Tools, ClosedXML, QuestPDF, Npgsql, Microsoft-Pakete) stehen unter ihren
+eigenen Lizenzen.

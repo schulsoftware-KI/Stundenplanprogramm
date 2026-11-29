@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC1111
 # =====================================================================
 #  Vertretung – Testserver einrichten (Ubuntu 24.04 LTS, als root) – PB-1b, Entscheidungen 300, 304, 305, 312–317
 #
@@ -100,6 +101,8 @@ fi
 APT_LOG="$OPT/installieren-apt.log"
 CODENAME="noble"
 ADRESSE=""
+ZEIGT=""        # Ergebnis von adresse_pruefen
+DNS_TEXT=""
 DB_PASSWORT=""
 DB_PORT="5432"
 DB_PASSWORT_NEU=0
@@ -158,19 +161,148 @@ adresse_gueltig() {
     [[ ${#1} -le 253 && "$1" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$ ]]
 }
 
-adresse_zeigt_hierher() {   # $1 = Name → „ok“, „v6“ (fremde IPv6-Adresse) oder „nein“
-    local ip4 a4 a6 eigene6 x
+# dns_adressen NAME → Zeilen „4 <IPv4>“ bzw. „6 <IPv6>“, wie das öffentliche DNS sie kennt (PB-E Befund 1).
+# Nicht über getent: Auf dem VPS steht der eigene Name in /etc/hosts (127.0.1.1 srv….hstgr.cloud) – getent lieferte
+# nur diese Adresse, und die Prüfung schlug sslip.io vor, obwohl das DNS stimmt. Gefragt werden deshalb direkt die
+# DNS-Server, die der Rechner nach außen nutzt (bei systemd-resolved aus /run/systemd/resolve/resolv.conf) – nie ein
+# Resolver auf diesem Rechner (127.0.0.53, dnsmasq …), denn der liest /etc/hosts mit. Antwortet keiner, bleibt getent,
+# aber ohne Adressen dieses Rechners (127.*, 0.0.0.0, ::1).
+dns_adressen() {
+    local antwort
+    if antwort=$(python3 - "$1" "$WURZEL" "${PRUEF_DNS_PORT:-}" <<'PY'
+import os, secrets, socket, struct, sys
+
+name, wurzel, port_text = sys.argv[1], sys.argv[2], sys.argv[3]
+port = int(port_text) if (wurzel and port_text) else 53          # anderer Port nur im Prüfstand
+lokal_erlaubt = bool(wurzel) and os.environ.get("PRUEF_DNS_LOKAL") == "1"
+
+def server_lesen(pfad):
+    erg = []
+    try:
+        with open(pfad, encoding="utf-8", errors="replace") as f:
+            for zeile in f:
+                teile = zeile.split()
+                if len(teile) >= 2 and teile[0] == "nameserver":
+                    erg.append(teile[1])
+    except OSError:
+        pass
+    return erg
+
+def lokal(adresse):   # Resolver auf diesem Rechner (bzw. unlesbar) → nicht fragen
+    a = adresse.split("%", 1)[0]
+    try:
+        if ":" in a:
+            b = socket.inet_pton(socket.AF_INET6, a)
+            return b in (bytes(15) + b"\x01", bytes(16)) or (b[:12] == bytes(10) + b"\xff\xff" and b[12] == 127)
+        return socket.inet_pton(socket.AF_INET, a)[0] in (0, 127)
+    except OSError:
+        return True
+
+server = []
+for pfad in ("/run/systemd/resolve/resolv.conf", "/etc/resolv.conf"):
+    for s in server_lesen(wurzel + pfad):
+        if s not in server and (lokal_erlaubt or not lokal(s)):
+            server.append(s)
+
+def anfrage(kennung, typ):
+    q = b"".join(bytes([len(t)]) + t.encode("ascii") for t in name.rstrip(".").split(".")) + b"\0"
+    return struct.pack(">HHHHHH", kennung, 0x0100, 1, 0, 0, 0) + q + struct.pack(">HH", typ, 1)
+
+def name_ueberspringen(d, pos):
+    while True:
+        laenge = d[pos]
+        if laenge == 0:
+            return pos + 1
+        if laenge & 0xC0 == 0xC0:
+            return pos + 2
+        pos += 1 + laenge
+
+def auswerten(d, kennung, typ):   # → Liste (auch leer) bzw. None = unbrauchbar, weiter warten
+    if len(d) < 12:
+        return None
+    k, flags, qd, an, _, _ = struct.unpack(">HHHHHH", d[:12])
+    if k != kennung or not flags & 0x8000 or flags & 0x0200:
+        return None
+    if flags & 0x000F == 3:
+        return []                     # NXDOMAIN – den Namen gibt es nicht
+    if flags & 0x000F != 0:
+        return None
+    pos = 12
+    for _ in range(qd):
+        pos = name_ueberspringen(d, pos) + 4
+    familie, soll = (socket.AF_INET, 4) if typ == 1 else (socket.AF_INET6, 16)
+    erg = []
+    for _ in range(an):               # auch über CNAME: der Resolver liefert die ganze Kette
+        pos = name_ueberspringen(d, pos)
+        rtyp, rklasse, _, laenge = struct.unpack(">HHIH", d[pos:pos + 10])
+        pos += 10
+        if rtyp == typ and rklasse == 1 and laenge == soll:
+            erg.append(socket.inet_ntop(familie, d[pos:pos + laenge]))
+        pos += laenge
+    return erg
+
+def fragen(server_adresse, typ):
+    try:
+        ziel = socket.getaddrinfo(server_adresse, port, type=socket.SOCK_DGRAM)[0]
+    except (OSError, UnicodeError):
+        return None
+    for _ in range(2):
+        kennung = secrets.randbelow(65535) + 1
+        try:
+            with socket.socket(ziel[0], socket.SOCK_DGRAM) as s:
+                s.settimeout(3)
+                s.connect(ziel[4])
+                s.send(anfrage(kennung, typ))
+                while True:
+                    try:
+                        erg = auswerten(s.recv(4096), kennung, typ)
+                    except (IndexError, struct.error, ValueError):
+                        erg = None
+                    if erg is not None:
+                        return erg
+        except OSError:               # Zeitüberschreitung, nicht erreichbar
+            continue
+    return None
+
+for s in server:
+    v4 = fragen(s, 1)
+    if v4 is None:
+        continue
+    for a in sorted(set(v4)):
+        print("4", a)
+    for a in sorted(set(fragen(s, 28) or [])):
+        print("6", a)
+    sys.exit(0)
+sys.exit(1)
+PY
+    ); then
+        printf '%s\n' "$antwort"
+        return 0
+    fi
+    { getent ahostsv4 "$1" 2>/dev/null | awk '{ print "4 " $1 }' || true
+      getent ahostsv6 "$1" 2>/dev/null | awk '{ print "6 " $1 }' || true
+    } | grep -vE '^4 (127\.|0\.0\.0\.0$)|^6 (::1$|::$|::ffff:)' | LC_ALL=C sort -u || true
+}
+
+# adresse_pruefen NAME → ZEIGT = ok | v6 (eine IPv6-Adresse im DNS gehört nicht zu diesem Server) | nein;
+# DNS_TEXT = die Adressen aus dem DNS (für die Meldung)
+adresse_pruefen() {
+    local ip4 antwort a4 a6 eigene6 x
     ip4=$(oeffentliche_ipv4)
-    a4=$(getent ahostsv4 "$1" 2>/dev/null | awk '{ print $1 }' | LC_ALL=C sort -u || true)
-    if [[ -z "$ip4" ]] || ! grep -qxF "$ip4" <<<"$a4"; then echo nein; return 0; fi
-    a6=$(getent ahostsv6 "$1" 2>/dev/null | awk '{ print $1 }' | grep -v '^::ffff:' | LC_ALL=C sort -u || true)
+    antwort=$(dns_adressen "$1")
+    a4=$(awk '$1 == "4" { print $2 }' <<<"$antwort" | LC_ALL=C sort -u || true)
+    a6=$(awk '$1 == "6" { print $2 }' <<<"$antwort" | LC_ALL=C sort -u || true)
+    DNS_TEXT=$(printf '%s\n%s\n' "$a4" "$a6" | sed '/^$/d' | paste -sd ' ' || true)
+    DNS_TEXT="DNS: ${DNS_TEXT:-keine Adresse}"
+    ZEIGT=nein
+    if [[ -z "$ip4" ]] || ! grep -xF "$ip4" >/dev/null <<<"$a4"; then return 0; fi
     if [[ -n "$a6" ]]; then
         eigene6=$(ip -6 -o addr show scope global 2>/dev/null | awk '{ split($4, a, "/"); print a[1] }' || true)
         for x in $a6; do
-            if ! grep -qxF "$x" <<<"$eigene6"; then echo v6; return 0; fi
+            if ! grep -xF "$x" >/dev/null <<<"$eigene6"; then ZEIGT=v6; return 0; fi
         done
     fi
-    echo ok
+    ZEIGT=ok
 }
 
 # adresse_fragen → ADRESSE
@@ -180,12 +312,14 @@ adresse_fragen() {
     if [[ -n "$ip4" ]]; then info "Öffentliche IPv4-Adresse: $ip4"; else warnung "Keine öffentliche IPv4-Adresse gefunden."; fi
     hn=$(hostname -f 2>/dev/null || hostname 2>/dev/null || true)
     hn="${hn,,}"
-    if [[ "$hn" == *.* ]] && adresse_gueltig "$hn" && [[ "$(adresse_zeigt_hierher "$hn")" == ok ]]; then
+    ZEIGT=nein; DNS_TEXT=""
+    if [[ "$hn" == *.* ]] && adresse_gueltig "$hn"; then adresse_pruefen "$hn"; fi
+    if [[ "$ZEIGT" == ok ]]; then
         vorschlag="$hn"
-        info "Vorschlag: der Name des Servers bei Hostinger – er zeigt öffentlich auf diese Adresse."
+        info "Vorschlag: der Name des Servers bei Hostinger – er zeigt öffentlich auf diese Adresse ($DNS_TEXT)."
     elif [[ -n "$ip4" ]]; then
         vorschlag="${ip4//./-}.sslip.io"
-        info "Der Name des Servers (${hn:-?}) zeigt nicht öffentlich hierher – Vorschlag über sslip.io (kostenlos)."
+        info "Der Name des Servers (${hn:-?}) zeigt nicht öffentlich hierher${DNS_TEXT:+ ($DNS_TEXT)} – Vorschlag über sslip.io (kostenlos)."
         info "Hinweis: Alle Nutzer von sslip.io teilen sich bei Let's Encrypt eine Mengengrenze – klappt es nicht, später"
         info "„vertretung adresse <name>“ mit einem anderen Namen."
     fi
@@ -199,11 +333,12 @@ adresse_fragen() {
             warnung "„$name“ ist kein gültiger Name (Beispiel: srv123456.hstgr.cloud)."
             continue
         fi
-        case "$(adresse_zeigt_hierher "$name")" in
-            ok) ok "$name zeigt auf diesen Server."; break ;;
-            v6) warnung "$name hat eine IPv6-Adresse, die nicht zu diesem Server gehört – Let's Encrypt prüft dann ggf. dort."
+        adresse_pruefen "$name"
+        case "$ZEIGT" in
+            ok) ok "$name zeigt auf diesen Server ($DNS_TEXT)."; break ;;
+            v6) warnung "$name hat eine IPv6-Adresse, die nicht zu diesem Server gehört ($DNS_TEXT) – Let's Encrypt prüft dann ggf. dort."
                 if frage_jn "Trotzdem nehmen?" n; then break; fi ;;
-            *)  warnung "$name zeigt (noch) nicht auf ${ip4:-diesen Server}."
+            *)  warnung "$name zeigt (noch) nicht auf ${ip4:-diesen Server} ($DNS_TEXT)."
                 if frage_jn "Trotzdem nehmen (z. B. weil der DNS-Eintrag gerade erst angelegt wurde)?" n; then break; fi ;;
         esac
     done
@@ -573,22 +708,30 @@ ports_belegt() {   # andere Programme auf 80/443 (z. B. ein Webserver der Vorlag
 }
 
 caddy_einrichten() {   # $1 = Version (für die Vorlage)
-    local vorlage="$1/betrieb/Caddyfile.vorlage" seit
+    local vorlage="$1/betrieb/Caddyfile.vorlage" seit neu
     [[ -f "$vorlage" ]] || fehler "Die Vorlage $vorlage fehlt."
     ports_belegt
     if [[ -f "$CADDYFILE" && ! -f "$CADDYFILE.vor-vertretung" ]] && ! grep 'Vertretung' "$CADDYFILE" >/dev/null; then
         cp -p "$CADDYFILE" "$CADDYFILE.vor-vertretung"
     fi
     seit=$(date +%s)
-    if sed "s/@ADRESSE@/$ADRESSE/g" "$vorlage" | datei_setzen "$CADDYFILE" 644 root:root; then
-        if ! caddy validate --config "$CADDYFILE" --adapter caddyfile > "$OPT/caddy-pruefung.log" 2>&1; then
+    neu=$(mktemp "$OPT/Caddyfile.neu.XXXXXX")
+    sed "s/@ADRESSE@/$ADRESSE/g" "$vorlage" > "$neu"
+    if [[ ! -f "$CADDYFILE" ]] || ! cmp -s "$neu" "$CADDYFILE"; then
+        # Korrektur-Commit: erst prüfen, dann tauschen – ein ungültiges Caddyfile ersetzt nie das laufende.
+        if ! caddy validate --config "$neu" --adapter caddyfile > "$OPT/caddy-pruefung.log" 2>&1; then
+            rm -f -- "$neu"
             tail -n 10 "$OPT/caddy-pruefung.log" | sed 's/^/      /' >&2
-            fehler "Das Caddyfile ist ungültig (Protokoll: $OPT/caddy-pruefung.log)."
+            fehler "Das neue Caddyfile ist ungültig – das bisherige bleibt (Protokoll: $OPT/caddy-pruefung.log)."
         fi
+        datei_setzen "$CADDYFILE" 644 root:root < "$neu" || true
+        rm -f -- "$neu"
         systemctl enable caddy >/dev/null 2>&1 || true
         systemctl reload-or-restart caddy
         geaendert "Caddy für https://$ADRESSE eingerichtet"
     else
+        rm -f -- "$neu"
+        chmod 644 "$CADDYFILE"; chown root:root "$CADDYFILE"
         systemctl enable caddy >/dev/null 2>&1 || true
         if ! systemctl is-active --quiet caddy; then systemctl start caddy; fi
         ok "Caddy: eingerichtet für $ADRESSE"
@@ -634,8 +777,10 @@ ssh_einrichten() {   # $1 = „befehl“ (vertretung ssh-passwort-aus) oder leer
     fi
     info "In $schluessel stehen diese Schlüssel:"
     ssh-keygen -lf "$schluessel" 2>/dev/null | sed 's/^/      /' || true
-    info "Darunter kann ein vorübergehender Schlüssel des Browser-Terminals von Hostinger sein (verschwindet nach etwa"
-    info "einer Minute). Abschalten nur, wenn du dich mit deinem eigenen Schlüssel schon vom PC aus angemeldet hast."
+    info "Darunter kann der vorübergehende Schlüssel des Browser-Terminals (Webkonsole) von Hostinger sein – Kommentar"
+    info "„hostinger-managed-key“. Er bleibt in der Datei stehen und gilt nur bis zu seiner Ablaufzeit (expiry-time); beim"
+    info "nächsten Öffnen legt Hostinger einen neuen an. Abschalten nur, wenn du dich mit deinem eigenen Schlüssel schon"
+    info "vom PC aus angemeldet hast."
     if ! frage_jn "SSH-Passwortanmeldung abschalten (nur noch Schlüssel; das Browser-Terminal geht weiter)?" n; then
         info "SSH: Passwortanmeldung bleibt (später: vertretung ssh-passwort-aus)."
         return 0
@@ -659,27 +804,36 @@ EOF
 #  --adresse NAME
 # ---------------------------------------------------------------------
 adresse_aendern() {
-    local aktiv name="${1:-}"
+    local aktiv alt hosts name="${1:-}"
     aktiv=$(version_aktiv)
     [[ -n "$aktiv" ]] || fehler "Hier ist noch nichts eingerichtet – erst installieren.sh."
-    [[ -n "$name" ]] || fehler "Aufruf: vertretung adresse <name>   (jetzt: $(head -n 1 "$ADRESSDATEI" 2>/dev/null || echo '?'))"
+    alt=$(head -n 1 "$ADRESSDATEI" 2>/dev/null || true)
+    [[ -n "$name" ]] || fehler "Aufruf: vertretung adresse <name>   (jetzt: ${alt:-?})"
     name="${name,,}"; name="${name%.}"
     adresse_gueltig "$name" || fehler "„$name“ ist kein gültiger Name (Beispiel: srv123456.hstgr.cloud)."
     schritt "Adresse ändern"
-    case "$(adresse_zeigt_hierher "$name")" in
-        ok) ok "$name zeigt auf diesen Server." ;;
-        v6) warnung "$name hat eine IPv6-Adresse, die nicht zu diesem Server gehört."
+    info "Öffentliche IPv4-Adresse: $(oeffentliche_ipv4)"
+    adresse_pruefen "$name"
+    case "$ZEIGT" in
+        ok) ok "$name zeigt auf diesen Server ($DNS_TEXT)." ;;
+        v6) warnung "$name hat eine IPv6-Adresse, die nicht zu diesem Server gehört ($DNS_TEXT)."
             frage_jn "Trotzdem nehmen?" n || return 0 ;;
-        *)  warnung "$name zeigt (noch) nicht auf diesen Server."
+        *)  warnung "$name zeigt (noch) nicht auf diesen Server ($DNS_TEXT)."
             frage_jn "Trotzdem nehmen?" n || return 0 ;;
     esac
     ADRESSE="$name"
-    JSON_WERT="$ADRESSE;localhost" json_setzen "$EINSTELLUNGEN" AllowedHosts \
-        || fehler "$EINSTELLUNGEN ist kein reines JSON – AllowedHosts bitte von Hand auf „$ADRESSE;localhost“ setzen."
-    datei_setzen "$ADRESSDATEI" 640 root:"$DIENST_BENUTZER" <<<"$ADRESSE" || true
-    ok "AllowedHosts: $ADRESSE;localhost"
-    systemctl stop "$DIENST" 2>/dev/null || true
-    dienst_starten_pruefen || fehler "Die API startet mit der neuen Adresse nicht (Meldung oben)."
+    hosts=$(json_wert "$EINSTELLUNGEN" AllowedHosts 2>/dev/null || true)
+    if [[ "$ADRESSE" == "$alt" && "$hosts" == "$ADRESSE;localhost" ]]; then
+        # Korrektur-Commit: dieselbe Adresse noch einmal – die API läuft weiter, nur Caddy wird abgeglichen.
+        ok "Adresse unverändert ($ADRESSE), AllowedHosts stimmt – die API läuft ohne Neustart weiter."
+    else
+        JSON_WERT="$ADRESSE;localhost" json_setzen "$EINSTELLUNGEN" AllowedHosts \
+            || fehler "$EINSTELLUNGEN ist kein reines JSON – AllowedHosts bitte von Hand auf „$ADRESSE;localhost“ setzen."
+        datei_setzen "$ADRESSDATEI" 640 root:"$DIENST_BENUTZER" <<<"$ADRESSE" || true
+        ok "AllowedHosts: $ADRESSE;localhost"
+        systemctl stop "$DIENST" 2>/dev/null || true
+        dienst_starten_pruefen || fehler "Die API startet mit der neuen Adresse nicht (Meldung oben)."
+    fi
     caddy_einrichten "$aktiv"
     if (( HTTPS_OK )); then ok "Fertig: https://$ADRESSE"; fi
 }
@@ -758,7 +912,7 @@ einrichten() {
     if (( NEUE_PASSPHRASE )); then pass=$(cat "$PASSPHRASE"); fi
     if [[ -n "$push" || -n "$pass" ]]; then
         info "Diese Werte erscheinen nur jetzt (später: vertretung schluessel):"
-        geheimnisse_zeigen "$push" "$pass"
+        geheimnisse_zeigen "$ADRESSE" "$push" "$pass"
     fi
     konten=$(anzahl_konten)
     if [[ "$konten" == "0" ]]; then

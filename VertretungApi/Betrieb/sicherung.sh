@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC1111
 # =====================================================================
 #  Verschlüsselte Sicherung der Klassenbuch-Datenbank (PostgreSQL, Linux) – Phase 5.1, ergänzt in PB-1b
 #
@@ -29,6 +30,8 @@
 #  der Datenbank sein. SICHERUNG_ZUSATZ (Buchstaben, Ziffern, Bindestriche) hängt einen Zusatz an den
 #  Dateinamen an, z. B. „vor-update-3c6118d“ (Betrieb/linux/aktualisieren.sh).
 #  Ausführen als Eigentümer des Sicherungsordners (Testserver: Benutzer „vertretung“ – „vertretung sicherung“).
+#  --pruefen vermerkt jeden Lauf (Zeit, ok/fehler, Datei) in .letzte-pruefung im Sicherungsordner – „vertretung status“
+#  zeigt so auch einen Test von Hand (PB-E Befund 8).
 #
 #  Zeitplan: auf dem Testserver systemd-Timer (Betrieb/linux/vertretung-sicherung.timer, täglich 01:30;
 #  vertretung-pruefung.timer, monatlich --pruefen). Ohne systemd z. B. per crontab des sichernden Benutzers:
@@ -50,7 +53,11 @@ else
     EINSTELLUNGSDATEI=""
 fi
 if [[ -n "$EINSTELLUNGSDATEI" ]]; then
-    set -a; . "$EINSTELLUNGSDATEI"; set +a
+    set -a
+    # Die Datei wechselt je Server (nur Zuweisungen NAME=wert) – shellcheck kann ihr nicht folgen.
+    # shellcheck source=/dev/null
+    . "$EINSTELLUNGSDATEI"
+    set +a
 fi
 
 export PGDATABASE="${PGDATABASE:-vertretung}"
@@ -67,8 +74,10 @@ info()   { echo "$(date '+%F %T') $*"; }
 AUFRAEUMEN=()
 DB_LOESCHEN=""
 GPG_TMP=""
+PRUEFUNG_DATEI=""   # PB-E Befund 8: Sicherung, die --pruefen gerade testet (scheitert der Test, vermerkt die Falle „fehler“)
 aufraeumen() {
     local rc=$?
+    if [[ -n "$PRUEFUNG_DATEI" && $rc -ne 0 ]]; then pruefung_vermerken fehler "$PRUEFUNG_DATEI"; fi
     if [[ -n "$DB_LOESCHEN" ]]; then dropdb --if-exists "$DB_LOESCHEN" >/dev/null 2>&1 || true; fi
     if [[ -n "$GPG_TMP" ]] && command -v gpgconf >/dev/null; then
         gpgconf --homedir "$GPG_TMP" --kill gpg-agent >/dev/null 2>&1 || true
@@ -104,6 +113,18 @@ if ! flock -n 9; then
     info "Eine andere Sicherung bzw. Prüfung läuft gerade – warte (höchstens 30 Minuten) …"
     flock -w 1800 9 || fehler "Die andere Sicherung läuft seit über 30 Minuten – bitte nachsehen."
 fi
+
+# PB-E Befund 8: letzten Rücksicherungstest vermerken – eine Zeile „<Sekunden seit 1970> ok|fehler <Dateiname>“ in
+# $ORDNER/.letzte-pruefung (für „vertretung status“). Ein Fehler beim Vermerken bricht nichts ab.
+pruefung_vermerken() {   # $1 = ok|fehler, $2 = Sicherung
+    local tmp
+    tmp=$(mktemp "$ORDNER/.letzte-pruefung.XXXXXX" 2>/dev/null) || return 0
+    if printf '%s %s %s\n' "$(date +%s)" "$1" "$(basename "$2")" > "$tmp" && mv -f "$tmp" "$ORDNER/.letzte-pruefung"; then
+        return 0
+    fi
+    rm -f -- "$tmp"
+    return 0
+}
 
 entschluesseln() {   # $1 = Sicherung, $2 = Ziel
     "${GPG[@]}" --decrypt --output "$2" "$1" \
@@ -152,6 +173,7 @@ pruefen() {
     [[ -n "$datei" ]] || fehler "Keine Sicherung in $ORDNER gefunden."
     [[ -f "$datei" ]] || fehler "Die Sicherung $datei gibt es nicht."
     info "Prüfe $datei"
+    PRUEFUNG_DATEI="$datei"
 
     local tmp
     tmp=$(mktemp -d)
@@ -167,6 +189,8 @@ pruefen() {
     local benutzer
     benutzer=$(zaehlen "$PRUEFDB")
     [[ "$benutzer" =~ ^[0-9]+$ && "$benutzer" -gt 0 ]] || fehler "Die Rücksicherung enthält keine Konten – Sicherung unbrauchbar?"
+    pruefung_vermerken ok "$datei"
+    PRUEFUNG_DATEI=""
     info "Rücksicherungstest in Ordnung. Testdatenbank wird gelöscht."
 }
 

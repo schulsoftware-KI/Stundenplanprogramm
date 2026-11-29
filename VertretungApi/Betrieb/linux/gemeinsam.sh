@@ -3,7 +3,7 @@
 #  Vertretung – gemeinsame Teile der Linux-Skripte (Testserver, PB-1b)
 #
 #  Wird von installieren.sh, aktualisieren.sh und dem Befehl „vertretung“ eingelesen – nicht direkt starten.
-#  shellcheck (PB-E Befund 13): SC1111 ist für die ganze Datei aus – die deutschen Anführungszeichen in den Meldungen
+#  Hinweis zu shellcheck (PB-E Befund 13): SC1111 ist für die ganze Datei aus – die deutschen Anführungszeichen in den Meldungen
 #  sind gewollt. Variablen, die nur die einbindenden Skripte lesen, tragen je eine Direktive gegen SC2034.
 #  Prüfen: shellcheck -S warning -x /opt/vertretung/aktuell/betrieb/*.sh /opt/vertretung/aktuell/betrieb/vertretung
 #  Aufbau auf dem Server (Entscheidungen 300, 312–317):

@@ -1,0 +1,126 @@
+# TS-1 Rechtetabelle (Stufe 1 "Tor"): je Zeile ein Aufruf der API, je Spalte ein Zugang. Erklaerung: LIESMICH.md.
+# Werte: + Tor offen (alles ausser 401/403/429/5xx) | 401 | 403 = Ablehnung durch das Tor (ohne Antworttext)
+#        403A = Ablehnung in der Aktion (403 mit Text "fehler") | - = nicht ausfuehren | Endung E = nur Entwicklung
+#        (im Echt-/Probebetrieb 404). Koerper: leer = keiner | kaputt = unlesbares JSON (400 vor der Aktion) | sonst JSON.
+# Platzhalter im Pfad: {heute} {schuljahr} aus TS_daten.json. Kein Semikolon im Koerper. Nur ASCII.
+methode;pfad;koerper;anonym;desktop;desktop_falsch;admin;lehrer;klassenltg;stufenkoord;schueler_si;schueler_sii;hinweis
+GET;api/gesundheit;;+;+;+;+;+;+;+;+;+;Lebenszeichen ohne Anmeldung
+GET;api/auth/optionen;;+;+;+;+;+;+;+;+;+;ohne Anmeldung (Schulname, Betriebsart)
+POST;api/auth/login;kaputt;+;+;+;+;+;+;+;+;+;ohne Anmeldung - unlesbarer Koerper -> 400
+POST;api/auth/login/code;kaputt;+;+;+;+;+;+;+;+;+;ohne Anmeldung - unlesbarer Koerper -> 400
+POST;api/auth/passwort;kaputt;401;401;401;+;+;+;+;+;+;jedes Konto (eigenes Passwort)
+GET;api/auth/me;;401;401;401;+;+;+;+;+;+;jedes Konto
+POST;api/auth/ueberall-abmelden;;401;401;401;-;-;-;-;-;-;aendert den Stempel - nur ohne Anmeldung pruefen
+POST;api/auth/abmelden/ts-gibt-es-nicht;;401;401;401;+;403;403;403;403;403;nur Admin - unbekanntes Konto -> 404
+POST;api/auth/seed-konten;;401E;-E;401E;401E;401E;401E;401E;401E;401E;nur Entwicklung - Schluessel vor allem anderen (im Aufbau mit Schluessel ausgefuehrt)
+GET;api/auth/zweiter-faktor;;401;401;401;+;+;+;+;403;403;Personal
+POST;api/auth/zweiter-faktor/beginnen;kaputt;401;401;401;+;+;+;+;403;403;Personal
+POST;api/auth/zweiter-faktor/einrichten;kaputt;401;401;401;+;+;+;+;403;403;Personal
+POST;api/auth/zweiter-faktor/codes;kaputt;401;401;401;+;+;+;+;403;403;Personal
+POST;api/auth/zweiter-faktor/ausschalten;kaputt;401;401;401;+;+;+;+;403;403;Personal
+GET;api/auskunft/schueler/999999;;401;401;401;+;403;403;403;403;403;Art. 15 nur Admin - unbekannt -> 404
+GET;api/auskunft/konto/999999;;401;401;401;+;403;403;403;403;403;Art. 15 nur Admin - unbekannt -> 404
+GET;api/berichte/unterrichte?klasse=05A;;401;401;401;+;403A;+;403A;403;403;Admin bzw. KL/SK der Klasse (Pruefung in der Aktion)
+GET;api/berichte/klassenbuch?klasse=05A;;401;401;401;+;403A;+;403A;403;403;PDF - Admin bzw. KL/SK der Klasse (46)
+GET;api/berichte/kursheft?unr=101&lehrer=L1;;401;401;401;+;+;+;403A;403;403;PDF - Lehrkraft des Unterrichts, KL/SK, Admin (46)
+GET;api/berichte/protokoll;;401;401;401;+;403A;403A;403A;403;403;Download-Protokoll nur Admin (Pruefung in der Aktion)
+GET;api/berichte/fehlzeiten-csv/pruefen?klasse=05A;;401;401;401;+;403A;+;403A;403;403;Admin bzw. KL/SK der Klasse (46)
+GET;api/berichte/fehlzeiten-csv?klasse=05A;;401;401;401;+;403A;+;403A;403;403;CSV - Admin bzw. KL/SK der Klasse (46)
+POST;api/berichte/archiv;{};401;401;401;+;403A;403A;403A;403;403;Jahresarchiv nur Admin (Pruefung in der Aktion) - ohne Kennwort -> 400
+GET;api/einstellungen;;401;401;401;+;403;403;403;403;403;nur Admin
+GET;api/einstellungen/protokoll;;401;401;401;+;403;403;403;403;403;nur Admin
+PUT;api/einstellungen;kaputt;401;401;401;+;403;403;403;403;403;nur Admin
+GET;api/einstellungen/gruende;;401;401;401;+;403;403;403;403;403;nur Admin
+POST;api/einstellungen/gruende-entfernen;kaputt;401;401;401;+;403;403;403;403;403;nur Admin
+GET;api/eintraege/stunde?datum={heute}&stunde=1&unr=101&lehrer=L1;;401;401;401;+;+;+;403A;403;403;Stunde von L1 in 05A - KL/SK nur zustaendig
+POST;api/eintraege/stunde;kaputt;401;401;401;+;+;+;+;403;403;Personal
+POST;api/eintraege/schueler/999999;kaputt;401;401;401;+;+;+;+;403;403;Personal
+PUT;api/eintraege/999999;kaputt;401;401;401;+;+;+;+;403;403;Personal
+DELETE;api/eintraege/999999;;401;401;401;+;+;+;+;403;403;Personal - unbekannt -> 404
+GET;api/eintraege/999999/historie;;401;401;401;+;+;+;+;403;403;Personal - unbekannt -> 404
+GET;api/eintraege/schueler/999999;;401;401;401;+;+;+;+;403;403;Personal - unbekannt -> 404
+GET;api/eintraege/klasse/05A;;401;401;401;+;403A;+;403A;403;403;Admin bzw. KL/SK der Klasse
+GET;api/eintraege/unterricht?unr=101&lehrer=L1;;401;401;401;+;+;+;403A;403;403;Lehrkraft des Unterrichts bzw. Admin
+GET;api/fehlzeiten/zeitraeume;;401;401;401;+;+;+;+;+;+;jedes Konto (auch Schueler)
+GET;api/fehlzeiten/rechte;;401;401;401;+;+;+;+;403;403;Personal
+GET;api/fehlzeiten/nicht-erfasst?ansicht=ich;;401;401;401;403A;+;+;+;403;403;eigene Stunden - Admin ohne Kuerzel
+GET;api/fehlzeiten/nicht-erfasst?ansicht=zustaendig;;401;401;401;403A;403A;+;+;403;403;nur KL/SK
+GET;api/fehlzeiten/nicht-erfasst?ansicht=alle;;401;401;401;+;403A;403A;403A;403;403;nur Admin
+GET;api/fehlzeiten/unterrichte;;401;401;401;+;+;+;+;403;403;Personal
+GET;api/fehlzeiten/unterricht?unr=101&lehrer=L1;;401;401;401;+;+;+;403A;403;403;Lehrkraft des Unterrichts bzw. Admin
+GET;api/fehlzeiten/klasse/05A;;401;401;401;+;403A;+;403A;403;403;Admin bzw. KL/SK der Klasse
+GET;api/fehlzeiten/offen/05A;;401;401;401;+;403A;+;403A;403;403;Admin bzw. KL/SK der Klasse
+GET;api/fehlzeiten/schueler/999999;;401;401;401;+;+;+;+;403;403;Personal - unbekannt -> 404
+GET;api/fehlzeiten/ich;;401;401;401;403;403;403;403;+;+;nur Schueler
+POST;api/fehlzeiten/schueler/999999/entschuldigung;kaputt;401;401;401;+;+;+;+;403;403;Personal
+DELETE;api/fehlzeiten/entschuldigung/999999;;401;401;401;+;+;+;+;403;403;Personal - unbekannt -> 404
+PUT;api/fehlzeiten/eintrag/999999;kaputt;401;401;401;+;+;+;+;403;403;Personal
+POST;api/grundplan/push;kaputt;401;+;401;401;401;401;401;401;401;Desktop-Schnittstelle - Schluessel vor dem Koerper
+GET;api/grundplan/veroeffentlicht?schuljahr={schuljahr};;401;+;401;401;401;401;401;401;401;Desktop-Schnittstelle
+GET;api/grundplan/versionen;;401;401;401;+;+;+;+;403;403;PlanLesen (nur Personal)
+GET;api/grundplan/kalender;;401;401;401;+;+;+;+;403;403;PlanLesen (nur Personal)
+GET;api/grundplan/slots;;401;401;401;+;+;+;+;403;403;PlanLesen (nur Personal)
+GET;api/hausaufgaben/ich;;401;401;401;403;403;403;403;+;+;nur Schueler
+GET;api/jahresablauf;;401;401;401;+;403;403;403;403;403;nur Admin
+POST;api/jahresablauf/abschliessen;kaputt;401;401;401;+;403;403;403;403;403;nur Admin
+POST;api/jahresablauf/oeffnen;kaputt;401;401;401;+;403;403;403;403;403;nur Admin
+POST;api/jahresablauf/neues-schuljahr;kaputt;401;401;401;+;403;403;403;403;403;nur Admin
+GET;api/jahresablauf/zustaendigkeiten;;401;401;401;+;403;403;403;403;403;nur Admin
+POST;api/jahresablauf/zustaendigkeiten;kaputt;401;401;401;+;403;403;403;403;403;nur Admin
+POST;api/jahresablauf/archiv;kaputt;401;401;401;+;403;403;403;403;403;nur Admin
+GET;api/jahresablauf/archiv/auftrag;;401;401;401;+;403;403;403;403;403;nur Admin
+DELETE;api/jahresablauf/archiv/auftrag;;401;401;401;+;403;403;403;403;403;nur Admin - ohne Auftrag ohne Wirkung
+GET;api/jahresablauf/archiv/datei;;401;401;401;+;403;403;403;403;403;nur Admin - ohne Archiv -> 404
+POST;api/jahresablauf/archiv/bestaetigen;kaputt;401;401;401;+;403;403;403;403;403;nur Admin
+POST;api/jahresablauf/loeschen;kaputt;401;401;401;+;403;403;403;403;403;nur Admin
+GET;api/klassenbuch/stunde?datum={heute}&stunde=1&unr=101&lehrer=L1;;401;401;401;+;+;+;403A;403;403;Stundenblatt von L1 in 05A - KL/SK nur zustaendig
+PUT;api/klassenbuch/stunde;kaputt;401;401;401;+;+;+;+;403;403;Personal
+GET;api/klassenbuch/stunde/historie?datum={heute}&stunde=1&unr=101&lehrer=L1;;401;401;401;+;+;+;403A;403;403;Verlauf des Stundenblatts - wie Stundenblatt
+GET;api/klassenbuch/gruppen;;401;401;401;+;+;+;+;403;403;Personal
+GET;api/klassenbuch/gruppe;;401;401;401;+;+;+;+;403;403;Personal - ohne Gruppe -> 400
+PUT;api/klassenbuch/gruppe;kaputt;401;401;401;+;+;+;+;403;403;Personal
+GET;api/klassenbuch/themen?unr=101&lehrer=L1;;401;401;401;+;+;+;403A;403;403;Lehrkraft des Unterrichts bzw. Admin
+PUT;api/klassenbuch/sichtbarkeit;kaputt;401;401;401;+;+;+;+;403;403;Personal
+GET;api/konten/rechte;;401;401;401;+;403;+;+;403;403;Admin, KL, SK
+GET;api/konten;;401;401;401;+;403;+;+;403;403;Admin, KL, SK (KL/SK nur Schuelerkonten ihrer Zustaendigkeit)
+GET;api/konten/999999;;401;401;401;+;403;+;+;403;403;Admin, KL, SK - unbekannt -> 404
+POST;api/konten/999999/passwort;;401;401;401;+;403;+;+;403;403;Zuruecksetzen: Admin, KL, SK - unbekannt -> 404
+POST;api/konten;kaputt;401;401;401;+;403;403;403;403;403;nur Admin
+PUT;api/konten/999999;kaputt;401;401;401;+;403;403;403;403;403;nur Admin
+POST;api/konten/999999/sperren;;401;401;401;+;403;+;+;403;403;Admin, KL, SK - unbekannt -> 404
+POST;api/konten/999999/entsperren;;401;401;401;+;403;+;+;403;403;Admin, KL, SK - unbekannt -> 404
+POST;api/konten/999999/abmelden;;401;401;401;+;403;403;403;403;403;nur Admin - unbekannt -> 404
+POST;api/konten/999999/zweiter-faktor/zuruecksetzen;;401;401;401;+;403;403;403;403;403;nur Admin - unbekannt -> 404
+DELETE;api/konten/999999;;401;401;401;+;403;403;403;403;403;nur Admin - unbekannt -> 404
+GET;api/konten/protokoll;;401;401;401;+;403;403;403;403;403;nur Admin
+GET;api/konten/sammel/uebersicht;;401;401;401;+;403;403;403;403;403;nur Admin
+POST;api/konten/sammel;kaputt;401;401;401;+;403;403;403;403;403;nur Admin
+GET;api/konten/schild-vorschlaege;;401;401;401;+;403;403;403;403;403;nur Admin
+POST;api/konten/schild-vorschlaege;kaputt;401;401;401;+;403;403;403;403;403;nur Admin
+POST;api/plan/push;kaputt;401;+;401;401;401;401;401;401;401;Desktop-Schnittstelle - Schluessel vor dem Koerper
+GET;api/plan/tage;;401;401;401;+;403;403;403;403;403;nur Admin
+GET;api/plan/tag?datum={heute};;401;401;401;+;403;403;403;403;403;nur Admin
+GET;api/plan/lehrer/L1?datum={heute};;401;401;401;+;+;+;403;403;403;eigenes Kuerzel bzw. Admin - Tor [Authorize], Forbid() in der Aktion (ohne Text)
+GET;api/plan/klasse/05A?datum={heute};;401;401;401;+;+;+;+;403;403;PlanLesen (nur Personal)
+GET;api/schild/rueckweg;;401;401;401;+;403;403;403;403;403;nur Admin
+POST;api/schild/rueckweg/code;kaputt;401;401;401;+;403;403;403;403;403;nur Admin
+DELETE;api/schild/rueckweg/code;;401;401;401;+;403;403;403;403;403;nur Admin - ohne Code ohne Wirkung
+POST;api/schild/rueckweg/abruf;kaputt;401;+;401;401;401;401;401;401;401;Desktop-Schnittstelle
+POST;api/schild/rueckweg/datei;kaputt;401;+;401;401;401;401;401;401;401;Desktop-Schnittstelle
+GET;api/schild/status;;401;+;401;401;401;401;401;401;401;Desktop-Schnittstelle
+POST;api/schild/import;kaputt;401;+;401;401;401;401;401;401;401;Desktop-Schnittstelle
+POST;api/schild/seed-entfernen;;401E;-E;401E;401E;401E;401E;401E;401E;401E;nur Entwicklung - wuerde alle Pseudo-Schueler entfernen
+GET;api/schild/protokolle;;401;401;401;+;403;403;403;403;403;nur Admin
+POST;api/seed/pseudodaten;;401E;-E;401E;401E;401E;401E;401E;401E;401E;nur Entwicklung - im Aufbau mit Schluessel ausgefuehrt
+GET;api/lerngruppen;;401;401;401;+;+;+;+;403;403;Personal
+GET;api/lerngruppen/999999/schueler;;401;401;401;+;+;+;+;403;403;Personal - unbekannt -> 404
+GET;api/schueler;;401;401;401;+;+;+;+;403;403;Personal (alle Schueler, Befund B4)
+GET;api/schueler/999999;;401;401;401;+;+;+;+;403;403;Personal - unbekannt -> 404
+GET;api/woche/auswahl;;401;401;401;+;+;+;+;403;403;PlanLesen (nur Personal)
+GET;api/woche/lehrer/L1;;401;401;401;+;+;+;+;403;403;PlanLesen (nur Personal)
+GET;api/woche/klasse/05A;;401;401;401;+;+;+;+;403;403;PlanLesen (nur Personal)
+GET;api/woche/gruppe/DL1_Q1_L2;;401;401;401;+;+;+;+;403;403;PlanLesen (nur Personal)
+GET;api/woche/schueler/999999;;401;401;401;+;+;+;+;403;403;Personal - unbekannt -> 404
+GET;api/woche/ich;;401;401;401;+;+;+;+;+;+;jedes Konto (eigener Plan, Admin ohne Kuerzel -> 404)
+GET;api/zugriffe/anmeldungen;;401;401;401;+;403;403;403;403;403;nur Admin
+GET;api/zugriffe/ansichten;;401;401;401;+;403;403;403;403;403;nur Admin

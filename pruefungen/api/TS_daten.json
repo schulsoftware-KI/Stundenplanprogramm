@@ -1,0 +1,65 @@
+{
+  "hinweis": "Fester Datenstand der Testsammlung TS (nur Wegwerf-API in der Entwicklung, nur erfundene Daten). TS.ps1 baut daraus die Desktop-Schnittstelle nach (api/grundplan/push, api/plan/push), danach seed/pseudodaten und auth/seed-konten. TS_rechte.csv nutzt: Klassen 05A/07A, Stufe Q1, UNr 101 (L1, D, 05A, Montag 1. Stunde), Kurs DL1_Q1_L2. Wer hier etwas aendert, prueft diese Stellen.",
+  "schuljahr": "2026/27",
+  "heute": "2026-11-30",
+  "kalender": {
+    "start": "2026-09-02",
+    "ende": "2027-07-16",
+    "rasterTage": ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag"],
+    "freieZeiten": [
+      { "typ": "Ferien", "von": "2026-10-17", "bis": "2026-10-31", "bezeichnung": "Herbstferien" },
+      { "typ": "Ferien", "von": "2026-12-23", "bis": "2027-01-06", "bezeichnung": "Weihnachtsferien" },
+      { "typ": "Ferien", "von": "2027-03-22", "bis": "2027-04-03", "bezeichnung": "Osterferien" }
+    ]
+  },
+  "grundplan": {
+    "gueltigAb": "2026-09-02",
+    "bezeichnung": "TS-Plan",
+    "stunden": [
+      { "tag": "Montag",     "stunde": 1, "unr": 101, "lehrer": "L1", "fach": "D",    "klasse": "05A" },
+      { "tag": "Montag",     "stunde": 1, "unr": 103, "lehrer": "L3", "fach": "E",    "klasse": "07A" },
+      { "tag": "Montag",     "stunde": 1, "unr": 201, "lehrer": "L2", "fach": "D L1", "klasse": "Q1", "kurs": "DL1_Q1_L2" },
+      { "tag": "Montag",     "stunde": 2, "unr": 104, "lehrer": "L4", "fach": "M",    "klasse": "05A" },
+      { "tag": "Montag",     "stunde": 2, "unr": 105, "lehrer": "L3", "fach": "BI",   "klasse": "07A" },
+      { "tag": "Montag",     "stunde": 2, "unr": 202, "lehrer": "L2", "fach": "E G1", "klasse": "Q1", "kurs": "EG1_Q1_L2" },
+      { "tag": "Montag",     "stunde": 3, "unr": 102, "lehrer": "L1", "fach": "E",    "klasse": "05A" },
+      { "tag": "Montag",     "stunde": 3, "unr": 106, "lehrer": "L4", "fach": "D",    "klasse": "07A" },
+      { "tag": "Montag",     "stunde": 4, "unr": 203, "lehrer": "L4", "fach": "M G1", "klasse": "Q1", "kurs": "MG1_Q1_L4" },
+      { "tag": "Dienstag",   "stunde": 1, "unr": 104, "lehrer": "L4", "fach": "M",    "klasse": "05A" },
+      { "tag": "Dienstag",   "stunde": 1, "unr": 103, "lehrer": "L3", "fach": "E",    "klasse": "07A" },
+      { "tag": "Dienstag",   "stunde": 1, "unr": 201, "lehrer": "L2", "fach": "D L1", "klasse": "Q1", "kurs": "DL1_Q1_L2" },
+      { "tag": "Dienstag",   "stunde": 2, "unr": 101, "lehrer": "L1", "fach": "D",    "klasse": "05A" },
+      { "tag": "Dienstag",   "stunde": 2, "unr": 106, "lehrer": "L4", "fach": "D",    "klasse": "07A" },
+      { "tag": "Dienstag",   "stunde": 2, "unr": 202, "lehrer": "L2", "fach": "E G1", "klasse": "Q1", "kurs": "EG1_Q1_L2" },
+      { "tag": "Dienstag",   "stunde": 3, "unr": 102, "lehrer": "L1", "fach": "E",    "klasse": "05A" },
+      { "tag": "Dienstag",   "stunde": 3, "unr": 105, "lehrer": "L3", "fach": "BI",   "klasse": "07A" },
+      { "tag": "Dienstag",   "stunde": 3, "unr": 203, "lehrer": "L4", "fach": "M G1", "klasse": "Q1", "kurs": "MG1_Q1_L4" },
+      { "tag": "Mittwoch",   "stunde": 1, "unr": 101, "lehrer": "L1", "fach": "D",    "klasse": "05A" },
+      { "tag": "Mittwoch",   "stunde": 1, "unr": 106, "lehrer": "L4", "fach": "D",    "klasse": "07A" },
+      { "tag": "Mittwoch",   "stunde": 1, "unr": 201, "lehrer": "L2", "fach": "D L1", "klasse": "Q1", "kurs": "DL1_Q1_L2" },
+      { "tag": "Donnerstag", "stunde": 1, "unr": 102, "lehrer": "L1", "fach": "E",    "klasse": "05A" },
+      { "tag": "Donnerstag", "stunde": 1, "unr": 103, "lehrer": "L3", "fach": "E",    "klasse": "07A" },
+      { "tag": "Donnerstag", "stunde": 1, "unr": 203, "lehrer": "L4", "fach": "M G1", "klasse": "Q1", "kurs": "MG1_Q1_L4" },
+      { "tag": "Freitag",    "stunde": 1, "unr": 104, "lehrer": "L4", "fach": "M",    "klasse": "05A" },
+      { "tag": "Freitag",    "stunde": 1, "unr": 105, "lehrer": "L3", "fach": "BI",   "klasse": "07A" },
+      { "tag": "Freitag",    "stunde": 1, "unr": 202, "lehrer": "L2", "fach": "E G1", "klasse": "Q1", "kurs": "EG1_Q1_L2" }
+    ]
+  },
+  "vertretungstag": {
+    "datum": "2026-11-30",
+    "eintraege": [
+      { "stunde": 1, "klassen": "07A", "fach": "E",  "lehrer": "L4", "originalLehrer": "L3", "art": "Vertretung", "status": "Vertreten", "grund": "Fortbildung",     "bemerkung": "TS: Vertretung", "fachgerecht": true, "unr": 103, "grundUnr": 103 },
+      { "stunde": 2, "klassen": "07A", "fach": "BI", "lehrer": null, "originalLehrer": "L3", "art": "Entfall",    "status": "Entfall",   "grund": "Fortbildung",     "bemerkung": "TS: Entfall",    "fachgerecht": null, "unr": 105, "grundUnr": 105 },
+      { "stunde": 3, "klassen": "05A", "fach": "E",  "lehrer": "L3", "originalLehrer": "L1", "art": "Vertretung", "status": "Vertreten", "grund": "Dienstbefreiung", "bemerkung": "TS: Vertretung", "fachgerecht": true, "unr": 102, "grundUnr": 102 }
+    ]
+  },
+  "zugaenge": {
+    "hinweis": "Testkonten aus api/auth/seed-konten (nur Entwicklung, Passwoerter stehen im Code von AuthController.SeedKonten).",
+    "admin":        { "benutzername": "admin", "passwort": "admin123",    "rolle": "Admin" },
+    "lehrer":       { "benutzername": "L1",    "passwort": "lehrer123",   "rolle": "Lehrer" },
+    "klassenltg":   { "benutzername": "kl05A", "passwort": "kl123",       "rolle": "Klassenlehrer" },
+    "stufenkoord":  { "benutzername": "koQ1",  "passwort": "ko123",       "rolle": "Stufenkoordination" },
+    "schueler_si":  { "benutzername": "s05A",  "passwort": "schueler123", "rolle": "Schueler" },
+    "schueler_sii": { "benutzername": "sQ1",   "passwort": "schueler123", "rolle": "Schueler" }
+  }
+}

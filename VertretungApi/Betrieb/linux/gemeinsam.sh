@@ -1,8 +1,11 @@
-# shellcheck shell=bash
+# shellcheck shell=bash disable=SC1111
 # =====================================================================
 #  Vertretung – gemeinsame Teile der Linux-Skripte (Testserver, PB-1b)
 #
 #  Wird von installieren.sh, aktualisieren.sh und dem Befehl „vertretung“ eingelesen – nicht direkt starten.
+#  shellcheck (PB-E Befund 13): SC1111 ist für die ganze Datei aus – die deutschen Anführungszeichen in den Meldungen
+#  sind gewollt. Variablen, die nur die einbindenden Skripte lesen, tragen je eine Direktive gegen SC2034.
+#  Prüfen: shellcheck -S warning -x /opt/vertretung/aktuell/betrieb/*.sh /opt/vertretung/aktuell/betrieb/vertretung
 #  Aufbau auf dem Server (Entscheidungen 300, 312–317):
 #    /opt/vertretung/quelle                Klon des öffentlichen Repos (root; nur VertretungApi, ohne alte Inhalte)
 #    /opt/vertretung/versionen/<zeit>_<c>  gebaute Version: app/ (Programm), betrieb/ (Skripte und Units aus
@@ -32,14 +35,22 @@ BAU_LOG="$OPT/bau.log"
 ETC="$WURZEL/etc/vertretung"
 EINSTELLUNGEN="$ETC/appsettings.Production.json"
 SICHERUNG_CONF="$ETC/sicherung.conf"
+# Die Direktiven gegen SC2034 (hier und unten) stehen bei Variablen, die nur die einbindenden Skripte lesen.
+# shellcheck disable=SC2034
 PASSPHRASE="$ETC/sicherung-passphrase"
+# shellcheck disable=SC2034
 PGPASS="$ETC/pgpass"
+# shellcheck disable=SC2034
 ADRESSDATEI="$ETC/adresse"
 SICHERUNGEN="$WURZEL/var/backups/vertretung"
+# Letzter Rücksicherungstest – schreibt sicherung.sh --pruefen (Timer und „vertretung pruefen“, PB-E Befund 8)
+# shellcheck disable=SC2034
+PRUEFVERMERK="$SICHERUNGEN/.letzte-pruefung"
 DIENST_HEIM="$WURZEL/var/lib/vertretung"
 BAU_HEIM="$WURZEL/var/lib/vertretung-bau"
 SYSTEMD_ORDNER="$WURZEL/etc/systemd/system"
 BEFEHL="$WURZEL/usr/local/bin/vertretung"
+# shellcheck disable=SC2034
 CADDYFILE="$WURZEL/etc/caddy/Caddyfile"
 SPERRORDNER="$WURZEL/run/lock"
 
@@ -47,6 +58,7 @@ DIENST="vertretung.service"
 DIENST_BENUTZER="vertretung"
 BAU_BENUTZER="vertretung-bau"
 DB_NAME="vertretung"
+# shellcheck disable=SC2034
 DB_ROLLE="vertretung"
 PG_VERSION=17
 if [[ -n "$WURZEL" ]]; then PG_VERSION="${PRUEF_PG_VERSION:-17}"; fi   # Prüfstand: PostgreSQL 16 im Chat
@@ -127,7 +139,7 @@ a = string.ascii_letters + string.digits
 print("".join(secrets.choice(a) for _ in range(int(sys.argv[1]))))' "$1"
 }
 
-# Passphrase der Sicherung: 5 Gruppen zu 6 Zeichen mit Bindestrichen (gut abzuschreiben, 35 Zeichen)
+# Passphrase der Sicherung: 5 Gruppen zu 6 Zeichen mit Bindestrichen (gut abzuschreiben, 34 Zeichen)
 passphrase_erzeugen() {
     python3 -c 'import secrets,string
 a = string.ascii_letters + string.digits
@@ -371,6 +383,8 @@ programm_bauen() {
     chmod 750 "$ziel"/betrieb/*.sh "$ziel/betrieb/vertretung"
     touch "$ziel/FERTIG"
     rm -rf -- "$arbeit" "$ausgabe"
+    # Rückgabe an installieren.sh bzw. aktualisieren.sh (dort gelesen)
+    # shellcheck disable=SC2034
     NEUE_VERSION="$ziel"
     ok "Gebaut: $(version_text "$ziel")"
 }
@@ -525,16 +539,16 @@ programm_ausfuehren() {
         dotnet "$AKTUELL/app/VertretungApi.dll" "$@"
 }
 
-# geheimnisse_zeigen PUSH PASSPHRASE – leere Werte werden ausgelassen
+# geheimnisse_zeigen ADRESSE PUSH PASSPHRASE – leere Werte werden ausgelassen
 geheimnisse_zeigen() {
     local linie="--------------------------------------------------------------------------"
     printf '\n%s%s%s\n' "$FETT" "$linie" "$NORMAL"
-    if [[ -n "${ADRESSE:-}" ]]; then printf '  Adresse:  https://%s\n\n' "$ADRESSE"; fi
-    if [[ -n "$1" ]]; then
-        printf '  Push-Schlüssel (für den Desktop, „Server verbinden…“ / „Online-Einstellungen…“):\n      %s\n\n' "$1"
-    fi
+    if [[ -n "$1" ]]; then printf '  Adresse:  https://%s\n\n' "$1"; fi
     if [[ -n "$2" ]]; then
-        printf '  Passphrase der Sicherung (in den Passwortmanager – ohne sie ist jede Sicherung wertlos):\n      %s\n\n' "$2"
+        printf '  Push-Schlüssel (für den Desktop, „Server verbinden…“ / „Online-Einstellungen…“):\n      %s\n\n' "$2"
+    fi
+    if [[ -n "$3" ]]; then
+        printf '  Passphrase der Sicherung (in den Passwortmanager – ohne sie ist jede Sicherung wertlos):\n      %s\n\n' "$3"
     fi
     printf '  Nicht abfotografieren, nicht in einen Chat kopieren. Danach den Bildschirm mit  clear  leeren.\n'
     printf '  Später noch einmal anzeigen: vertretung schluessel\n'

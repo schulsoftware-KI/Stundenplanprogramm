@@ -49,7 +49,7 @@ if (Ortszeit.Lesen(builder.Configuration, out var zonenName, out _) is TimeZoneI
 var pruefung = Betrieb.Pruefen(builder.Configuration, produktiv);
 if (befehl == null && pruefung.Fehler.Count > 0)
 {
-    Betrieb.FehlerAusgeben(pruefung.Fehler, produktiv);
+    Betrieb.FehlerAusgeben(pruefung.Fehler, produktiv, builder.Configuration);   // PB-E Befund 9: Betriebsart im Text
     return 1;
 }
 

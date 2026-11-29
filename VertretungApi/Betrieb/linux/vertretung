@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC1111
 # =====================================================================
 #  vertretung – Befehl für den Alltag auf dem Testserver (PB-1b, Entscheidung 315). Liegt als Verweis in
 #  /usr/local/bin/vertretung (→ /opt/vertretung/aktuell/betrieb/vertretung), damit im Browser-Terminal kurze
@@ -43,6 +44,35 @@ zertifikat_bis() {   # $1 = Adresse → Ablaufdatum des Zertifikats bzw. leer
     if [[ -n "$ende" ]]; then datum_de "$ende"; fi
 }
 
+# Letzter Rücksicherungstest (PB-E Befund 8): Den Vermerk schreibt sicherung.sh --pruefen bei jedem Lauf – vom Timer
+# und von „vertretung pruefen“. Ohne Vermerk (Läufe vor dem Korrektur-Commit) zählt wie bisher nur der Timer.
+pruefung_zeigen() {
+    local zeit="" ergebnis="" datei="" naechste
+    naechste=$(systemctl show -p NextElapseUSecRealtime --value vertretung-pruefung.timer 2>/dev/null || true)
+    if [[ -n "$naechste" ]]; then naechste=$(datum_de "$naechste"); else naechste="?"; fi
+    if [[ -s "$PRUEFVERMERK" ]]; then
+        read -r zeit ergebnis datei < "$PRUEFVERMERK" || true
+    fi
+    if [[ "$zeit" =~ ^[0-9]+$ ]]; then
+        if [[ "$ergebnis" == ok ]]; then
+            info "Prüfung:      zuletzt $(datum_de "@$zeit") – in Ordnung (${datei:-?}); Timer: nächste $naechste"
+        else
+            warnung "Prüfung:      zuletzt $(datum_de "@$zeit") – FEHLER (${datei:-?}); Meldung: vertretung pruefen bzw. vertretung log pruefung"
+        fi
+        return 0
+    fi
+    ergebnis=$(systemctl show -p Result --value vertretung-pruefung.service 2>/dev/null || true)
+    zeit=$(systemctl show -p ExecMainExitTimestamp --value vertretung-pruefung.service 2>/dev/null || true)
+    if [[ -z "$zeit" ]]; then
+        info "Prüfung:      noch nicht gelaufen – Timer: nächste $naechste (monatlich am 1.); von Hand: vertretung pruefen"
+    elif [[ "$ergebnis" == success ]]; then
+        info "Prüfung:      zuletzt $(datum_de "$zeit") (Timer) – in Ordnung; Timer: nächste $naechste"
+    else
+        warnung "Prüfung:      zuletzt $(datum_de "$zeit") (Timer) – FEHLER ($ergebnis); Meldung: vertretung log pruefung"
+    fi
+    return 0
+}
+
 status() {
     local aktiv adresse betrieb bis neueste n
     aktiv=$(version_aktiv)
@@ -82,14 +112,7 @@ status() {
     else
         warnung "Sicherung:    noch keine – vertretung sicherung"
     fi
-    local ergebnis zeit
-    ergebnis=$(systemctl show -p Result --value vertretung-pruefung.service 2>/dev/null || true)
-    zeit=$(systemctl show -p ExecMainExitTimestamp --value vertretung-pruefung.service 2>/dev/null || true)
-    if [[ -n "$zeit" ]]; then
-        info "Prüfung:      zuletzt $(datum_de "$zeit") – $( [[ "$ergebnis" == success ]] && echo "in Ordnung" || echo "FEHLER ($ergebnis), journalctl -u vertretung-pruefung")"
-    else
-        info "Prüfung:      noch nicht gelaufen (monatlich am 1.; von Hand: vertretung pruefen)"
-    fi
+    pruefung_zeigen
     info "Platz:        $(df -h / | awk 'NR==2 { print $4 " frei von " $2 }') · Speicher: $(free -m | awk '/^Mem:/ { print $7 " MB frei von " $2 " MB" }')"
     if [[ -f /var/run/reboot-required ]]; then info "Neustart:     nötig nach Updates (automatisch um 04:30)"; fi
     info "Firewall:     $(ufw status 2>/dev/null | head -n 1 || echo '?')"
@@ -178,11 +201,11 @@ zurueckspielen_befehl() {
 }
 
 schluessel() {
-    local push pass
+    local push pass adresse
     push=$(json_wert "$EINSTELLUNGEN" Api:PushKey 2>/dev/null) || fehler "Der Push-Schlüssel steht nicht lesbar in $EINSTELLUNGEN."
     pass=$(cat "$PASSPHRASE" 2>/dev/null) || fehler "Die Passphrase ($PASSPHRASE) ist nicht lesbar."
-    ADRESSE=$(head -n 1 "$ADRESSDATEI" 2>/dev/null || true)
-    geheimnisse_zeigen "$push" "$pass"
+    adresse=$(head -n 1 "$ADRESSDATEI" 2>/dev/null || true)
+    geheimnisse_zeigen "$adresse" "$push" "$pass"
 }
 
 main() {

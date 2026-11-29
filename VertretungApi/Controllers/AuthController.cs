@@ -33,9 +33,14 @@ namespace VertretungApi.Controllers;
 //  Jedes Token trägt den Sicherheitsstempel des Kontos; Program.cs vergleicht ihn bei
 //  jeder Anfrage mit der Datenbank. Neuer Stempel = alle alten Tokens ungültig.
 //
-//  P6a (Entscheidungen 225–229):
-//  - Reihenfolge: Bremse → Passwort → gesperrt → Adresse (Admin, Zugriff:AdminNurSchule) → zweiter Faktor → Token.
-//    Ein gesperrtes Konto erfährt das wie bisher erst nach dem richtigen Passwort – vor der Code-Abfrage.
+//  P6a (Entscheidungen 225–229), Reihenfolge geändert mit 329 (PB-E Befund 10):
+//  - Reihenfolge: Bremse → Adresse (nur Admin-Konten, Zugriff:AdminNurSchule) → Passwort → gesperrt → zweiter Faktor
+//    → Token. Von außerhalb des Schulnetzes bekommt ein Admin-Konto immer dieselbe Antwort „nur aus dem Schulnetz“ –
+//    das Passwort wird gar nicht erst geprüft. So verrät die Antwort nicht mehr, ob ein Passwort stimmt (bis P6a kam
+//    erst das Passwort, und „nur aus dem Schulnetz“ hieß „Passwort richtig“); sie verrät nur, dass es ein Admin-Konto
+//    ist. Diese Versuche zählen nicht in der Login-Bremse (es wird kein Passwort geprüft; so kann niemand von außen
+//    das Admin-Konto für die Schule bremsen) und stehen als „Adresse nicht erlaubt“ im Anmeldeprotokoll.
+//  - Ein gesperrtes Konto erfährt das wie bisher erst nach dem richtigen Passwort – vor der Code-Abfrage.
 //  - Falsche Codes zählen in der Bremse (Konto und Adresse) und im Anmeldeprotokoll. Bei einem Konto mit zweitem
 //    Faktor setzt erst der richtige Code den Zähler des Kontos zurück.
 //  - Anmeldeprotokoll (228): erfolglose Anmeldungen aller Konten, erfolgreiche nur von Admin-Konten und mit
@@ -116,6 +121,16 @@ public class AuthController : ControllerBase
 
         // Benutzername ohne Groß-/Kleinschreibung („l1" = „L1").
         var u = await _db.Benutzer.FirstOrDefaultAsync(b => b.Benutzername.ToLower() == klein);
+
+        // P6a (229), seit 329 (PB-E Befund 10) VOR dem Passwort: Admin-Konten nur aus dem Schulnetz (wenn eingestellt).
+        // Von außen kommt immer diese Antwort – gleich, ob das Passwort stimmt; die Bremse zählt hier nicht (es wird kein
+        // Passwort geprüft) und wird auch nicht zurückgesetzt.
+        if (u != null && AdresseVerboten(u))
+        {
+            await ProtokollAsync(u, E.AdresseNichtErlaubt);
+            return AdresseNichtErlaubt();
+        }
+
         bool ok = PasswortHasher.Verify(dto.Passwort ?? "", u?.PasswortHash ?? Attrappe) && u != null;
         if (!ok || u == null)
         {
@@ -130,14 +145,6 @@ public class AuthController : ControllerBase
             _bremse.Erfolg(name);
             await ProtokollAsync(u, E.Gesperrt);
             return Gesperrt();
-        }
-
-        // P6a (229): Admin-Konten nur aus dem Schulnetz (wenn eingestellt).
-        if (AdresseVerboten(u))
-        {
-            _bremse.Erfolg(name);
-            await ProtokollAsync(u, E.AdresseNichtErlaubt);
-            return AdresseNichtErlaubt();
         }
 
         // P6a (225): mit zweitem Faktor statt des Tokens ein Vorgangsmerker (5 Minuten, an Konto und Stempel gebunden).

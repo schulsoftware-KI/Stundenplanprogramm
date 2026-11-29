@@ -784,6 +784,10 @@ bash installieren.sh
   schluessel, adresse, ssh-passwort-aus).
 - Units: `vertretung.service`, `vertretung-sicherung.service/.timer`, `vertretung-pruefung.service/.timer`; Vorlage
   `Caddyfile.vorlage`; gemeinsame Teile `gemeinsam.sh`.
+- Korrekturen nach PB-E: Die Adressprüfung fragt das öffentliche DNS statt `/etc/hosts` (Befund 1); `vertretung status`
+  zeigt auch einen Rücksicherungstest von Hand (Vermerk `.letzte-pruefung`, Befund 8); Caddy ohne die Köpfe `Server` und
+  `Via`, auch bei der Umleitung auf https (Befund 4 – übernommen mit `vertretung adresse <jetzige adresse>`); shellcheck
+  ohne Meldung (Befund 13).
 
 ## Desktop: Server verbinden (PB-2)
 
@@ -1415,8 +1419,8 @@ von P6: `Benutzer.ZweiterFaktor*`, `AnmeldeProtokolle`, `LeseProtokolle` – Let
 - **Anmeldung:** `POST /api/auth/login` liefert bei einem Konto mit zweitem Faktor statt des Tokens
   `{ codeNoetig, vorgang, gueltigSekunden }`; dann `POST /api/auth/login/code` `{ vorgang, code }` (Code der App bzw.
   Wiederherstellungscode). Der Vorgang ist mit AES-GCM versiegelt (Schlüssel aus `Jwt:Key`), gilt 5 Minuten und nur,
-  solange der Sicherheitsstempel des Kontos gleich bleibt. Reihenfolge: Bremse → Passwort → gesperrt → Adresse (Admin) →
-  Code. Falsche Codes zählen in der Login-Bremse (Konto und Adresse); das richtige Passwort setzt den Zähler eines Kontos
+  solange der Sicherheitsstempel des Kontos gleich bleibt. Reihenfolge (seit 329): Bremse → Adresse (nur Admin, bei
+  `AdminNurSchule`) → Passwort → gesperrt → Code. Falsche Codes zählen in der Login-Bremse (Konto und Adresse); das richtige Passwort setzt den Zähler eines Kontos
   mit zweitem Faktor erst nach dem richtigen Code zurück.
 - **Eigenes Konto** (`/api/auth/zweiter-faktor`, nur Personal): `GET` Stand · `POST beginnen` `{passwort, code?}` →
   `{merker, schluessel, uri}` (10 Minuten; bei aktivem Faktor zusätzlich ein Code) · `POST einrichten` `{merker, code}` →
@@ -1456,7 +1460,10 @@ Nur in der Einstellungsdatei (nicht in der App; die Karte „Zugriff“ der Eins
 - `DesktopNurSchule`: alle Endpunkte mit `X-Api-Key` antworten von anderen Adressen mit **403 „Adresse nicht
   freigegeben“** – vor der Prüfung des Schlüssels und vor dem Lesen des Inhalts (`[DesktopSchnittstelle]`).
 - `AdminNurSchule`: Anmeldung eines Admin-Kontos **und jede Anfrage mit einem Admin-Token** von außerhalb → 403
-  (`adresseNichtErlaubt`); Anmeldeprotokoll „Adresse nicht erlaubt“. Notfall: Konsole.
+  (`adresseNichtErlaubt`); Anmeldeprotokoll „Adresse nicht erlaubt“. Notfall: Konsole. **Seit 329 (PB-E Befund 10)**
+  kommt die Adressprüfung bei der Anmeldung **vor** dem Passwort: Von außen bekommt ein Admin-Konto immer diese Antwort,
+  gleich ob das Passwort stimmt (sie verrät nur, dass es ein Admin-Konto ist); diese Versuche zählen nicht in der
+  Login-Bremse. Ein gesperrtes Konto erfährt das weiter erst nach dem richtigen Passwort.
 - Startprüfung: ungültiger Eintrag bzw. Beschränkung mit leerer Liste → Startfehler; Echtbetrieb mit Beschränkung ohne
   `Proxy:Aktiv` → Hinweis. `localhost` gilt **nicht** von selbst als Schule – zum Testen `127.0.0.1/32` und `::1/128`
   eintragen (z. B. `$env:Zugriff__Schuladressen__0 = "127.0.0.1/32"`, `…__1 = "::1/128"`).

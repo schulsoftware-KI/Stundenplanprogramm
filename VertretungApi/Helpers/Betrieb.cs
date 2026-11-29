@@ -287,13 +287,15 @@ public static class Betrieb
 
     /// <summary>Gibt die Fehler der Startprüfung gut lesbar auf der Konsole aus.</summary>
     /// <param name="produktiv">PB-1a: false = Fehler in der Entwicklung (z. B. Zeitzone, Testdatum) – ohne die Hinweise zu Schlüsseln.</param>
-    public static void FehlerAusgeben(IEnumerable<string> fehler, bool produktiv = true)
+    /// <param name="cfg">PB-E Befund 9: Einstellungen, aus denen die Betriebsart für die Überschrift kommt (Probebetrieb bzw.
+    /// Echtbetrieb). Null, wenn die Einstellungsdatei selbst fehlt – dann „Echt- bzw. Probebetrieb“.</param>
+    public static void FehlerAusgeben(IEnumerable<string> fehler, bool produktiv = true, IConfiguration? cfg = null)
     {
         var e = Console.Error;
         e.WriteLine();
         e.WriteLine("==========================================================================");
         e.WriteLine(produktiv
-            ? " VertretungApi startet nicht: Die Einstellungen taugen nicht für den Echtbetrieb."
+            ? $" VertretungApi startet nicht: Die Einstellungen taugen nicht für den {ArtFuerStartpruefung(cfg)}."
             : " VertretungApi startet nicht: Die Einstellungen enthalten Fehler.");
         e.WriteLine("==========================================================================");
         foreach (var f in fehler) e.WriteLine(" - " + f);
@@ -306,6 +308,18 @@ public static class Betrieb
         }
         e.WriteLine(" Siehe README, Abschnitt „Produktionsmodus (Phase 5.1)“ bzw. „Probebetrieb, Zeitzone, Einstellungsdatei (PB-1a)“.");
         e.WriteLine();
+    }
+
+    /// <summary>
+    /// PB-E Befund 9: Betriebsart für die Überschrift der Startprüfung. Sie läuft vor <see cref="ProbebetriebFestlegen"/>,
+    /// deshalb direkt aus den Einstellungen: „Probebetrieb“, „Echtbetrieb“ bzw. „Echt- bzw. Probebetrieb“, wenn sie nicht
+    /// feststeht (Einstellungsdatei fehlt, Betrieb:Probebetrieb ist weder true noch false).
+    /// </summary>
+    internal static string ArtFuerStartpruefung(IConfiguration? cfg)
+    {
+        if (cfg == null) return "Echt- bzw. Probebetrieb";
+        bool probe = Zugriffsschutz.Schalter(cfg, ProbebetriebSchluessel, out var ungueltig);
+        return ungueltig ? "Echt- bzw. Probebetrieb" : probe ? "Probebetrieb" : "Echtbetrieb";
     }
 
     private static bool IstPlatzhalter(string wert)

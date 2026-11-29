@@ -1,6 +1,6 @@
 # Testserver einrichten (Linux, Probebetrieb) – Kurzanleitung
 
-Stand: PB-1b · Für einen **Testserver mit Pseudodaten** (Betriebsart „Probebetrieb“): Ubuntu 24.04 LTS, z. B. ein gemieteter
+Stand: PB-1b, Korrekturen nach PB-E · Für einen **Testserver mit Pseudodaten** (Betriebsart „Probebetrieb“): Ubuntu 24.04 LTS, z. B. ein gemieteter
 VPS bei Hostinger. Echte Schülerdaten gehören nicht auf diesen Server. Der Echtserver einer Schule wird später eigens
 eingerichtet (Installationspaket, P9).
 
@@ -25,7 +25,8 @@ Das Skript fragt nur dreimal:
 1. **„Diesen Stand installieren?“** – zeigt den neuesten Commit von master (Kurzform, Datum, Betreff). `j` = weiter; danach
    läuft alles mit den Skripten genau dieses Commits.
 2. **Adresse** – Vorschlag mit Enter übernehmen oder einen anderen Namen eintippen. Das Skript prüft, ob der Name auf
-   diesen Server zeigt.
+   diesen Server zeigt – im öffentlichen DNS (bei den DNS-Servern, die der Server nach außen nutzt), nicht in
+   `/etc/hosts`; die gefundenen Adressen stehen in der Meldung („DNS: …“).
 3. **SSH-Passwortanmeldung abschalten?** – nur, wenn ein SSH-Schlüssel hinterlegt ist; Standard ist „nein“ (siehe unten).
 
 Dann richtet es ein (dauert etwa 10–20 Minuten): Zeitzone Europe/Berlin, Updates, Swap 2 GB, Journal 30 Tage/500 MB,
@@ -64,7 +65,7 @@ kein neues Admin-Konto, kein Update.
 | `vertretung aktualisieren [commit]` | Update auf den neuesten Stand von master bzw. einen Commit daraus |
 | `vertretung zurueck` | eine Version zurück |
 | `vertretung schluessel` | Push-Schlüssel und Passphrase noch einmal zeigen |
-| `vertretung adresse <name>` | andere Adresse (AllowedHosts, Caddy, Zertifikat) |
+| `vertretung adresse <name>` | andere Adresse (AllowedHosts, Caddy, Zertifikat); mit der jetzigen Adresse: nur DNS prüfen und Caddy an die Vorlage angleichen, ohne Neustart der API |
 | `vertretung ssh-passwort-aus` | SSH nur noch mit Schlüssel |
 
 ## Update und Rückweg
@@ -82,7 +83,9 @@ gesichert). Ein älterer Commit über `vertretung aktualisieren <commit>` wird i
 
 ## Sicherung und Rücksicherung
 
-Sicherungen liegen verschlüsselt (gpg, AES-256) in `/var/backups/vertretung` (30 Tage). `vertretung zurueckspielen <datei>`
+Sicherungen liegen verschlüsselt (gpg, AES-256) in `/var/backups/vertretung` (30 Tage). Jeder Rücksicherungstest – vom
+Timer oder mit `vertretung pruefen` – hinterlässt dort den Vermerk `.letzte-pruefung`; `vertretung status` zeigt ihn
+(„Prüfung: zuletzt … – in Ordnung“). `vertretung zurueckspielen <datei>`
 sichert erst den jetzigen Stand, hält die API an, spielt die Sicherung in eine neue Datenbank, prüft sie und tauscht dann
 (scheitert etwas vorher, bleibt die Datenbank, wie sie war). Eine Sicherung auf den eigenen Rechner holen: per `scp` mit
 SSH-Schlüssel; entschlüsseln mit `gpg --decrypt datei.dump.gpg > sicherung.dump` (fragt nach der Passphrase), dann wie
@@ -98,7 +101,7 @@ in der README („Sicherung und Rücksicherung“).
 | `/etc/vertretung/appsettings.Production.json` | Einstellungen und Schlüssel (root:vertretung, 640) – per `VERTRETUNG_EINSTELLUNGEN` |
 | `/etc/vertretung/sicherung.conf`, `sicherung-passphrase`, `pgpass`, `adresse` | Sicherung, Datenbankpasswort, Adresse |
 | `/var/backups/vertretung` | Sicherungen (nur `vertretung`) |
-| `/etc/caddy/Caddyfile` | aus `Caddyfile.vorlage` (ohne Zugriffsprotokoll) |
+| `/etc/caddy/Caddyfile` | aus `Caddyfile.vorlage` (ohne Zugriffsprotokoll, ohne die Köpfe `Server` und `Via`); ein Update ändert sie nicht – eine neue Vorlage übernimmt `vertretung adresse <jetzige adresse>` |
 
 **Einstellungen ändern** (z. B. Schuladressen für die Tests der Adressbeschränkung): `nano /etc/vertretung/appsettings.Production.json`
 → speichern → `vertretung neustart` (meldet Tippfehler aus der Startprüfung). Schulwerte (Name, Fristen …) stehen in der
@@ -111,9 +114,21 @@ die Skripte, die root ausführt, kommen nur aus dem Klon von root. Logs: Journal
 ## SSH-Schlüssel
 
 Schlüssel im hPanel hinterlegen, die Anmeldung vom PC aus testen (`ssh root@<adresse>`), erst dann
-`vertretung ssh-passwort-aus`. Das Browser-Terminal von Hostinger meldet sich mit einem eigenen, vorübergehenden Schlüssel
-an und geht danach weiter (root bleibt mit Schlüssel erlaubt). Rückgängig: `/etc/ssh/sshd_config.d/01-vertretung.conf`
-löschen, `systemctl reload ssh`.
+`vertretung ssh-passwort-aus`. Das Browser-Terminal (Webkonsole) von Hostinger meldet sich mit einem eigenen, vorübergehenden
+Schlüssel an und geht danach weiter (root bleibt mit Schlüssel erlaubt). Dieser Schlüssel steht in
+`/root/.ssh/authorized_keys` mit dem Kommentar `hostinger-managed-key`; er bleibt dort stehen und gilt nur bis zu seiner
+Ablaufzeit (`expiry-time="…"`). Rückgängig: `/etc/ssh/sshd_config.d/01-vertretung.conf` löschen, `systemctl reload ssh`.
+
+**Unter Windows:** Die Passphrase des SSH-Schlüssels **tippen, nie einfügen** – `ssh` und `ssh-keygen` nehmen eingefügte
+Passphrasen falsch an (Windows Terminal wie klassisches Fenster). Den Schlüssel gleich nach dem Anlegen prüfen:
+`ssh-keygen -y -f <schlüsseldatei>` zeigt den öffentlichen Schlüssel nur bei richtiger Passphrase.
+
+## Prüfwerkzeuge
+
+`apt-get install -y shellcheck`, dann
+`shellcheck -S warning -x /opt/vertretung/aktuell/betrieb/*.sh /opt/vertretung/aktuell/betrieb/vertretung` → ohne
+Meldung, Rückgabe 0 (die deutschen Anführungszeichen sind je Datei mit `disable=SC1111` erlaubt).
+`systemd-analyze security vertretung` → etwa 2.9 („OK“).
 
 ## Neu aufbauen
 

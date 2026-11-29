@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC1111
 # =====================================================================
 #  Vertretung – Update des Testservers auf einen Commit aus master (PB-1b, Entscheidungen 301/313, 315, 316)
 #

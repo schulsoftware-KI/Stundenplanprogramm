@@ -89,6 +89,9 @@ const fz = {
   csvLaeuft: false,
   csvNr: 0,
   // P5c-1: Das Jahresarchiv entsteht im Hintergrund – Dialog und Stand in archiv.js (axDialog)
+  // P7a: Fehlmeldungen (meldungen.js)
+  meldRechte: null,  // Antwort api/meldungen/rechte (Reiter „Meldungen“ mit Zähler, „Meldung eintragen…“)
+  meldNr: 0,
 };
 
 const fehlzeitenOffen = () => !el("fehlzeiten").hidden;
@@ -146,11 +149,14 @@ async function fehlzeitenOeffnen(start) {
   document.body.classList.add("laedt");
   try {
     // Phase 4.1: Zeiträume (Standard: laufendes Halbjahr) gleich mit laden.
-    const [z, r] = await Promise.all([
+    // P7a: Rechte bei den Meldungen (Reiter „Meldungen“) – ohne sie geht es wie bisher weiter.
+    const [z, r, mr] = await Promise.all([
       senden("GET", "api/fehlzeiten/zeitraeume"),
       istSchueler() ? Promise.resolve(null) : senden("GET", "api/fehlzeiten/rechte"),
+      istSchueler() ? Promise.resolve(null) : senden("GET", "api/meldungen/rechte").catch(() => null),
     ]);
     if (nr !== fz.ladeNr) return;
+    fz.meldRechte = mr;
     fzZeitraeumeUebernehmen(z);
     if (istSchueler()) {
       fz.stapel = [{ art: "ich" }];
@@ -181,6 +187,8 @@ async function fehlzeitenOeffnen(start) {
 function fehlzeitenLeeren() {
   fz.ladeNr++;
   fz.rechte = null;
+  fz.meldRechte = null;   // P7a
+  fz.meldNr++;
   fz.stapel = [];
   fz.daten = null;
   fz.neLehrer = "";
@@ -224,6 +232,11 @@ function fehlzeitenLeeren() {
   fehlerIn("fzZrFehler", "");
   el("fzUWahl").hidden = true;
   keFzLeeren();   // Phase 3.4
+  // P7a: Reiter „Meldungen“ und Dialog „Meldung eintragen…“
+  el("fzMlListe").replaceChildren();
+  for (const id of ["fzMlWann", "fzMlTitel", "fzMlInfo"]) el(id).textContent = "";
+  el("fzMlNeu").hidden = true;
+  if (el("mlDialog").open) mlDialogZu();
   fehlerIn("fzFehler", "");
   dialogZu(el("fzBewertDialog"));
   dialogZu(el("fzEntschDialog"));
@@ -264,7 +277,20 @@ function fzZurueck() {
   fehlzeitenVerlassen();
 }
 
-const fzAktualisieren = () => fzLaden();
+const fzAktualisieren = () => { fzLaden(); fzMeldRechteLaden(); };
+
+/** P7a: Rechte bei den Meldungen neu holen (Zähler am Reiter „Meldungen“). */
+async function fzMeldRechteLaden() {
+  if (istSchueler() || !fz.meldRechte) return;
+  const nr = ++fz.meldNr;
+  try {
+    const r = await senden("GET", "api/meldungen/rechte");
+    if (nr !== fz.meldNr || !fehlzeitenOffen()) return;
+    fz.meldRechte = r;
+    const o = fzOben();
+    if (o && o.art === "reiter" && !el("fzReiter").hidden) fzRenderReiter();
+  } catch { /* Zähler bleibt */ }
+}
 
 // ---------------------------------------------------------------------
 //  Reiter und Ansichten
@@ -279,6 +305,8 @@ function fzReiterListe() {
   if (r.klassen.length) {
     const k = r.klassen;
     l.push({ id: "klasse", text: r.admin ? "Klassen" : k.length === 1 ? fzGruppenName(k[0]) : "Meine Klassen" });
+    // P7a: Fehlmeldungen der Klassen bzw. Stufen (Zähler = noch nicht gesehen)
+    if (fz.meldRechte && fz.meldRechte.liste) l.push({ id: "meldungen", text: "Meldungen", zahl: fz.meldRechte.neu || 0 });
     l.push({ id: "eintraege", text: "Einträge" });   // Phase 3.4
   }
   return l;
@@ -304,8 +332,9 @@ function fzRenderReiter() {
   const o = fzOben();
   el("fzReiter").replaceChildren(...liste.map((r) => h("button", {
     type: "button", role: "tab", "aria-selected": String(o && o.reiter === r.id),
+    "aria-label": r.zahl ? `${r.text}, ${r.zahl} neu` : null,
     onclick: () => { if (fzOben().reiter !== r.id) { fz.stapel = [{ art: "reiter", reiter: r.id }]; fzZeigen(); } },
-  }, r.text)));
+  }, r.text, r.zahl ? h("span", { class: "ml-zaehler", "aria-hidden": "true" }, r.zahl > 99 ? "99+" : String(r.zahl)) : null)));
 }
 
 /** Sichtbare Ansicht aufbauen und ihre Daten laden. */
@@ -313,7 +342,8 @@ function fzZeigen() {
   const o = fzOben();
   fehlerIn("fzFehler", "");
   fz.daten = null;
-  for (const id of ["fzNe", "fzKurse", "fzKlasseBox", "fzListe", "fzSchueler", "fzThemen", "fzKeAnsicht", "fzOffen"]) el(id).hidden = true;
+  for (const id of ["fzNe", "fzKurse", "fzKlasseBox", "fzListe", "fzSchueler", "fzThemen", "fzKeAnsicht", "fzOffen", "fzMeldungen"])
+    el(id).hidden = true;
   el("fzZurueckText").textContent = fz.stapel.length > 1 ? "Zurück" : "Zum Plan";
   // Phase 3.3: Unterricht – Fehlzeiten | Themen (Phase 3.4: | Einträge)
   const uSicht = !!o && (o.art === "unterricht" || o.art === "themen" || o.art === "keUnterricht");
@@ -334,7 +364,8 @@ function fzZeigen() {
   if (!o) return;
 
   fzTitel(o.art === "ich" ? "Meine Fehlzeiten" : o.art === "themen" ? "Themen"
-    : o.art === "keUnterricht" || (o.art === "reiter" && o.reiter === "eintraege") ? "Einträge" : "Klassenbuch");
+    : o.art === "keUnterricht" || (o.art === "reiter" && o.reiter === "eintraege") ? "Einträge"
+    : o.art === "reiter" && o.reiter === "meldungen" ? "Meldungen" : "Klassenbuch");
   if (o.art === "reiter" && o.reiter === "ne") {
     el("fzNe").hidden = false;
     fzRenderNeWahl();
@@ -360,6 +391,16 @@ function fzZeigen() {
     }
     el("fzKeAnsicht").hidden = false;
     keListeLeeren("Wird geladen …");
+  } else if (o.art === "reiter" && o.reiter === "meldungen") {
+    // P7a: Fehlmeldungen der Klasse/Stufe (meldungen.js)
+    el("fzKlasseBox").hidden = fz.rechte.klassen.length < 2;
+    el("fzKlasseWahl").replaceChildren(...fz.rechte.klassen.map((k) =>
+      h("option", { value: k, selected: k === fz.klasse }, fzGruppenName(k))));
+    el("fzMeldungen").hidden = false;
+    el("fzMlListe").replaceChildren();
+    for (const id of ["fzMlWann", "fzMlTitel"]) el(id).textContent = "";
+    el("fzMlNeu").hidden = true;
+    el("fzMlInfo").textContent = "Wird geladen …";
   } else if (o.art === "reiter" && o.reiter === "klasse" && fz.kAnsicht === "offen") {
     // Phase 4.1: offene Fälle der Klasse/Stufe
     el("fzKlasseBox").hidden = fz.rechte.klassen.length < 2;
@@ -408,6 +449,7 @@ function fzUrl(o) {
   if (o.art === "reiter" && o.reiter === "kurse") return "api/fehlzeiten/unterrichte";
   if (o.art === "reiter" && o.reiter === "eintraege") return fz.klasse ? zr(`api/eintraege/klasse/${enc(fz.klasse)}`) : null;
   if (o.art === "keUnterricht") return zr(`api/eintraege/unterricht?unr=${o.unr}&lehrer=${enc(o.lehrer)}`);
+  if (o.art === "reiter" && o.reiter === "meldungen") return fz.klasse ? zr(`api/meldungen/klasse/${enc(fz.klasse)}`) : null;
   if (o.art === "reiter" && fz.kAnsicht === "offen") return fz.klasse ? `api/fehlzeiten/offen/${enc(fz.klasse)}` : null;
   if (o.art === "reiter") return fz.klasse ? zr(`api/fehlzeiten/klasse/${enc(fz.klasse)}`) : null;
   if (o.art === "unterricht") return zr(`api/fehlzeiten/unterricht?unr=${o.unr}&lehrer=${enc(o.lehrer)}`);
@@ -422,7 +464,7 @@ async function fzLaden() {
   if (!o) return;
   const url = fzUrl(o);
   if (!url) {
-    for (const id of ["fzListeInfo", "fzKeLeer", "fzOInfo"]) el(id).textContent = "Keine Klasse gewählt.";
+    for (const id of ["fzListeInfo", "fzKeLeer", "fzOInfo", "fzMlInfo"]) el(id).textContent = "Keine Klasse gewählt.";
     return;
   }
   const nr = ++fz.ladeNr;
@@ -435,6 +477,7 @@ async function fzLaden() {
     else if (o.art === "reiter" && o.reiter === "kurse") fzRenderKurse(d);
     else if (o.art === "themen") fzRenderThemen(d);
     else if ((o.art === "reiter" && o.reiter === "eintraege") || o.art === "keUnterricht") keRenderListe(d, o);
+    else if (o.art === "reiter" && o.reiter === "meldungen") mlReiterZeigen(d);   // P7a
     else if (o.art === "reiter" && fz.kAnsicht === "offen") fzRenderOffen(d);
     else if (o.art === "reiter" || o.art === "unterricht") fzRenderListe(d);
     else fzRenderSchueler(d);
@@ -442,7 +485,8 @@ async function fzLaden() {
     if (nr !== fz.ladeNr) return;
     const t = aktionsFehler(f);
     if (t === null) return;
-    for (const id of ["fzNeInfo", "fzKurseInfo", "fzListeInfo", "fzEintraegeInfo", "fzTLeer", "fzKeLeer", "fzOInfo"]) el(id).textContent = "";
+    for (const id of ["fzNeInfo", "fzKurseInfo", "fzListeInfo", "fzEintraegeInfo", "fzTLeer", "fzKeLeer", "fzOInfo", "fzMlInfo"])
+      el(id).textContent = "";
     fehlerIn("fzFehler", t);
   } finally {
     if (nr === fz.ladeNr) document.body.classList.remove("laedt");
@@ -471,7 +515,8 @@ function fzMitZr(url) {
 /** Ansichten mit Zeitraum: Listen, Themen, Einträge, Schüler – nicht „nicht erfasst", „Meine Kurse", offene Fälle. */
 function fzMitZeitraum(o) {
   if (!o || !fz.zeitraeume) return false;
-  if (o.art === "reiter") return o.reiter === "eintraege" || (o.reiter === "klasse" && fz.kAnsicht === "uebersicht");
+  if (o.art === "reiter")
+    return o.reiter === "eintraege" || o.reiter === "meldungen" || (o.reiter === "klasse" && fz.kAnsicht === "uebersicht");
   return ["unterricht", "themen", "keUnterricht", "schueler", "ich"].includes(o.art);
 }
 
@@ -1169,15 +1214,25 @@ function fzRenderSchueler(d) {
   if (d.unterricht) info.push(`nur ${d.unterricht}`);
   else if (d.nurEigeneStunden) info.push("nur deine Stunden");
   el("fzSInfo").replaceChildren(info.filter(Boolean).join(" · "));
-  // P6b (234): Auskunft nach Art. 15 – nur Admin
+  // P6b (234): Auskunft nach Art. 15 – nur Admin; P7a: „Meldung eintragen…“ (Klassenleitung, Stufenkoordination, Admin)
   const aktionen = el("fzSAktionen");
   const admin = !!fz.rechte && fz.rechte.admin;
-  aktionen.hidden = !admin;
-  aktionen.replaceChildren(...(admin ? [h("button", {
-    class: "textknopf klein", type: "button", "aria-haspopup": "dialog",
-    onclick: () => auskunftOeffnen({ url: `api/auskunft/schueler/${d.id}`, name: `${d.vorname} ${d.nachname}` +
-      (d.klasse ? ` (${d.klasse})` : ""), schueler: true }),
-  }, "Auskunft (Art. 15) …")] : []));
+  const melden = !!fz.meldRechte && fz.meldRechte.eintragen && !fz.meldRechte.sekretariat && !!d.darfZeitraumEntschuldigen;
+  const knoepfe = [];
+  if (melden)
+    knoepfe.push(h("button", {
+      class: "textknopf klein", type: "button", "aria-haspopup": "dialog",
+      onclick: () => mlDialogOeffnen({ schueler: { id: d.id, vorname: d.vorname, nachname: d.nachname, klasse: d.klasse },
+        nachher: () => { fzLaden(); fzMeldRechteLaden(); } }),
+    }, "Meldung eintragen …"));
+  if (admin)
+    knoepfe.push(h("button", {
+      class: "textknopf klein", type: "button", "aria-haspopup": "dialog",
+      onclick: () => auskunftOeffnen({ url: `api/auskunft/schueler/${d.id}`, name: `${d.vorname} ${d.nachname}` +
+        (d.klasse ? ` (${d.klasse})` : ""), schueler: true }),
+    }, "Auskunft (Art. 15) …"));
+  aktionen.hidden = !knoepfe.length;
+  aktionen.replaceChildren(...knoepfe);
 
   const s = d.summe;
   const karte = (zahl, titel, details, art) => h("div", { class: "fz-karte" + (art ? " " + art : "") },
@@ -1230,7 +1285,8 @@ function fzRenderEntschuldigungen(d) {
           h("span", { class: "fz-ent-text" },
             h("strong", null, e.von === e.bis ? fzDatumLang(e.von) : `${fzDatumLang(e.von)} – ${fzDatumLang(e.bis)}`),
             ` · ${FZ_GRUND[e.grund] || e.grund} · ${e.stunden} ${e.stunden === 1 ? "Stunde" : "Stunden"}`,
-            h("span", { class: "fz-ent-wer" }, `eingetragen von ${e.erfasstVon}, ${kurzZeit(e.erfasstAm)}`)),
+            h("span", { class: "fz-ent-wer" }, `eingetragen von ${e.erfasstVon}, ${kurzZeit(e.erfasstAm)}` +
+              (e.herkunft ? ` · ${e.herkunft}` : ""))),   // P7a (350): „aus Meldung (Sekretariat, telefonisch)“
           d.darfZeitraumEntschuldigen
             ? h("button", {
                 class: "textknopf klein", type: "button",

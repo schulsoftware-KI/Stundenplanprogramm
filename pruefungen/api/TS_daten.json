@@ -62,7 +62,7 @@
     "datum_stufe": "2026-11-30", "stunde_stufe": 4, "unr_stufe": 203, "lehrer_stufe": "L4"
   },
   "ts2": {
-    "hinweis": "Zusaetzlicher Datenstand fuer TS-2 (nach der Tor-Tabelle, nur Wegwerf-Datenbank): der admin legt Konten an (Startpasswort, bei Lehrkraeften danach eigenes Passwort), traegt Stundenblaetter ein (wer fehlt, Thema, Hausaufgabe) und eine Entschuldigung. Schueler-Platzhalter: schueler = Schueler von s05A, schueler2 = ein weiterer der 05A, schueler_fremd = erster der 07A, schueler_stufe = Schueler von sQ1.",
+    "hinweis": "Zusaetzlicher Datenstand fuer TS-2 (nach der Tor-Tabelle, nur Wegwerf-Datenbank): der admin legt Konten an (Startpasswort, bei Lehrkraeften danach eigenes Passwort), traegt Stundenblaetter ein (wer fehlt, Thema, Hausaufgabe) und eine Entschuldigung. Schueler-Platzhalter: schueler = Schueler von s05A, schueler2 = ein weiterer der 05A, schueler_fremd = erster der 07A, schueler_stufe = Schueler von sQ1. P7a: danach drei Fehlmeldungen (heute, ganzer Tag): meldung (sek fuer schueler), meldung_fremd (admin fuer schueler_fremd), meldung_stufe (koQ1 fuer schueler_stufe); schueler_q = Vor- und Nachname von schueler fuer die Suche.",
     "konten": [
       { "zugang": "lehrer3", "benutzername": "L3", "rolle": "Lehrer", "kuerzel": "L3", "schueler": "" },
       { "zugang": "lehrer4", "benutzername": "L4", "rolle": "Lehrer", "kuerzel": "L4", "schueler": "" },
@@ -82,6 +82,7 @@
     "klassenltg":   { "benutzername": "kl05A", "passwort": "kl123",       "rolle": "Klassenlehrer" },
     "stufenkoord":  { "benutzername": "koQ1",  "passwort": "ko123",       "rolle": "Stufenkoordination" },
     "schueler_si":  { "benutzername": "s05A",  "passwort": "schueler123", "rolle": "Schueler" },
-    "schueler_sii": { "benutzername": "sQ1",   "passwort": "schueler123", "rolle": "Schueler" }
+    "schueler_sii": { "benutzername": "sQ1",   "passwort": "schueler123", "rolle": "Schueler" },
+    "sekretariat":  { "benutzername": "sek",   "passwort": "sek123",      "rolle": "Sekretariat" }
   }
 }

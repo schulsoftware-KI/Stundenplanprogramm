@@ -349,6 +349,7 @@ public class AuthController : ControllerBase
             ("L2",    "lehrer123", BenutzerRolle.Lehrer, "L2", null),
             ("kl05A", "kl123",     BenutzerRolle.Klassenlehrer, "L1", "05A"),
             ("koQ1",  "ko123",     BenutzerRolle.Stufenkoordination, "L2", "Q1"),   // Schritt 5
+            ("sek",   "sek123",    BenutzerRolle.Sekretariat, null, null),             // P7a (Schalter Sekretariat.An und Faktor-Pflicht beachten)
         };
 
         var ergebnis = new List<object>();

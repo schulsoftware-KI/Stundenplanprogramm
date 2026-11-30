@@ -81,7 +81,8 @@ public record KbTeilnehmerDto(
     string? Bewertung,                     // Phase 3.2: Offen | Entschuldigt | Unentschuldigt (null = keine Fehlzeit)
     bool Festgelegt,                       // von KL/SK/Admin einzeln bewertet
     string? FestgelegtVon,
-    bool Gesperrt);                        // festgelegt und die angemeldete Person darf die Zeile nicht ändern
+    bool Gesperrt,                         // festgelegt und die angemeldete Person darf die Zeile nicht ändern
+    string? Gemeldet = null);              // P7a (348): „abgemeldet (Eltern, telefonisch)“ – eine Fehlmeldung betrifft die Stunde
 
 /// <summary>Sek-I-Gruppe der Stunde, die noch nicht zusammengestellt ist.</summary>
 public record KbOffeneGruppeDto(

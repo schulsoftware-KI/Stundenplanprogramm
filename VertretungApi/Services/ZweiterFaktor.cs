@@ -10,6 +10,8 @@ namespace VertretungApi.Services;
 //  P6a – zweiter Faktor (Entscheidungen 225–227, 238).
 //
 //  - Möglich für jedes Personalkonto (freiwillig, Frage B); Schülerkonten nie; Eltern entscheidet P7.
+//  - P7a (355): auch für das Sekretariat – Pflicht per Schalter „Sekretariat.FaktorPflicht“ (Standard an, auch in der
+//    Entwicklung; TS schaltet ihn für den Lauf aus).
 //  - Pflicht: Admin im Echtbetrieb immer (177), in der Entwicklung per Schalter (Standard aus); Schalter für
 //    Klassenleitung/Stufenkoordination und für alle Lehrkräfte (Standard aus, DSB/Personalrat).
 //  - Konto mit Pflicht, aber ohne Faktor: nach dem Passwort nur die Einrichtung (Claim „faktorEinrichten“ =
@@ -29,8 +31,8 @@ public sealed record CodeErgebnis(CodeArt Art, long? Schritt = null, string? Pru
     public static readonly CodeErgebnis Falsch = new(CodeArt.Keiner);
 }
 
-/// <summary>Schalter der Pflicht (Einstellungen → Anmeldung).</summary>
-public sealed record FaktorPflichten(bool Admin, bool Leitung, bool Lehrkraefte)
+/// <summary>Schalter der Pflicht (Einstellungen → Anmeldung; P7a: Sekretariat → „Zweiter Faktor für das Sekretariat Pflicht“).</summary>
+public sealed record FaktorPflichten(bool Admin, bool Leitung, bool Lehrkraefte, bool Sekretariat = false)
 {
     public static readonly FaktorPflichten Keine = new(false, false, false);
 }
@@ -56,6 +58,7 @@ public static class ZweiterFaktor
         BenutzerRolle.Admin => produktiv || p.Admin,
         BenutzerRolle.Klassenlehrer or BenutzerRolle.Stufenkoordination => p.Leitung || p.Lehrkraefte,
         BenutzerRolle.Lehrer => p.Lehrkraefte,
+        BenutzerRolle.Sekretariat => p.Sekretariat,   // P7a (355): Standard an – alle Schüler sind auffindbar
         _ => false
     };
 

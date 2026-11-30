@@ -214,7 +214,7 @@ public static class FehlzeitenService
     /// <summary>Klasse (Sek I) bzw. Stufe (Sek II) eines Schülers für Rechte und Anzeige.</summary>
     /// <param name="tag">P5a (242): Tag der Daten. Liegt er in einem anderen Schuljahr als heute, zählt die Klasse in jenem
     /// Schuljahr (an diesem Tag) – sonst wie bisher die Klasse von heute.</param>
-    private static async Task<(Schueler? S, string? Klasse)> SchuelerMitKlasseAsync(AppDbContext db, int id, DateOnly? tag = null)
+    internal static async Task<(Schueler? S, string? Klasse)> SchuelerMitKlasseAsync(AppDbContext db, int id, DateOnly? tag = null)
     {
         var s = await db.Schueler.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
         if (s == null) return (null, null);
@@ -553,9 +553,20 @@ public static class FehlzeitenService
                 .Where(e => e.SchuelerId == id && e.Bis >= von && e.Von <= bis)
                 .OrderByDescending(e => e.Von).ThenByDescending(e => e.Id)
                 .ToListAsync();
+            // P7a (350): Vermerk „aus Meldung (Eltern, telefonisch)“ bei Entschuldigungen, die aus einer Meldung entstanden sind
+            var eIds = liste.Select(e => e.Id).ToList();
+            var herkunft = eIds.Count == 0 ? new Dictionary<int, string>()
+                : (await db.Meldungen.AsNoTracking()
+                        .Where(m => m.EntschuldigungId != null && eIds.Contains(m.EntschuldigungId.Value))
+                        .Select(m => new { Id = m.EntschuldigungId!.Value, m.GemeldetVon, m.Weg, m.EntschuldigungAutomatisch })
+                        .ToListAsync())
+                    .GroupBy(m => m.Id)
+                    .ToDictionary(g => g.Key, g => MeldungService.HerkunftText(g.First().GemeldetVon, g.First().Weg,
+                        g.First().EntschuldigungAutomatisch));
             entschuldigungen = liste.Select(e => new FzEntschuldigungDto(
                     e.Id, e.Von, e.Bis, e.Grund.ToString(), e.ErfasstVon, e.ErfasstAm,
-                    zeilen.Count(z => z.EntschuldigungId == e.Id)))
+                    zeilen.Count(z => z.EntschuldigungId == e.Id),
+                    herkunft.TryGetValue(e.Id, out var hk) ? hk : null))
                 .ToList();
         }
 
@@ -619,17 +630,31 @@ public static class FehlzeitenService
             return new KbErgebnis(400, GrundFehlt);
         if (dto.Bis.DayNumber - dto.Von.DayNumber > 366) return new KbErgebnis(400, "Der Zeitraum ist länger als ein Jahr.");
 
+        var (_, anzahl) = await EntschuldigungAnlegenAsync(db, u.Name, s, dto.Von, dto.Bis, grund, null);
+        return new KbErgebnis(200, Meldung: anzahl == 1
+            ? "Entschuldigung eingetragen – 1 Stunde entschuldigt."
+            : $"Entschuldigung eingetragen – {anzahl} Stunden entschuldigt.");
+    }
+
+    /// <summary>
+    /// Entschuldigung anlegen und die Fehlstunden bzw. Verspätungen im Zeitraum entschuldigen – OHNE Rechteprüfung (die
+    /// liegt beim Aufrufer: EntschuldigenAsync, P7a MeldungService). <paramref name="herkunft"/>: Vermerk im Verlauf, z. B.
+    /// „aus Meldung (Eltern, telefonisch)“. Liefert die neue Entschuldigung und die Zahl der entschuldigten Stunden.
+    /// </summary>
+    internal static async Task<(Entschuldigung E, int Stunden)> EntschuldigungAnlegenAsync(AppDbContext db, string akteur,
+        Schueler s, DateOnly von, DateOnly bis, FehlGrund grund, string? herkunft)
+    {
         var jetzt = DateTime.UtcNow;
         var e = new Entschuldigung
         {
-            SchuelerId = s.Id, Von = dto.Von, Bis = dto.Bis, Grund = grund,
-            ErfasstVon = u.Name, ErfasstAm = jetzt, IstPseudo = s.IstPseudo
+            SchuelerId = s.Id, Von = von, Bis = bis, Grund = grund,
+            ErfasstVon = akteur, ErfasstAm = jetzt, IstPseudo = s.IstPseudo
         };
         db.Entschuldigungen.Add(e);
         await db.SaveChangesAsync();
 
         var betroffen = await db.Anwesenheiten
-            .Where(a => a.SchuelerId == s.Id && a.Lektion!.Datum >= dto.Von && a.Lektion.Datum <= dto.Bis
+            .Where(a => a.SchuelerId == s.Id && a.Lektion!.Datum >= von && a.Lektion.Datum <= bis
                         && (a.Status == AnwesenheitStatus.Fehlt || a.Status == AnwesenheitStatus.Verspaetet))
             .ToListAsync();
         foreach (var a in betroffen)
@@ -637,21 +662,19 @@ public static class FehlzeitenService
             a.Bewertung = FehlBewertung.Entschuldigt;
             a.Grund = grund;
             a.EntschuldigungId = e.Id;
-            a.BewertetVon = u.Name;
+            a.BewertetVon = akteur;
             a.BewertetAm = jetzt;
             a.Festgelegt = true;
         }
 
         db.KlassenbuchProtokolle.Add(new KlassenbuchProtokoll
         {
-            Zeit = jetzt, Akteur = u.Name, Art = "Entschuldigung", SchuelerId = s.Id, IstPseudo = s.IstPseudo,
-            Neu = $"entschuldigt {dto.Von:dd.MM.yyyy}–{dto.Bis:dd.MM.yyyy} ({GrundText(grund)}), {betroffen.Count} Stunde(n)"
+            Zeit = jetzt, Akteur = akteur, Art = "Entschuldigung", SchuelerId = s.Id, IstPseudo = s.IstPseudo,
+            Neu = $"entschuldigt {von:dd.MM.yyyy}–{bis:dd.MM.yyyy} ({GrundText(grund)}), {betroffen.Count} Stunde(n)" +
+                  (herkunft == null ? "" : " – " + herkunft)
         });
         await db.SaveChangesAsync();
-
-        return new KbErgebnis(200, Meldung: betroffen.Count == 1
-            ? "Entschuldigung eingetragen – 1 Stunde entschuldigt."
-            : $"Entschuldigung eingetragen – {betroffen.Count} Stunden entschuldigt.");
+        return (e, betroffen.Count);
     }
 
     /// <summary>
@@ -670,6 +693,18 @@ public static class FehlzeitenService
         if (s == null || !IstLeitungFuer(u, klasse, s.Stufe))
             return new KbErgebnis(403, "Entschuldigungen löschen dürfen nur die Klassenleitung bzw. Stufenkoordination und die Verwaltung.");
 
+        await EntschuldigungEntfernenAsync(db, u.Name, e, grundErfassen, null);
+        return new KbErgebnis(200, Meldung: "Entschuldigung gelöscht.");
+    }
+
+    /// <summary>
+    /// Entschuldigung löschen (die Entität ist geladen und verfolgt) – OHNE Rechteprüfung: Die abgedeckten Stunden werden wieder
+    /// „offen“, außer ein anderer Zeitraum deckt sie ab. Ein Verweis aus einer Meldung (P7a) wird zu null (SetNull).
+    /// <paramref name="herkunft"/>: Vermerk im Verlauf, z. B. „mit der Meldung zurückgenommen“.
+    /// </summary>
+    internal static async Task EntschuldigungEntfernenAsync(AppDbContext db, string akteur, Entschuldigung e, bool grundErfassen,
+        string? herkunft)
+    {
         var jetzt = DateTime.UtcNow;
         var andere = await db.Entschuldigungen.AsNoTracking()
             .Where(x => x.SchuelerId == e.SchuelerId && x.Id != e.Id)
@@ -686,20 +721,27 @@ public static class FehlzeitenService
             a.Bewertung = ersatz != null ? FehlBewertung.Entschuldigt : FehlBewertung.Offen;
             a.Grund = ersatz == null ? null : grundErfassen ? ersatz.Grund : FehlGrund.OhneAngabe;   // P6b (236)
             a.EntschuldigungId = ersatz?.Id;
-            a.BewertetVon = u.Name;
+            a.BewertetVon = akteur;
             a.BewertetAm = jetzt;
             a.Festgelegt = ersatz != null;
+        }
+
+        // P7a: Meldungen, die auf diese Entschuldigung zeigen, behalten ihren Zeitraum – nur der Verweis geht.
+        var meldungen = await db.Meldungen.Where(m => m.EntschuldigungId == e.Id).ToListAsync();
+        foreach (var m in meldungen)
+        {
+            m.EntschuldigungId = null;
+            m.EntschuldigungAutomatisch = false;
         }
 
         db.Entschuldigungen.Remove(e);
         db.KlassenbuchProtokolle.Add(new KlassenbuchProtokoll
         {
-            Zeit = jetzt, Akteur = u.Name, Art = "Entschuldigung", SchuelerId = e.SchuelerId, IstPseudo = e.IstPseudo,
+            Zeit = jetzt, Akteur = akteur, Art = "Entschuldigung", SchuelerId = e.SchuelerId, IstPseudo = e.IstPseudo,
             Alt = $"entschuldigt {e.Von:dd.MM.yyyy}–{e.Bis:dd.MM.yyyy} ({GrundText(e.Grund)})",
-            Neu = "gelöscht"
+            Neu = herkunft == null ? "gelöscht" : "gelöscht – " + herkunft
         });
         await db.SaveChangesAsync();
-        return new KbErgebnis(200, Meldung: "Entschuldigung gelöscht.");
     }
 
     /// <summary>

@@ -41,6 +41,11 @@ namespace VertretungApi.Services;
 //  (Karte „Datenschutz“, Standard 0 = nicht löschen, 1–15). Sie löscht nie selbst (241) – sie gibt nur im Jahresablauf den
 //  Knopf „Schuljahr … löschen…“ frei (Services/JahresablaufLoeschen.cs). Deshalb ist sie keine „Loescht“-Frist: keine
 //  Rückfrage mit Zahl beim Verkürzen, kein Aufräumen nach dem Speichern; die Antwort nennt, ab wann welches Jahr löschbar ist.
+//
+//  P7a (Entscheidungen 254, 350, 355): Karte „Sekretariat“ – Fehlmeldungen durch das Sekretariat an/aus (Standard aus, 70),
+//  Grenzen rückwirkend/im Voraus in Schultagen (0 bzw. 5), „gilt als Entschuldigung“ (aus) und Pflicht zum zweiten Faktor
+//  (an). Gelesen über SekretariatAsync bzw. FaktorPflichtAus – nur aus dem Zwischenspeicher. Die Zeilen legt Uebernehmen()
+//  beim ersten Start mit P7a an („5 neue Einstellung(en) angelegt“).
 // =====================================================================
 
 public enum EinstellungsTyp { Text, Schuljahr, Datum, Zahl, Schalter }
@@ -82,6 +87,11 @@ public static class EinstellungsKatalog
     public const string FaktorPflichtAdmin = "Anmeldung.FaktorPflichtAdmin";             // P6a (226)
     public const string FaktorPflichtLeitung = "Anmeldung.FaktorPflichtLeitung";         // P6a (226)
     public const string FaktorPflichtLehrkraefte = "Anmeldung.FaktorPflichtLehrkraefte"; // P6a (226)
+    public const string SekretariatAn = "Sekretariat.An";                                // P7a (254)
+    public const string SekretariatRueckwirkend = "Sekretariat.Rueckwirkend";            // P7a
+    public const string SekretariatImVoraus = "Sekretariat.ImVoraus";                    // P7a
+    public const string SekretariatEntschuldigung = "Sekretariat.GiltAlsEntschuldigung"; // P7a (350)
+    public const string SekretariatFaktorPflicht = "Sekretariat.FaktorPflicht";          // P7a (355)
 
     public const int MaxAbgestimmtMit = 120;
 
@@ -99,6 +109,13 @@ public static class EinstellungsKatalog
             "Dauer und „Angemeldet bleiben“ gelten für neue Anmeldungen; bestehende laufen bis zu ihrem Ende. Die Pflicht " +
             "zum zweiten Faktor gilt ab dem nächsten Abruf. Vor dem Echtbetrieb mit der bzw. dem Datenschutzbeauftragten " +
             "abstimmen."),
+        // P7a (254): Fehlmeldungen durch das Sekretariat
+        new EinstellungsGruppe("sekretariat", "Sekretariat",
+            "Konten mit der Rolle „Sekretariat“ tragen telefonische bzw. persönliche Fehlmeldungen ein („fehlt ab … bis …“). " +
+            "Sie sehen nur die Schülersuche (Name, Klasse) und ihre eigenen Meldungen von heute – keine Fehlzeiten, Pläne oder " +
+            "Klassenbücher. Die Meldung erscheint bei der Klassenleitung bzw. Stufenkoordination (Klassenbuch → „Meldungen“) und " +
+            "im Stundenblatt als „abgemeldet“. Konten legt der Admin an (Konten verwalten → „Neues Konto“, Rolle Sekretariat). " +
+            "Vor dem Echtbetrieb mit der bzw. dem Datenschutzbeauftragten abstimmen."),
     };
 
     public static readonly IReadOnlyList<EinstellungsDef> Alle = new[]
@@ -236,6 +253,41 @@ public static class EinstellungsKatalog
             "aus", StandardWert: "false",
             DsbFrage: "Müssen alle Lehrkräfte einen zweiten Faktor nutzen – meist mit dem privaten Handy (auch Frage an den " +
                       "Personalrat)?"),
+
+        // P7a (Entscheidungen 254, 350, 355): Sekretariat
+        new EinstellungsDef(SekretariatAn, "sekretariat", "Sekretariat trägt Fehlmeldungen ein", EinstellungsTyp.Schalter,
+            "An: Konten mit der Rolle „Sekretariat“ können Schüler suchen und Fehlmeldungen eintragen. Aus: Die Konten bleiben " +
+            "und können sich anmelden, sehen aber nur den Hinweis, dass das Sekretariat ausgeschaltet ist. Klassenleitung, " +
+            "Stufenkoordination und Admin tragen Meldungen unabhängig davon ein.",
+            "aus", StandardWert: "false",
+            DsbFrage: "Darf das Sekretariat Fehlmeldungen (Krankmeldungen der Eltern am Telefon) digital eintragen – mit der " +
+                      "Schülersuche über alle Klassen?"),
+        new EinstellungsDef(SekretariatRueckwirkend, "sekretariat", "Rückwirkend höchstens", EinstellungsTyp.Zahl,
+            "So viele Schultage vor heute darf eine Meldung des Sekretariats beginnen (Wochenenden, Ferien und freie Tage laut " +
+            "Kalender zählen nicht). 0 = frühestens heute. Ältere Fehlzeiten entschuldigt die Klassenleitung bzw. " +
+            "Stufenkoordination wie bisher.",
+            "0 (nur ab heute)", StandardWert: "0",
+            Min: 0, Max: 10, Einheit: "Schultage", NullText: "nur ab heute"),
+        new EinstellungsDef(SekretariatImVoraus, "sekretariat", "Im Voraus höchstens", EinstellungsTyp.Zahl,
+            "So viele Schultage nach heute darf eine Meldung des Sekretariats höchstens reichen. 0 = nur bis heute. Eine " +
+            "Meldung ist außerdem höchstens 30 Tage lang.",
+            "5 Schultage", StandardWert: "5",
+            Min: 0, Max: 20, Einheit: "Schultage", NullText: "nur bis heute"),
+        new EinstellungsDef(SekretariatEntschuldigung, "sekretariat", "Meldung des Sekretariats gilt als Entschuldigung",
+            EinstellungsTyp.Schalter,
+            "An: Zu jeder Meldung des Sekretariats entsteht gleich eine Entschuldigung (Grund Krankheit bzw. „ohne Angabe“) – " +
+            "nur für ganze Tage: Beginnt die Meldung erst mit einer späteren Stunde (z. B. „nach Hause geschickt“), bleibt der " +
+            "erste Tag offen. Nimmt das Sekretariat die Meldung zurück, verschwindet auch diese Entschuldigung. Aus: Die " +
+            "Meldung ist nur die Benachrichtigung der Schule; entschuldigt wird wie bisher (Klassenleitung bzw. " +
+            "Stufenkoordination, auch mit „Als Entschuldigung übernehmen…“ in der Liste „Meldungen“).",
+            "aus", StandardWert: "false",
+            DsbFrage: "Reicht der Anruf der Eltern im Sekretariat als Entschuldigung (§ 43 Abs. 2 SchulG NRW: Mitteilung des " +
+                      "Grundes) – oder bleibt es bei der schriftlichen Entschuldigung?"),
+        new EinstellungsDef(SekretariatFaktorPflicht, "sekretariat", "Zweiter Faktor für das Sekretariat Pflicht",
+            EinstellungsTyp.Schalter,
+            "An: Konten des Sekretariats ohne zweiten Faktor können nach dem Passwort nur noch den zweiten Faktor einrichten " +
+            "(ab dem nächsten Abruf). Empfohlen, weil die Schülersuche alle Schülerinnen und Schüler der Schule findet.",
+            "an", StandardWert: "true"),
     };
 
     private static readonly Dictionary<string, EinstellungsDef> NachSchluessel =
@@ -324,10 +376,11 @@ public static class EinstellungsKatalog
         }
     }
 
-    /// <summary>P5c-2: „1 Jahr“ statt „1 Jahre“ (auch „1 Tag“, „1 Stunde“).</summary>
+    /// <summary>P5c-2: „1 Jahr“ statt „1 Jahre“ (auch „1 Tag“, „1 Stunde“; P7a: „1 Schultag“).</summary>
     public static string Einzahl(string einheit) => einheit switch
     {
         "Tage" => "Tag",
+        "Schultage" => "Schultag",
         "Stunden" => "Stunde",
         "Jahre" => "Jahr",
         _ => einheit,
@@ -351,6 +404,9 @@ public static class EinstellungsKatalog
 
     internal static int StandardZahl(string schluessel) => AlsZahl(Finde(schluessel)?.StandardWert, 0);
 }
+
+/// <summary>P7a (254): Einstellungen des Sekretariats (An, Grenzen in Schultagen, „gilt als Entschuldigung“).</summary>
+public sealed record SekretariatWerte(bool An, int Rueckwirkend, int ImVoraus, bool GiltAlsEntschuldigung);
 
 /// <summary>Aufgelöste Schulwerte – so, wie sie gerade gelten.</summary>
 public sealed record SchulWerte(
@@ -496,7 +552,20 @@ public sealed class Schuleinstellungen
     public FaktorPflichten FaktorPflichtAus(IReadOnlyDictionary<string, Einstellung> zeilen)
         => new(EinstellungsKatalog.AlsSchalter(Roh(zeilen, EinstellungsKatalog.FaktorPflichtAdmin), false),
                EinstellungsKatalog.AlsSchalter(Roh(zeilen, EinstellungsKatalog.FaktorPflichtLeitung), false),
-               EinstellungsKatalog.AlsSchalter(Roh(zeilen, EinstellungsKatalog.FaktorPflichtLehrkraefte), false));
+               EinstellungsKatalog.AlsSchalter(Roh(zeilen, EinstellungsKatalog.FaktorPflichtLehrkraefte), false),
+               EinstellungsKatalog.AlsSchalter(Roh(zeilen, EinstellungsKatalog.SekretariatFaktorPflicht), true));   // P7a (355)
+
+    /// <summary>P7a (254): Schalter und Grenzen des Sekretariats – nur aus dem Zwischenspeicher, ohne Kalender.</summary>
+    public async Task<SekretariatWerte> SekretariatAsync(AppDbContext db, CancellationToken ct = default)
+    {
+        var z = await ZeilenAsync(db, ct);
+        int Z(string k) => EinstellungsKatalog.AlsZahl(Roh(z, k), EinstellungsKatalog.StandardZahl(k));
+        return new SekretariatWerte(
+            EinstellungsKatalog.AlsSchalter(Roh(z, EinstellungsKatalog.SekretariatAn), false),
+            Z(EinstellungsKatalog.SekretariatRueckwirkend),
+            Z(EinstellungsKatalog.SekretariatImVoraus),
+            EinstellungsKatalog.AlsSchalter(Roh(z, EinstellungsKatalog.SekretariatEntschuldigung), false));
+    }
 
     public async Task<SchulWerte> LesenAsync(AppDbContext db, CancellationToken ct = default)
     {

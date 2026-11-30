@@ -257,6 +257,7 @@
             <option value="Lehrer">Lehrkräfte</option>
             <option value="Klassenlehrer">Klassenleitung</option>
             <option value="Stufenkoordination">Stufenkoordination</option>
+            <option value="Sekretariat">Sekretariat</option>
           </select>
           <label for="kFilter" class="vh">Status</label>
           <select id="kFilter" class="eingabe">
@@ -793,6 +794,19 @@
       <ul id="fzKeWeitere" class="k-liste ke-liste" aria-labelledby="fzKeWeitereTitel"></ul>
     </section>
 
+    <!-- P7a: Fehlmeldungen einer Klasse/Stufe (neu oben, mit Abgleich) – meldungen.js -->
+    <section id="fzMeldungen" class="fz-bereich" aria-labelledby="fzMlTitel" hidden>
+      <div class="karte kb-kopf">
+        <p id="fzMlWann" class="kb-wann"></p>
+        <h2 id="fzMlTitel" class="kb-fach"></h2>
+        <p id="fzMlInfo" class="kb-wer" role="status"></p>
+        <button id="fzMlNeu" class="hauptknopf klein ml-neu" type="button" aria-haspopup="dialog" hidden>Meldung eintragen …</button>
+      </div>
+      <ul id="fzMlListe" class="k-liste ml-liste" aria-labelledby="fzMlTitel"></ul>
+      <p class="kleingedruckt ohne-einzug ml-fuss">Eine Meldung ist noch keine Entschuldigung. Im Stundenblatt steht bei
+        gemeldeten Schülerinnen und Schülern „abgemeldet“ und „fehlt“ ist vorbelegt – gespeichert wird erst durch die Lehrkraft.</p>
+    </section>
+
     <!-- Schüler -->
     <section id="fzSchueler" class="fz-bereich" aria-labelledby="fzSName" hidden>
       <div class="karte kb-kopf">
@@ -828,6 +842,40 @@
     <p id="haFehler" class="fehler" role="alert" hidden></p>
     <div id="haListe" class="ha-gruppen"></div>
     <p class="kleingedruckt ohne-einzug ha-fuss">Abgehakt wird nur auf diesem Gerät – die Schule sieht das nicht.</p>
+  </main>
+
+  <!-- P7a (Entscheidungen 346–360): Startseite des Sekretariats – Fehlmeldungen eintragen (meldungen.js). Kein Plan, kein
+       Klassenbuch; nichts davon im Browser-Speicher. -->
+  <main id="sekretariat" class="verwaltung sekretariat" hidden>
+    <p id="skFehler" class="fehler" role="alert" hidden></p>
+    <p id="skAus" class="karte sk-aus" role="status" hidden></p>
+    <div id="skBereich" hidden>
+      <section class="karte sk-karte" aria-labelledby="skTitel">
+        <h2 id="skTitel" class="karte-titel">Fehlmeldung eintragen</h2>
+        <p id="skRegel" class="kleingedruckt ohne-einzug"></p>
+        <div id="skSucheBox">
+          <div class="sk-suchzeile">
+            <div>
+              <label class="feld" for="skSuche">Name</label>
+              <input id="skSuche" class="eingabe" type="search" placeholder="z. B. Lea Müller" autocomplete="off"
+                     autocapitalize="none" spellcheck="false" enterkeyhint="search" aria-describedby="skSucheInfo" />
+            </div>
+            <div>
+              <label class="feld" for="skKlasse">Klasse</label>
+              <select id="skKlasse" class="eingabe"><option value="">alle Klassen</option></select>
+            </div>
+          </div>
+          <p id="skSucheInfo" class="such-info" role="status"></p>
+          <ul id="skTreffer" class="k-liste sk-treffer" aria-label="Treffer"></ul>
+        </div>
+        <div id="skForm" class="ml-form" hidden></div>
+      </section>
+      <section class="sk-heute" aria-labelledby="skHeuteTitel">
+        <h2 id="skHeuteTitel" class="fz-titel">Heute eingetragen</h2>
+        <p id="skHeuteInfo" class="such-info" role="status"></p>
+        <ul id="skHeute" class="k-liste ml-liste" aria-labelledby="skHeuteTitel"></ul>
+      </section>
+    </div>
   </main>
 
   <main id="inhalt" hidden>
@@ -947,6 +995,7 @@
         <option value="Klassenlehrer">Klassenleitung</option>
         <option value="Stufenkoordination">Stufenkoordination</option>
         <option value="Admin">Verwaltung (Admin)</option>
+        <option value="Sekretariat">Sekretariat (Fehlmeldungen)</option>
         <option value="Schueler">Schülerin / Schüler</option>
       </select>
 
@@ -1120,6 +1169,12 @@
       <button id="feSpeichern" class="hauptknopf" type="button">Eintragen</button>
       <button id="feAbbrechen" class="textknopf" type="button">Abbrechen</button>
     </div>
+  </dialog>
+
+  <!-- P7a: Meldung eintragen (Klassenleitung, Stufenkoordination, Admin) – Formular aus meldungen.js -->
+  <dialog id="mlDialog" class="fenster" aria-labelledby="mlDialogTitel">
+    <h2 id="mlDialogTitel" class="karte-titel">Meldung eintragen</h2>
+    <div id="mlDialogForm" class="ml-form"></div>
   </dialog>
 
   <!-- P6b (Entscheidungen 234, 235): Auskunft nach Art. 15 DSGVO – nur Admin -->
@@ -1393,6 +1448,7 @@
   <script src="fehlzeiten.js"></script>
   <script src="hausaufgaben.js"></script>
   <script src="eintraege.js"></script>
+  <script src="meldungen.js"></script>
   <script src="einstellungen.js"></script>
   <script src="jahresablauf.js"></script>
   <script src="archiv.js"></script>

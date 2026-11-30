@@ -2013,3 +2013,64 @@ main.klassenbuch > .hi-karte, main.fehlzeiten > .hi-karte { margin-top: 2px; }
     background: none; padding: 2mm 0 0 8mm; color: #000; font-size: 13pt; grid-template-columns: 1fr 1fr;
   }
 }
+
+/* =====================================================================
+   P7a (Entscheidungen 346–360): Fehlmeldungen – Startseite des Sekretariats, Formular „Meldung eintragen“,
+   Reiter „Meldungen“ im Klassenbuch, „abgemeldet“ im Stundenblatt. Handy zuerst (320/390 px), Tippflächen ≥ 44 px.
+   ===================================================================== */
+main.sekretariat { max-width: 640px; }
+.sk-suchzeile { display: grid; grid-template-columns: minmax(0, 1fr) minmax(6.5em, 9em); gap: 10px; }
+.sk-suchzeile .eingabe { width: 100%; box-sizing: border-box; }
+#skSucheInfo { margin-top: 8px; }
+.sk-treffer { margin-top: 8px; }
+.sk-treffer-zeile { min-height: 48px; cursor: pointer; }
+.sk-aus { margin: 0; line-height: 1.45; }
+.sk-heute { margin-top: 18px; }
+.sk-heute .fz-titel { margin: 0 2px 8px 2px; }
+#skHeuteInfo { margin: 0 2px; }
+.ml-form .eingabe { width: 100%; min-width: 0; box-sizing: border-box; }
+.ml-form .fe-daten > div { min-width: 0; }
+/* Sehr schmale Handys: Datumsfelder untereinander (sonst ragen sie über den Rand) */
+@media (max-width: 359px) {
+  .ml-form .fe-daten { grid-template-columns: 1fr; gap: 0; }
+}
+.ml-fuer {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 12px;
+  margin-top: 10px; padding: 4px 4px 4px 12px; border-radius: 10px; background: var(--akzent-hell);
+}
+.ml-fuer-name { margin: 0; padding: 8px 0; font-size: 1.05rem; overflow-wrap: anywhere; }
+.ml-stunden { margin: 12px 0 0 0; }
+.ml-stunden summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 650; color: var(--akzent); }
+.ml-stunden summary { list-style: none; }
+.ml-stunden summary::-webkit-details-marker { display: none; }
+.ml-stunden summary::before { content: "▸"; flex: none; width: 1.1em; }
+.ml-stunden[open] summary::before { content: "▾"; }
+.ml-form .ganz { grid-column: 1 / -1; }
+.ml-stunden .fe-daten { margin-top: 2px; }
+.ml-stunden[open] { margin-bottom: 12px; }   /* Abstand zu „Gemeldet von“ */
+.ml-form .knopfreihe .hauptknopf, .ml-form .knopfreihe .textknopf, .ml-fuer .textknopf { min-height: 44px; }
+.ml-form .fehler { margin: 12px 0 0 0; }
+.ml-zeile { display: grid; }
+.ml-person { cursor: pointer; }
+.ml-person.nur-lesen { cursor: default; }
+.ml-person.nur-lesen:hover { background: transparent; }
+.ml-zeile.ml-ist-neu .ml-person { border-left-color: var(--verlegung); }
+.ml-knoepfe { margin: 0; padding: 0 8px 4px 8px; }
+.ml-knoepfe .textknopf { min-height: 44px; }
+.marke.ml-status { vertical-align: 1px; }
+.marke.ml-status.ml-s-neu { background: var(--verlegung); }
+.marke.ml-status.ml-s-entschuldigt { background: var(--vertretung); }
+.ml-abgleich.achtung { color: var(--entfall); font-weight: 650; }
+.ml-neu { justify-self: start; margin-top: 10px; }
+.ml-neu[hidden] { display: none; }
+.ml-fuss { margin-top: 10px; }
+.ml-zaehler {
+  display: inline-block; min-width: 1.4em; margin-left: 6px; padding: 0 5px; border-radius: 999px;
+  background: var(--verlegung); color: var(--auf-farbe); font-size: 0.75rem; font-weight: 750; line-height: 1.45;
+  text-align: center; vertical-align: 1px;
+}
+.kb-gemeldet { color: var(--verlegung); font-weight: 650; }
+/* Fünf Reiter (mit „Meldungen“): zwischen 441 und 640 px in drei Spalten statt abgeschnitten */
+@media (min-width: 441px) and (max-width: 640px) {
+  #fzReiter:has(> :nth-child(5)) { grid-auto-flow: row; grid-template-columns: repeat(3, 1fr); }
+}

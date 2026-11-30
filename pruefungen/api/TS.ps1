@@ -3,6 +3,8 @@
 #    Stufe 1 "Tor" (TS-1): TS_rechte.csv - jeder Aufruf mit allen Zugaengen
 #    Stufe 2 "Objekte" (TS-2): TS_objekte.csv - fremde Klasse/Stufe, eigener/fremder Unterricht, nur eigene Daten,
 #      Gruende nur fuer Berechtigte, Export nicht mehr als die Ansicht (46), schreibende Faelle; dazu Sonderzustaende
+#    P7a: Zugang "sekretariat" (Konto sek, Rolle Sekretariat) in beiden Tabellen; Fehlmeldungen (api/meldungen) im
+#      Datenstand, in Abschnitt F der Objekt-Tabelle und in den Sonderzustaenden (Schalter der Gruppe Sekretariat).
 #  Laeuft mit Windows PowerShell 5.1 und PowerShell 7. Nur ASCII (5.1 liest .ps1 ohne BOM als ANSI).
 #
 #  Lokaler Lauf (keine laufende API noetig, die Entwicklungs-API und vertretung.db bleiben unberuehrt):
@@ -11,19 +13,22 @@
 #    3. Wegwerf-API starten: Entwicklung, Port 5081, Datenbank C:\Vertretung\TS\ts.db (vorher geloescht),
 #       Anfragebegrenzung aus, Testdatum aus TS_daten.json, eigener Push-Schluessel, Log C:\Vertretung\TS\api.log
 #    4. Datenstand aus TS_daten.json ueber die Desktop-Schnittstelle, dann seed/pseudodaten und auth/seed-konten
-#    5. Anmeldungen (admin, L1, kl05A, koQ1, s05A, sQ1)
+#    5. Anmeldungen (admin, L1, kl05A, koQ1, s05A, sQ1, sek); admin schaltet das Sekretariat ein (Faktor-Pflicht dafuer aus)
 #    6. Vollstaendigkeit: /openapi/v1.json gegen TS_rechte.csv (neuer Aufruf ohne Zeile = FEHL)
 #    7. Tor-Tabelle, 8. PB-1a.ps1 gegen die Wegwerf-API
-#    9. Datenstand TS-2 (Konten L3, L4, s07A; Stundenblaetter, Entschuldigung) mit Sonderzustand "Startpasswort"
+#    9. Datenstand TS-2 (Konten L3, L4, s07A; Stundenblaetter, Entschuldigung; P7a: drei Fehlmeldungen) mit Sonderzustand
+#       "Startpasswort"
 #   10. Objekt-Tabelle: erst alle lesenden Zeilen, dann die schreibenden
-#   11. Sonderzustaende: gesperrtes Konto (Klassenleitung/Stufenkoordination sperren und entsperren), Faktor-Pflicht
+#   11. Sonderzustaende: gesperrtes Konto (Klassenleitung/Stufenkoordination sperren und entsperren), Faktor-Pflicht,
+#       Sekretariat (aus, Faktor-Pflicht, "gilt als Entschuldigung" mit Ruecknahme)
 #    Am Ende: API beenden, Bericht C:\Vertretung\TS\bericht_<zeit>.csv, "TS: n OK, 0 FEHL".
 #
 #  Lesender Lauf gegen den Testserver (336): -Testserver <adresse>
 #    Nur GET bzw. Ablehnungen, nichts wird geaendert; hoechstens 60 Anfragen je Minute; kein admin.
-#    Tor-Tabelle ohne Anmeldung und mit falschem Schluessel fuer alle Zeilen (Endung E dort 404), dazu drei Pruefkonten
-#    (ts-lehrer, ts-klassenltg, ts-schueler; Passwoerter werden verdeckt abgefragt, nie gespeichert) fuer die lesenden
-#    Zeilen; die Objekte (Klasse, Unterricht, Schueler) ermittelt das Skript aus dem Grundplan des Servers.
+#    Tor-Tabelle ohne Anmeldung und mit falschem Schluessel fuer alle Zeilen (Endung E dort 404), dazu vier Pruefkonten
+#    (ts-lehrer, ts-klassenltg, ts-schueler, ts-sekretariat; Passwoerter werden verdeckt abgefragt, nie gespeichert; hat
+#    ein Konto einen zweiten Faktor, fragt das Skript nach dem Code) fuer die lesenden Zeilen; die Objekte (Klasse,
+#    Unterricht, Schueler) ermittelt das Skript aus dem Grundplan des Servers. Ist das Sekretariat dort aus: -OhneSekretariat.
 #
 #  Aufruf (Terminal 2, Ordner z63):
 #    powershell -ExecutionPolicy Bypass -File .\pruefungen\api\TS.ps1
@@ -34,7 +39,8 @@
 #    -Offenlassen   die Wegwerf-API danach weiterlaufen lassen (zum Nachsehen; Beenden: siehe Ausgabe)
 #    -NurTor        nur Stufe 1 (TS-1), ohne Objekte und Sonderzustaende
 #    -FremdeKlasse  Testserver: fremde Klasse (Standard 06B)
-#    -PruefLehrer, -PruefKlassenleitung, -PruefSchueler   Testserver: Namen der Pruefkonten
+#    -PruefLehrer, -PruefKlassenleitung, -PruefSchueler, -PruefSekretariat   Testserver: Namen der Pruefkonten
+#    -OhneSekretariat  Testserver: ohne das Pruefkonto des Sekretariats (z. B. wenn das Sekretariat dort aus ist)
 #    -Ja            Testserver: ohne Rueckfrage "weiter? (j/n)"
 #  Rueckgabe: 0 = alles OK, 1 = mindestens ein FEHL oder Abbruch.
 # =====================================================================
@@ -48,6 +54,8 @@ param(
   [string]$PruefLehrer = "ts-lehrer",
   [string]$PruefKlassenleitung = "ts-klassenltg",
   [string]$PruefSchueler = "ts-schueler",
+  [string]$PruefSekretariat = "ts-sekretariat",
+  [switch]$OhneSekretariat,
   [switch]$Ja
 )
 
@@ -65,11 +73,12 @@ $CsvDatei = Join-Path $PSScriptRoot "TS_rechte.csv"
 $ObjDatei = Join-Path $PSScriptRoot "TS_objekte.csv"
 $DatenDatei = Join-Path $PSScriptRoot "TS_daten.json"
 $Pb1aDatei = Join-Path $PSScriptRoot "PB-1a.ps1"
-$Zugaenge = @("anonym", "desktop", "desktop_falsch", "admin", "lehrer", "klassenltg", "stufenkoord", "schueler_si", "schueler_sii")
+$Zugaenge = @("anonym", "desktop", "desktop_falsch", "admin", "lehrer", "klassenltg", "stufenkoord", "schueler_si", "schueler_sii", "sekretariat")
 $Spalten = "methode;pfad;koerper;" + ($Zugaenge -join ";") + ";hinweis"
-$ObjZugaenge = @("admin", "lehrer", "klassenltg", "stufenkoord", "schueler_si", "schueler_sii", "lehrer3", "lehrer4")
+$ObjZugaenge = @("admin", "lehrer", "klassenltg", "stufenkoord", "schueler_si", "schueler_sii", "lehrer3", "lehrer4", "sekretariat")
 $ObjSpalten = "methode;pfad;koerper;" + ($ObjZugaenge -join ";") + ";ort;pruefung;hinweis"
-$TsZugaenge = @("lehrer", "klassenltg", "schueler_si")
+$TsZugaenge = @("lehrer", "klassenltg", "schueler_si", "sekretariat")
+if ($OhneSekretariat) { $TsZugaenge = @("lehrer", "klassenltg", "schueler_si") }
 $KaputtKoerper = '{"ts-pruefung":'
 $FalscherSchluessel = "ts-falscher-schluessel-0000000000"
 $WTagIndex = @{ "montag" = 1; "dienstag" = 2; "mittwoch" = 3; "donnerstag" = 4; "freitag" = 5; "samstag" = 6; "sonntag" = 7 }
@@ -258,6 +267,8 @@ function Bewerten([string]$soll, $r) {
   if ($soll -eq "200") { return ($s -ge 200 -and $s -lt 300) }
   if ($soll -eq "401") { return ($s -eq 401) }
   if ($soll -eq "404") { return ($s -eq 404) }
+  if ($soll -eq "400") { return ($s -eq 400) }   # P7a: Pruefung in der Aktion (z. B. Zeitraum des Sekretariats)
+  if ($soll -eq "409") { return ($s -eq 409) }   # P7a: gibt es schon
   if ($soll -eq "403") { return ($s -eq 403 -and $r.Laenge -eq 0) }
   if ($soll -eq "403A") { return ($s -eq 403 -and $r.Laenge -gt 0) }
   return $false
@@ -541,15 +552,16 @@ function TorLesen() {
       if ($kopf -ne $Spalten) { throw ("TS_rechte.csv: Kopfzeile passt nicht. Erwartet: " + $Spalten) }
       continue
     }
-    $t = $l.Split([char[]]@(';'), 13)
-    if ($t.Length -ne 13) { throw ("TS_rechte.csv Zeile " + ($i + 1) + ": " + $t.Length + " statt 13 Spalten") }
+    $n = $Zugaenge.Count
+    $t = $l.Split([char[]]@(';'), $n + 4)
+    if ($t.Length -ne $n + 4) { throw ("TS_rechte.csv Zeile " + ($i + 1) + ": " + $t.Length + " statt " + ($n + 4) + " Spalten") }
     $werte = @{}
-    for ($k = 0; $k -lt 9; $k++) {
+    for ($k = 0; $k -lt $n; $k++) {
       $w = $t[3 + $k].Trim().Replace([string][char]0x2013, "-")
       if ($w -cnotmatch '^(\+|401|403|403A|-)E?$') { throw ("TS_rechte.csv Zeile " + ($i + 1) + ", " + $Zugaenge[$k] + ": unbekannter Wert '" + $w + "'") }
       $werte[$Zugaenge[$k]] = $w
     }
-    $Tabelle.Add([pscustomobject]@{ Nr = ($i + 1); Methode = $t[0].Trim().ToUpperInvariant(); Pfad = $t[1].Trim(); Koerper = $t[2].Trim(); Werte = $werte; Hinweis = $t[12].Trim() })
+    $Tabelle.Add([pscustomobject]@{ Nr = ($i + 1); Methode = $t[0].Trim().ToUpperInvariant(); Pfad = $t[1].Trim(); Koerper = $t[2].Trim(); Werte = $werte; Hinweis = $t[$n + 3].Trim() })
   }
 }
 
@@ -577,7 +589,7 @@ function ObjekteLesen() {
     for ($k = 0; $k -lt $n; $k++) {
       $w = $t[3 + $k].Trim()
       $teile = @($w -split '\s+')
-      if ($teile[0] -cnotmatch '^(200|401|403|403A|404|-)$') { throw ($wo + ", " + $ObjZugaenge[$k] + ": unbekannter Status '" + $teile[0] + "'") }
+      if ($teile[0] -cnotmatch '^(200|400|401|403|403A|404|409|-)$') { throw ($wo + ", " + $ObjZugaenge[$k] + ": unbekannter Status '" + $teile[0] + "'") }
       if ($teile[0] -eq "-" -and $teile.Count -gt 1) { throw ($wo + ", " + $ObjZugaenge[$k] + ": '-' ohne Pruefungen") }
       for ($j = 1; $j -lt $teile.Count; $j++) {
         if ($teile[$j] -cnotmatch $PruefMuster) { throw ($wo + ", " + $ObjZugaenge[$k] + ": unbekannte Pruefung '" + $teile[$j] + "'") }
@@ -700,6 +712,19 @@ function ObjektTabelle([bool]$schreibend) {
 #  Anmeldungen und Werte je Zugang
 # ---------------------------------------------------------------------
 
+# PUT api/einstellungen: @(@("Schluessel", "wert"), ...)
+function EinstellungKoerper($paare) {
+  $teile = New-Object System.Collections.Generic.List[string]
+  foreach ($p in $paare) { $teile.Add('{"schluessel":' + (J ([string]$p[0])) + ',"wert":' + (J ([string]$p[1])) + '}') }
+  return ('{"aenderungen":[' + ($teile -join ",") + ']}')
+}
+
+# P7a: Fehlmeldung (heute bzw. von/bis, ganzer Tag, Eltern) als JSON-Koerper
+function MeldungKoerper([string]$schuelerId, [string]$von, [string]$bis, [string]$weg) {
+  return ('{"schuelerId":' + $schuelerId + ',"vonDatum":' + (J $von) + ',"vonStunde":null,"bisDatum":' + (J $bis) +
+    ',"bisStunde":null,"gemeldetVon":"Eltern","weg":' + (J $weg) + '}')
+}
+
 function Anmelden([string]$name, [string]$passwort) {
   return (Anfrage "POST" "api/auth/login" ('{"benutzername":' + (J $name) + ',"passwort":' + (J $passwort) + '}') @{})
 }
@@ -716,6 +741,8 @@ function ZugangsWerte([string[]]$liste) {
     $zw["passwortpflicht"] = [string]$o.mussPasswortAendern
     $zw["faktor"] = [string]$o.faktorEinrichten
     if ($o.lehrerKuerzel) { $zw["ich"] = [string]$o.lehrerKuerzel }
+    # P7a: Das Sekretariat hat kein Kuerzel - fuer die Zeilen mit {ich} ein fremdes Kuerzel (das Tor antwortet ohnehin 403)
+    if ($o.rolle -eq "Sekretariat" -and -not $zw.ContainsKey("ich")) { $zw["ich"] = "L1" }
     if ($o.rolle -eq "Klassenlehrer" -or $o.rolle -eq "Stufenkoordination") {
       $r2 = Anfrage "GET" "api/konten/rechte" $null $kopf
       $o2 = Objekt $r2
@@ -888,6 +915,22 @@ function Ts2Datenstand() {
   }
   Write-Host ("Konten-Ids: s05A " + $script:Werte["konto"] + ", sQ1 " + $script:Werte["konto_stufe"] + ", s07A " + $script:Werte["konto_fremd"] +
     "; Fehlstunden-Ids " + $script:Werte["fz"] + ", " + $script:Werte["fz_fremd"] + ", " + $script:Werte["fz_stufe"])
+
+  # P7a: Fehlmeldungen heute, ganzer Tag - sek fuer {schueler} (05A), admin fuer {schueler_fremd} (07A), koQ1 fuer {schueler_stufe}
+  $h = $script:Werte["heute"]
+  foreach ($m in @(@("meldung", "sekretariat", "schueler"), @("meldung_fremd", "admin", "schueler_fremd"), @("meldung_stufe", "stufenkoord", "schueler_stufe"))) {
+    $r = Anfrage "POST" "api/meldungen" (MeldungKoerper ([string]$script:Werte[$m[2]]) $h $h "Telefonisch") (KopfFuer $m[1])
+    $o = Objekt $r
+    if ($r.Status -ne 200 -or $null -eq $o -or -not $o.id) { throw ("Meldung (" + $m[1] + ") nicht eingetragen: HTTP " + $r.Status + " " + (Kuerzen $r.Text 200)) }
+    $script:Werte[$m[0]] = [string]$o.id
+  }
+  # Suchtext fuer api/meldungen/suche: Vor- und Nachname von {schueler}
+  $r = Anfrage "GET" ("api/schueler/" + $script:Werte["schueler"]) $null $admin
+  $o = Objekt $r
+  if ($r.Status -ne 200 -or $null -eq $o) { throw ("api/schueler/" + $script:Werte["schueler"] + ": HTTP " + $r.Status) }
+  $script:Werte["schueler_q"] = [Uri]::EscapeDataString(([string]$o.vorname + " " + [string]$o.nachname).Trim())
+  Write-Host ("Meldungen-Ids: sek " + $script:Werte["meldung"] + " (05A), admin " + $script:Werte["meldung_fremd"] + " (07A), koQ1 " +
+    $script:Werte["meldung_stufe"] + " (Q1)")
 }
 
 function Sonderzustaende() {
@@ -918,6 +961,39 @@ function Sonderzustaende() {
   [void](Sonder "Faktor-Pflicht: Einrichtung erlaubt" "GET" "api/auth/zweiter-faktor" $null $l4 "200" "")
   [void](Sonder "admin schaltet die Faktor-Pflicht wieder aus" "PUT" "api/einstellungen" $aus $admin "200" "admin")
   [void](Sonder "ohne Faktor-Pflicht: eigener Plan wieder frei" "GET" "api/woche/ich?datum={heute}" $null $l4 "200" "")
+
+  # P7a (Entscheidungen 350, 354, 355): Schalter der Gruppe Sekretariat
+  Write-Host "Sekretariat (Einstellungen, nur Wegwerf-Datenbank):"
+  $sek = KopfFuer "sekretariat"
+  $h = $script:Werte["heute"]
+  $neu2 = MeldungKoerper "{schueler2}" $h $h "Telefonisch"
+  [void](Sonder "admin schaltet das Sekretariat aus" "PUT" "api/einstellungen" (EinstellungKoerper @(,@("Sekretariat.An", "false"))) $admin "200" "admin")
+  [void](Sonder "Sekretariat aus: Rechte -> 403 mit Hinweis" "GET" "api/meldungen/rechte" $null $sek "403A" "")
+  [void](Sonder "Sekretariat aus: Eintragen -> 403 mit Hinweis" "POST" "api/meldungen" $neu2 $sek "403A" "")
+  [void](Sonder "Sekretariat aus: Anmeldung bleibt (api/auth/me)" "GET" "api/auth/me" $null $sek "200 json:rolle=Sekretariat" "")
+  [void](Sonder "admin schaltet das Sekretariat wieder an" "PUT" "api/einstellungen" (EinstellungKoerper @(,@("Sekretariat.An", "true"))) $admin "200" "admin")
+  [void](Sonder "admin schaltet die Faktor-Pflicht fuer das Sekretariat an" "PUT" "api/einstellungen" (EinstellungKoerper @(,@("Sekretariat.FaktorPflicht", "true"))) $admin "200" "admin")
+  [void](Sonder "Faktor-Pflicht Sekretariat: api/auth/me meldet einrichten" "GET" "api/auth/me" $null $sek "200 json:faktorEinrichten=einrichten" "")
+  [void](Sonder "Faktor-Pflicht Sekretariat: Meldungen gesperrt" "GET" "api/meldungen/rechte" $null $sek "403A T:faktorEinrichten" "")
+  [void](Sonder "Faktor-Pflicht Sekretariat: Einrichtung erlaubt" "GET" "api/auth/zweiter-faktor" $null $sek "200" "")
+  [void](Sonder "admin schaltet die Faktor-Pflicht fuer das Sekretariat aus" "PUT" "api/einstellungen" (EinstellungKoerper @(,@("Sekretariat.FaktorPflicht", "false"))) $admin "200" "admin")
+  [void](Sonder "ohne Faktor-Pflicht: Meldungen wieder frei" "GET" "api/meldungen/rechte" $null $sek "200 json:giltAlsEntschuldigung=false" "")
+  [void](Sonder "admin: Meldung des Sekretariats gilt als Entschuldigung" "PUT" "api/einstellungen" (EinstellungKoerper @(,@("Sekretariat.GiltAlsEntschuldigung", "true"))) $admin "200" "admin")
+  $e = Sonder "Sekretariat traegt ein (ganzer Tag) -> Entschuldigung entsteht" "POST" "api/meldungen" $neu2 $sek "200 json:entschuldigt=true" ""
+  $o = $null
+  if ($e.Gut) { $o = Objekt $e.R }
+  if ($null -ne $o -and $o.id) {
+    $script:Werte["meldung_auto"] = [string]$o.id
+    [void](Sonder "Entschuldigung mit Vermerk aus Meldung" "GET" "api/fehlzeiten/schueler/{schueler2}" $null $admin '200 anzahl:entschuldigungen=1 T:"herkunft":"aus' "")
+    [void](Sonder "Sekretariat uebernimmt nicht doppelt (409)" "POST" "api/meldungen/{meldung_auto}/entschuldigen" $null $sek "409" "")
+    [void](Sonder "Ruecknahme durch das Sekretariat" "DELETE" "api/meldungen/{meldung_auto}" $null $sek "200" "")
+    [void](Sonder "Ruecknahme loescht die automatische Entschuldigung mit" "GET" "api/fehlzeiten/schueler/{schueler2}" $null $admin '200 anzahl:entschuldigungen=0 !T:"herkunft":"aus' "")
+  } else {
+    Feststellen "Sonder" "Meldung mit Entschuldigung: weitere Pruefungen" $false "keine Meldungs-Id - siehe oben"
+  }
+  $ab3 = '{"schuelerId":{schueler2},"vonDatum":"{heute}","vonStunde":3,"bisDatum":"{heute}","bisStunde":null,"gemeldetVon":"Schule","weg":"Persoenlich"}'
+  [void](Sonder "Meldung ab der 3. Stunde -> keine Entschuldigung (nur ganze Tage)" "POST" "api/meldungen" $ab3 $sek "200 json:entschuldigt=false" "")
+  [void](Sonder "admin: Meldung gilt wieder nicht als Entschuldigung" "PUT" "api/einstellungen" (EinstellungKoerper @(,@("Sekretariat.GiltAlsEntschuldigung", "false"))) $admin "200" "admin")
 }
 
 # ---------------------------------------------------------------------
@@ -933,7 +1009,14 @@ function TsAnmelden([string]$zugang, [string]$name, [string]$rolle) {
   $o = Objekt $r
   if ($r.Status -eq 401) { throw ("Anmeldung " + $name + ": Benutzername oder Passwort falsch. Abbruch (kein zweiter Versuch wegen der Login-Bremse).") }
   if ($r.Status -ne 200 -or $null -eq $o) { throw ("Anmeldung " + $name + ": HTTP " + $r.Status + " " + (Kuerzen $r.Text 200)) }
-  if ($o.codeNoetig) { throw ("Konto " + $name + " hat einen zweiten Faktor - Pruefkonten bitte ohne zweiten Faktor.") }
+  if ($o.codeNoetig) {
+    # P7a: Das Sekretariat hat meist die Faktor-Pflicht - Code aus der Authenticator-App (gilt nur einmal, nicht gespeichert)
+    $code = (Read-Host ("Code des zweiten Faktors von " + $name + " (6 Ziffern)")).Trim()
+    $r = Anfrage "POST" "api/auth/login/code" ('{"vorgang":' + (J ([string]$o.vorgang)) + ',"code":' + (J $code) + '}') @{}
+    $code = $null
+    $o = Objekt $r
+    if ($r.Status -ne 200 -or $null -eq $o) { throw ("Anmeldung " + $name + " mit Code: HTTP " + $r.Status + " " + (Kuerzen $r.Text 200) + ". Abbruch (kein zweiter Versuch).") }
+  }
   if (-not $o.token) { throw ("Anmeldung " + $name + ": kein Token") }
   if ([string]$o.rolle -ne $rolle) { throw ("Konto " + $name + " hat die Rolle " + $o.rolle + " statt " + $rolle) }
   $script:Tokens[$zugang] = [string]$o.token
@@ -949,7 +1032,7 @@ function TsObjekte() {
   if ($C2 -ieq $C) { throw "Die fremde Klasse ist die Klasse der Klassenleitung - anderen Wert fuer -FremdeKlasse waehlen." }
   foreach ($z in $TsZugaenge) {
     if ($script:ZWerte[$z]["passwortpflicht"] -ne "False") { throw ("Konto von " + $z + " hat noch das Startpasswort - bitte zuerst im Browser ein eigenes Passwort festlegen.") }
-    if ($script:ZWerte[$z]["faktor"]) { throw ("Konto von " + $z + " muss einen zweiten Faktor einrichten (Faktor-Pflicht) - Pruefkonten bitte ohne.") }
+    if ($script:ZWerte[$z]["faktor"]) { throw ("Konto von " + $z + " muss einen zweiten Faktor einrichten (Faktor-Pflicht) - bitte zuerst im Browser einrichten.") }
   }
   $zr = HoleJson "api/fehlzeiten/zeitraeume" "lehrer"
   $heute = Tag (Feld $zr "heute")
@@ -1011,6 +1094,8 @@ function TsObjekte() {
   Write-Host ("  andere Lehrkraft in " + $C + ": " + (UnterrichtText $andere))
   Write-Host ("  fremde Klasse " + $C2 + ":      " + (UnterrichtText $fremd))
   Write-Host ("  Kurs " + $kurs + ", fremder Schueler Id " + $sf + " (" + $C2 + "), Konto " + $PruefSchueler + " Id " + $kid)
+  if ($TsZugaenge -contains "sekretariat") { Write-Host ("  Sekretariat: " + $PruefSekretariat + " (nur api/meldungen)") }
+  else { Write-Host "  Sekretariat: ohne (-OhneSekretariat)" -ForegroundColor Yellow }
   $gruppenText = "," + $script:ZWerte["schueler_si"]["gruppen"] + ","
   if ($gruppenText.ToUpperInvariant().IndexOf("," + $C.ToUpperInvariant() + ",") -lt 0) {
     Write-Host ("  Hinweis: " + $PruefSchueler + " gehoert nicht zur " + $C + ".") -ForegroundColor Yellow
@@ -1051,7 +1136,14 @@ try {
     TsAnmelden "lehrer" $PruefLehrer "Lehrer"
     TsAnmelden "klassenltg" $PruefKlassenleitung "Klassenlehrer"
     TsAnmelden "schueler_si" $PruefSchueler "Schueler"
+    if ($TsZugaenge -contains "sekretariat") { TsAnmelden "sekretariat" $PruefSekretariat "Sekretariat" }
     ZugangsWerte $TsZugaenge
+    if ($TsZugaenge -contains "sekretariat") {
+      # P7a: Ist das Sekretariat auf dem Server aus, antworten alle Aufrufe mit 403 und Hinweis - dann ohne pruefen
+      $r = Anfrage "GET" "api/meldungen/rechte" $null (KopfFuer "sekretariat")
+      if ($r.Status -eq 403 -and $r.Laenge -gt 0) { throw ("Das Sekretariat ist auf dem Testserver ausgeschaltet (" + (Kuerzen $r.Text 120) + ") - im Browser einschalten (Einstellungen, Sekretariat) oder TS mit -OhneSekretariat starten.") }
+      if ($r.Status -ne 200) { throw ("api/meldungen/rechte (" + $PruefSekretariat + "): HTTP " + $r.Status + " " + (Kuerzen $r.Text 200)) }
+    }
     Write-Host "angemeldet."
 
     Schritt "3/5 Objekte aus dem Grundplan des Servers"
@@ -1234,6 +1326,10 @@ try {
     }
     Write-Host ("angemeldet: " + ($liste -join ", "))
     ZugangsWerte $angemeldet.ToArray()
+    # P7a: Standard ist "aus" bzw. Faktor-Pflicht "an" - fuer die Tabellen einschalten bzw. ausschalten (nur Wegwerf-Datenbank)
+    $r = Anfrage "PUT" "api/einstellungen" (EinstellungKoerper @(@("Sekretariat.An", "true"), @("Sekretariat.FaktorPflicht", "false"))) (KopfFuer "admin")
+    if ($r.Status -ne 200) { throw ("Sekretariat nicht eingeschaltet: HTTP " + $r.Status + " " + (Kuerzen $r.Text 200)) }
+    Write-Host "Sekretariat eingeschaltet (Sekretariat.An = true, Sekretariat.FaktorPflicht = false)"
 
     Schritt "6/11 Vollstaendigkeit (/openapi/v1.json)"
     $r = Anfrage "GET" "openapi/v1.json" $null @{}

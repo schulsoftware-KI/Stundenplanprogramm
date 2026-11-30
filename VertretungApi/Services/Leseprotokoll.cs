@@ -13,7 +13,8 @@ namespace VertretungApi.Services;
 //  Aufgezeichnet werden Lesezugriffe auf Schülerdaten (Einzel- und Listenansichten) und auf Daten über Lehrkräfte
 //  („Nicht erfasst“ anderer Lehrkräfte, Abwesenheitsgründe der Vertretungen) – nicht eigene Daten, Pläne von Klassen
 //  und Lehrkräften, Hausaufgaben und Themen, Downloads (eigenes Protokoll). Die Ansichten stehen im Katalog unten;
-//  P7 ergänzt Ansichten mit der Rolle „Eltern“ (238).
+//  P7 ergänzt Ansichten mit der Rolle „Eltern“ (238). P7a: Schülersuche des Sekretariats, Listen „Meldungen“ und „Heute
+//  eingetragen“ (Rolle „Sekretariat“ bzw. Leitung).
 //
 //  Zusammengefasst (232): je Tag, Konto, Ansicht, Schüler und Gegenstand EIN Eintrag mit Anzahl, erster und letzter
 //  Uhrzeit. Der Gegenstand ist lesbar und ohne Namen („Schüler-Id 12 (05A)“, „Klasse 05A“, „Stunde 18.11.2026, 3. ·
@@ -51,6 +52,9 @@ public static class LeseAnsichten
     public const string VertretungenTag = "VertretungenTag";
     public const string VertretungenLehrkraft = "VertretungenLehrkraft";
     public const string Leseprotokoll = "Leseprotokoll";
+    public const string MeldungSuche = "MeldungSuche";       // P7a: Schülersuche des Sekretariats
+    public const string MeldungenKlasse = "MeldungenKlasse"; // P7a: Liste „Meldungen“ der Klassenleitung
+    public const string MeldungenHeute = "MeldungenHeute";   // P7a: „Heute eingetragen“
 
     public static readonly IReadOnlyList<LeseAnsichtDef> Alle = new[]
     {
@@ -73,6 +77,10 @@ public static class LeseAnsichten
         new LeseAnsichtDef(VertretungenTag, "Vertretungen mit Abwesenheitsgründen (Tag)", false),
         new LeseAnsichtDef(VertretungenLehrkraft, "Vertretungen mit Abwesenheitsgründen (Lehrkraft)", false),
         new LeseAnsichtDef(Leseprotokoll, "Leseprotokoll (Zugriffe → Ansichten)", false),
+        // P7a: Fehlmeldungen – Listenansichten (Gruppe = Klassen der gezeigten Schüler)
+        new LeseAnsichtDef(MeldungSuche, "Schülersuche (Fehlmeldung)", true),
+        new LeseAnsichtDef(MeldungenKlasse, "Meldungen einer Klasse bzw. Stufe", true),
+        new LeseAnsichtDef(MeldungenHeute, "Heute eingetragene Meldungen", true),
     };
 
     private static readonly Dictionary<string, LeseAnsichtDef> NachId = Alle.ToDictionary(a => a.Id, StringComparer.Ordinal);

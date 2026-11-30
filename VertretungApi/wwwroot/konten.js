@@ -243,6 +243,8 @@ function zeigePflicht() {
   el("fehlzeiten").hidden = true;
   einstellungenLeeren();             // P3
   el("einstellungen").hidden = true;
+  skLeeren();                        // P7a
+  el("sekretariat").hidden = true;
   if (state.anmeldung && !state.anmeldung.mussPasswortAendern) {
     state.anmeldung.mussPasswortAendern = true;
     anmeldungSpeichern();
@@ -433,7 +435,7 @@ function verwaltungLeeren() {
 }
 
 function alleDialogeZu() {
-  for (const id of ["kDialog", "kfDialog", "spDialog", "pwDialog", "hiDialog", "zfDialog", "auDialog"]) dialogZu(el(id));
+  for (const id of ["kDialog", "kfDialog", "spDialog", "pwDialog", "hiDialog", "zfDialog", "auDialog", "mlDialog"]) dialogZu(el(id));
   kontoSchliessen();
 }
 
@@ -819,7 +821,12 @@ function formular(modus, k) {
 function felderAnpassen() {
   const r = el("kfRolle").value;
   el("kfSchuelerFeld").hidden = r !== "Schueler";
-  el("kfKuerzelFeld").hidden = r === "Schueler";
+  el("kfKuerzelFeld").hidden = r === "Schueler" || r === "Sekretariat";   // P7a (349): ohne Kürzel und Zuständigkeit
+  el("kfNameHinweis").textContent = r === "Sekretariat" ? "Bitte angeben, z. B. sekretariat oder vorname.nachname."
+    : "Leer lassen: Kürzel bzw. vorname.nachname.";
+  // P7a: Sekretariat ohne Kürzel – der Name ist Pflicht, also kein „automatisch“ als Platzhalter
+  if (!el("kfNameHinweis").hidden)   // nur beim Anlegen (formular() setzt das vorher)
+    el("kfName").placeholder = r === "Sekretariat" ? "z. B. sekretariat" : "automatisch";
   el("kfZustaendigFeld").hidden = !(r === "Klassenlehrer" || r === "Stufenkoordination");
   el("kfZustJahr").hidden = el("kfZustaendigFeld").hidden;   // P5a
   el("kfZustaendigLabel").textContent = r === "Stufenkoordination" ? "Zuständig für Stufe" : "Zuständig für Klasse";
@@ -889,7 +896,7 @@ async function formSpeichern(e) {
   const body = {
     rolle,
     benutzername: el("kfName").value.trim(),
-    lehrerKuerzel: rolle === "Schueler" ? null : el("kfKuerzel").value.trim() || null,
+    lehrerKuerzel: rolle === "Schueler" || rolle === "Sekretariat" ? null : el("kfKuerzel").value.trim() || null,
     schuelerId: rolle === "Schueler" ? verw.formSchueler.id : null,
     zustaendig: rolle === "Klassenlehrer" || rolle === "Stufenkoordination" ? el("kfZustaendig").value.trim() : null,
   };

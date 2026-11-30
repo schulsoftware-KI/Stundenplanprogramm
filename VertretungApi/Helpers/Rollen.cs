@@ -11,6 +11,7 @@ namespace VertretungApi.Helpers;
 //              dann für alle (auch ohne Anmeldung). Schüler sehen nur /api/woche/ich.
 //  Kontenverwaltung (Schritt 5): Admin alles; Klassenleitung/Stufenkoordination
 //              dürfen Passwörter der Schülerkonten ihrer Klasse/Stufe zurücksetzen.
+//  P7a: Sekretariat (Fehlmeldungen) – eigene Rolle außerhalb von Personal, siehe unten.
 // =====================================================================
 
 public static class Rollen
@@ -23,6 +24,34 @@ public static class Rollen
 
     /// <summary>Für [Authorize(Roles = Rollen.KontenSehen)]: Kontenliste/Zurücksetzen (Schritt 5).</summary>
     public const string KontenSehen = "Admin,Klassenlehrer,Stufenkoordination";
+
+    // -----------------------------------------------------------------
+    //  P7a (Entscheidungen 349, 355): Rolle „Sekretariat“ – gehört NICHT zu Personal (kein Plan, kein Klassenbuch, keine
+    //  Konten). Sie erreicht nur api/meldungen, api/auth (Anmeldung, Passwort, zweiter Faktor) und api/gesundheit; alles
+    //  andere lehnt die Mittelschicht in Program.cs mit 403 ab (Tor, ohne Text) – auch Aufrufe mit [Authorize] ohne Rolle.
+    // -----------------------------------------------------------------
+    public const string Sekretariat = "Sekretariat";
+
+    /// <summary>Klassenleitung, Stufenkoordination, Admin (Liste „Meldungen“, „gesehen“).</summary>
+    public const string Leitung = "Admin,Klassenlehrer,Stufenkoordination";
+
+    /// <summary>Zweiter Faktor einrichten/ausschalten: Personal und Sekretariat (355).</summary>
+    public const string FaktorKonten = Personal + "," + Sekretariat;
+
+    /// <summary>api/meldungen/rechte: Personal und Sekretariat.</summary>
+    public const string Meldungen = Personal + "," + Sekretariat;
+
+    /// <summary>Meldung eintragen, zurücknehmen, als Entschuldigung übernehmen: Leitung und Sekretariat (Rechte in der Aktion).</summary>
+    public const string MeldungenEintragen = Leitung + "," + Sekretariat;
+
+    /// <summary>Schüler suchen und „Heute eingetragen“: Sekretariat und Admin.</summary>
+    public const string MeldungenSuche = Admin + "," + Sekretariat;
+
+    private static readonly string[] SekretariatPfade = { "/api/meldungen", "/api/auth", "/api/gesundheit" };
+
+    /// <summary>P7a: Darf das Sekretariat diesen Pfad überhaupt erreichen? (Mittelschicht in Program.cs)</summary>
+    public static bool ErlaubtFuerSekretariat(PathString pfad)
+        => SekretariatPfade.Any(p => pfad.StartsWithSegments(p, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Name der Richtlinie für Plan-Abfragen (siehe Program.cs).</summary>
     public const string PlanLesen = "PlanLesen";

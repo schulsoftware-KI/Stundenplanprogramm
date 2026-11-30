@@ -208,6 +208,7 @@ public static class KontenService
         BenutzerRolle.Klassenlehrer => "Klassenleitung",
         BenutzerRolle.Stufenkoordination => "Stufenkoordination",
         BenutzerRolle.Schueler => "Schüler",
+        BenutzerRolle.Sekretariat => "Sekretariat",   // P7a
         _ => r.ToString()
     };
 

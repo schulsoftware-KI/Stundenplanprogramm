@@ -70,6 +70,7 @@ const kb = {
   gruppeZurueck: null,    // "stunde" | "gruppen" | null (Plan)
   gruppen: null,          // Antwort GET api/klassenbuch/gruppen
   sichtbarLaeuft: false,  // Phase 3.3: Sichtbarkeit wird gerade gespeichert
+  vorbelegt: new Set(),   // P7a (353): wegen einer Fehlmeldung mit „fehlt“ vorbelegt (noch nicht gespeichert, unverändert)
 };
 
 // ---------------------------------------------------------------------
@@ -246,6 +247,7 @@ function klassenbuchLeeren() {
   kb.schluessel = null;
   kb.blatt = null;
   kb.stand = new Map();
+  kb.vorbelegt = new Set();   // P7a
   kb.geaendert = false;
   kb.folgeAn = true;
   kb.speichert = false;
@@ -335,6 +337,7 @@ function stundenblattOeffnen(s, datum, herkunft = "plan") {
   kb.schluessel = { datum, stunde: s.stunde, unr: s.grundUNr, lehrer: s.grundLehrer };
   kb.blatt = null;
   kb.stand = new Map();
+  kb.vorbelegt = new Set();   // P7a
   kb.geaendert = false;
   kb.gruppeZurueck = null;
   keStundeLeeren();   // Phase 3.4: Einträge der vorigen Stunde weg
@@ -379,6 +382,15 @@ async function stundeLaden() {
 function blattUebernehmen(d) {
   kb.blatt = d;
   kb.stand = new Map(d.teilnehmer.map((t) => [t.id, { status: t.status, minuten: t.minuten }]));
+  // P7a (353): Fehlmeldung („abgemeldet“) und Stunde noch nicht erfasst → „fehlt“ vorbelegen. Gespeichert wird erst mit
+  // „Speichern“ der Lehrkraft; eine schon erfasste Stunde bleibt, wie sie ist (nur der Hinweis steht da).
+  kb.vorbelegt = new Set();
+  if (d.darfSchreiben && !d.erfasstAm)
+    for (const t of d.teilnehmer)
+      if (t.gemeldet && !t.gesperrt && t.status === "Anwesend") {
+        kb.stand.set(t.id, { status: "Fehlt", minuten: null });
+        kb.vorbelegt.add(t.id);
+      }
   kb.festOk = new Set();
   kb.geaendert = false;
   kb.folgeAn = true;
@@ -412,8 +424,8 @@ const kbFestgelegt = (id) => {
   return t && t.festgelegt ? t : null;
 };
 
-/** Abweichungen, die „Alle anwesend" zurücksetzen darf (ohne festgelegte). */
-const kbAenderbareAbweichungen = () => kbAbweichungen().filter(([id]) => !kbFestgelegt(id));
+/** Abweichungen, die „Alle anwesend" zurücksetzen darf (ohne festgelegte; P7a: ohne die wegen einer Meldung vorbelegten). */
+const kbAenderbareAbweichungen = () => kbAbweichungen().filter(([id]) => !kbFestgelegt(id) && !kb.vorbelegt.has(id));
 
 /**
  * Leitung ändert eine festgelegte Fehlstunde: einmal nachfragen. true = darf ändern.
@@ -662,6 +674,8 @@ function teilnehmerZeile(t) {
     t.nichtInListe ? h("span", { class: "kb-ausser" }, "nicht mehr in der Liste") : null,
     bewertet ? h("span", { class: "kb-bew b-" + t.bewertung.toLowerCase() },
       (t.bewertung === "Entschuldigt" ? "entschuldigt" : "unentschuldigt") + (t.festgelegt ? " · festgelegt" : "")) : null,
+    // P7a (348): „abgemeldet (Eltern, telefonisch)“ – ohne Art; „vorbelegt“, solange die Vorbelegung unverändert ist
+    t.gemeldet ? h("span", { class: "kb-gemeldet" }, t.gemeldet + (kb.vorbelegt.has(t.id) ? " · vorbelegt" : "")) : null,
     keMarken(t.id),   // Phase 3.4: Einträge dieser Stunde
   ].filter(Boolean);
   const inhalt = [
@@ -711,6 +725,7 @@ function umschalten(id) {
 
 function statusSetzen(id, status, minuten) {
   kb.stand.set(id, { status, minuten: status === "Verspaetet" ? minuten : null });
+  kb.vorbelegt.delete(id);   // P7a: von der Lehrkraft entschieden
   kb.geaendert = true;
   fehlerIn("kbFehler", "");
   // Nur die eine Zeile neu aufbauen (Fokus bleibt erhalten).

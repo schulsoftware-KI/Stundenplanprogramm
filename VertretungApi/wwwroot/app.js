@@ -77,6 +77,7 @@ const ROLLEN_TEXT = {
   Klassenlehrer: "Klassenleitung",
   Stufenkoordination: "Stufenkoordination",
   Schueler: "Schülerkonto",
+  Sekretariat: "Sekretariat",   // P7a: eigene Startseite (meldungen.js), kein Plan
 };
 
 const WOCHENTAGE = ["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"];
@@ -1078,6 +1079,8 @@ function zeigeAnmeldung(hinweis) {
   hausaufgabenLeeren();
   einstellungenLeeren();
   zfLeeren();                          // P6a
+  skLeeren();                          // P7a
+  el("sekretariat").hidden = true;
   el("inhalt").hidden = true;
   el("verwaltung").hidden = true;
   el("klassenbuch").hidden = true;
@@ -1111,6 +1114,7 @@ function appStarten() {
   klassenbuchLeeren();
   fehlzeitenLeeren();
   hausaufgabenLeeren();
+  skLeeren();                          // P7a
   el("anmeldung").hidden = true;
   el("pflicht").hidden = true;
   el("faktorPflicht").hidden = true;   // P6a
@@ -1118,6 +1122,7 @@ function appStarten() {
   el("klassenbuch").hidden = true;
   el("fehlzeiten").hidden = true;
   el("hausaufgaben").hidden = true;
+  el("sekretariat").hidden = true;
   el("inhalt").hidden = false;
   el("aktualisieren").hidden = false;
   const k = el("kontoKnopf");
@@ -1127,6 +1132,14 @@ function appStarten() {
     : "Anmelden");
   k.setAttribute("title", state.anmeldung ? "Konto" : "Anmelden");
   k.classList.toggle("abgemeldet", !state.anmeldung);
+
+  // P7a (349): Das Sekretariat sieht keine Pläne – Startseite „Fehlmeldungen“ statt des Plans.
+  if (istSekretariat()) {
+    state.auswahl = null;
+    verwerfeAntwort();
+    skStarten();
+    return;
+  }
 
   state.auswahl = null;
   verwerfeAntwort();
@@ -1598,6 +1611,7 @@ el("aktualisieren").addEventListener("click", () => {
   if (klassenbuchOffen()) { kbAktualisieren(); return; }
   if (fehlzeitenOffen()) { fzAktualisieren(); return; }
   if (hausaufgabenOffen()) { haLaden(); return; }
+  if (sekretariatOffen()) { skAktualisieren(); return; }   // P7a
   ladeAuswahl();
   ladeWoche();
 });
@@ -1774,6 +1788,7 @@ async function start() {
   fehlzeitenInit();
   hausaufgabenInit();
   eintraegeInit();
+  meldungenInit();      // P7a
   einstellungenInit();
   jahresablaufInit();   // P4a
   archivInit();         // P5c-1

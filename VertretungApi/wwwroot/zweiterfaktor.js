@@ -302,7 +302,7 @@ const zf = {
 
 let zfPwMerk = "";      // Passwort der Anmeldung bzw. neues Passwort – nur im Arbeitsspeicher, nur für die Pflicht-Einrichtung
 
-const zfDarf = () => istPersonal();
+const zfDarf = () => istPersonal() || istSekretariat();   // P7a (355): auch das Sekretariat
 
 function zfMenueAnpassen() {
   el("zfKnopf").hidden = !zfDarf();
@@ -367,8 +367,9 @@ function zeigeFaktorPflicht() {
   fehlzeitenLeeren();
   hausaufgabenLeeren();
   einstellungenLeeren();
+  skLeeren();   // P7a
   for (const id of ["inhalt", "anmeldung", "pflicht", "verwaltung", "klassenbuch", "fehlzeiten", "hausaufgaben",
-    "einstellungen"])
+    "einstellungen", "sekretariat"])
     el(id).hidden = true;
   if (state.anmeldung && !state.anmeldung.faktorEinrichten) {
     state.anmeldung.faktorEinrichten = "einrichten";

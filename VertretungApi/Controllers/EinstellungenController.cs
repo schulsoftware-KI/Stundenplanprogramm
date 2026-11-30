@@ -187,6 +187,20 @@ public class EinstellungenController : ControllerBase
                     ? "0 (aus) – ganze Schuljahre bleiben in der Datenbank"
                     : $"{K.Text(d, w.SchuljahrBehaltenJahre.ToString(CultureInfo.InvariantCulture))} nach dem Ende des " +
                       "Schuljahres – danach bietet der Jahresablauf das Löschen an (es löscht nichts von selbst)";
+            // P7a (254, 350, 355): Sekretariat – Standardwerte wie in Schuleinstellungen.SekretariatAsync bzw. FaktorPflichtAus
+            case K.SekretariatAn:
+                return K.AlsSchalter(roh, false) ? "an – Konten des Sekretariats tragen Fehlmeldungen ein"
+                                                 : "aus – Konten des Sekretariats sehen nur den Hinweis";
+            case K.SekretariatRueckwirkend:
+            case K.SekretariatImVoraus:
+                return K.Text(d, K.AlsZahl(roh, K.StandardZahl(d.Schluessel)).ToString(CultureInfo.InvariantCulture));
+            case K.SekretariatEntschuldigung:
+                return K.AlsSchalter(roh, false) ? "an – ganze Tage einer Meldung des Sekretariats werden entschuldigt"
+                                                 : "aus – entschuldigt wird wie bisher";
+            case K.SekretariatFaktorPflicht:
+                return K.AlsSchalter(roh, true)
+                    ? "an – ohne zweiten Faktor ist nach dem Passwort nur dessen Einrichtung möglich"
+                    : "aus – freiwillig (Kontomenü → „Zweiter Faktor…“)";
             default:
                 int zahl = d.Schluessel switch
                 {

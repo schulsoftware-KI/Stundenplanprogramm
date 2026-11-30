@@ -55,6 +55,9 @@ namespace VertretungApi.Services;
 //  sichtbar („gehört nicht mehr zur Liste“). Kommt die Liste einer Sek-I-Gruppe ab
 //  SchildAb aus SchILD, ist sie ab dann im Gruppeneditor nur lesbar; die Liste der
 //  Fachlehrkraft bleibt ohne Datum (Entscheidung C) – Entfernen löscht wie bisher.
+//
+//  P7a (348, 353): Jede Zeile des Stundenblatts trägt „Gemeldet“, wenn eine Fehlmeldung die Stunde betrifft
+//  („abgemeldet (Eltern, telefonisch)“ – ohne Art). Die Anwesenheit ändert eine Meldung nie; die App belegt nur vor.
 // =====================================================================
 
 /// <summary>
@@ -208,6 +211,10 @@ public static class KlassenbuchService
             .FirstOrDefaultAsync();
         var eintraege = lektion?.Anwesenheiten.ToDictionary(a => a.SchuelerId) ?? new Dictionary<int, Anwesenheit>();
 
+        // P7a (348, 353): Fehlmeldungen für diese Stunde – „abgemeldet (Eltern, telefonisch)“, ohne Art (Gesundheitsdatum).
+        // Die App belegt „fehlt“ vor, solange die Stunde nicht erfasst ist; gespeichert wird erst von der Lehrkraft.
+        var gemeldet = await MeldungService.GemeldetAsync(db, liste.Select(t => t.Id).Concat(eintraege.Keys), tag.Datum, st.Stunde);
+
         var teilnehmer = new List<KbTeilnehmerDto>();
         var inListe = new HashSet<int>();
         foreach (var t in liste)
@@ -219,7 +226,8 @@ public static class KlassenbuchService
                 (a?.Status ?? AnwesenheitStatus.Anwesend).ToString(), a?.Minuten, false,
                 a == null ? null : BewertungText(a),
                 fest, fest ? a!.BewertetVon : null,
-                fest && !FehlzeitenService.IstLeitungFuer(u, t.Klasse, null)));
+                fest && !FehlzeitenService.IstLeitungFuer(u, t.Klasse, null),
+                gemeldet.TryGetValue(t.Id, out var gm) ? gm : null));
         }
 
         // Einträge von Schülern, die nicht (mehr) zur Liste gehören (z. B. Gruppe geändert):
@@ -241,7 +249,8 @@ public static class KlassenbuchService
                     kl ?? p.Stufe, a.Status.ToString(), a.Minuten, true,
                     BewertungText(a),
                     fest, fest ? a.BewertetVon : null,
-                    fest && !FehlzeitenService.IstLeitungFuer(u, kl, p.Stufe)));
+                    fest && !FehlzeitenService.IstLeitungFuer(u, kl, p.Stufe),
+                    gemeldet.TryGetValue(p.Id, out var gmA) ? gmA : null));
             }
         }
 

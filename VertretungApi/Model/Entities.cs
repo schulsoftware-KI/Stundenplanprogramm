@@ -15,7 +15,8 @@ public enum PlanArt
     Klausur          // U-1a (Entscheidung 127): Klausur aus Untis (Lehrkraft = Aufsicht)
 }
 
-public enum BenutzerRolle { Admin, Lehrer, Schueler, Klassenlehrer, Stufenkoordination }
+/// <summary>Rolle eines Kontos (als Zahl gespeichert). P7a (349): Sekretariat = 5 – keine Spaltenänderung.</summary>
+public enum BenutzerRolle { Admin, Lehrer, Schueler, Klassenlehrer, Stufenkoordination, Sekretariat }
 
 /// <summary>Ein veröffentlichter (effektiver) Vertretungstag für ein Datum.</summary>
 public class VertretungsTag

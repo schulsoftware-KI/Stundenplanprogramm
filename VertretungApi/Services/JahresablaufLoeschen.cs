@@ -24,7 +24,8 @@ namespace VertretungApi.Services;
 //  Gelöscht wird (267) – alles dieses Schuljahres:
 //    Stunden mit Klassenbuch samt Anwesenheiten, Thema, Hausaufgabe · Klassenbucheinträge · Unterrichtseinstellungen ·
 //    Lerngruppen und Zugehörigkeiten · Vertretungstage samt Einträgen (auch Gründe) · Grundplan-Versionen samt Stunden ·
-//    Kalender samt freien Zeiten · Entschuldigungen im Zeitraum des Kalenders (eine, die darüber hinausreicht, wird auf den
+//    Kalender samt freien Zeiten · P7a: Fehlmeldungen, die den Zeitraum berühren ·
+//    Entschuldigungen im Zeitraum des Kalenders (eine, die darüber hinausreicht, wird auf den
 //    Teil außerhalb gekürzt; reicht sie auf beiden Seiten hinaus, wird sie geteilt) · Verlaufszeilen zu den Stunden bzw.
 //    Einträgen, Zeilen ohne Stunde („Entschuldigung“, „Gruppe“, „Sichtbarkeit“, gelöschte Einträge) nach dem Zeitpunkt vom
 //    01.08. bis 31.07. des Schuljahres.
@@ -100,13 +101,13 @@ public static partial class Jahresablauf
     public sealed record LoeschZahlen(
         int Stunden, int Anwesenheiten, int Eintraege, int Entschuldigungen, int Gekuerzt, int Verlauf, int Lerngruppen,
         int Zugehoerigkeiten, int Unterricht, int Vertretungstage, int Vertretungen, int Grundplaene, int GrundplanStunden,
-        int Kalender, int FreieZeiten, int Schueler, int Konten, int Leseprotokoll, int Zustaendigkeiten)
+        int Kalender, int FreieZeiten, int Schueler, int Konten, int Leseprotokoll, int Zustaendigkeiten, int Meldungen = 0)
     {
         private int[] Werte() => new[]
         {
             Stunden, Anwesenheiten, Eintraege, Entschuldigungen, Gekuerzt, Verlauf, Lerngruppen, Zugehoerigkeiten, Unterricht,
             Vertretungstage, Vertretungen, Grundplaene, GrundplanStunden, Kalender, FreieZeiten, Schueler, Konten, Leseprotokoll,
-            Zustaendigkeiten
+            Zustaendigkeiten, Meldungen
         };
 
         /// <summary>Prüfsumme der Zahlen (16 Zeichen) – die Bestätigung gilt nur für genau diese Zahlen.</summary>
@@ -131,6 +132,7 @@ public static partial class Jahresablauf
             Z("entschuldigungen", Entschuldigungen, Entschuldigungen == 1 ? "Entschuldigung" : "Entschuldigungen");
             Z("gekuerzt", Gekuerzt, (Gekuerzt == 1 ? "Entschuldigung reicht" : "Entschuldigungen reichen") +
                                     $" über {jahr} hinaus – sie werden auf den Teil außerhalb gekürzt");
+            Z("meldungen", Meldungen, Meldungen == 1 ? "Fehlmeldung (Sekretariat, Klassenleitung)" : "Fehlmeldungen (Sekretariat, Klassenleitung)");   // P7a
             Z("verlauf", Verlauf, Verlauf == 1 ? "Zeile im Änderungsverlauf des Klassenbuchs" : "Zeilen im Änderungsverlauf des Klassenbuchs");
             Z("lerngruppen", Lerngruppen, "Klassen, Kurse und Gruppen");
             Z("zugehoerigkeiten", Zugehoerigkeiten, "Zugehörigkeiten (wer in welcher Klasse, welchem Kurs, welcher Gruppe war)");
@@ -163,6 +165,7 @@ public static partial class Jahresablauf
             Z(Eintraege, "Einträge");
             Z(Entschuldigungen, "Entschuldigungen");
             Z(Gekuerzt, "gekürzt");
+            Z(Meldungen, "Meldungen");   // P7a
             Z(Verlauf, "Verlaufszeilen");
             Z(Lerngruppen, "Lerngruppen");
             Z(Zugehoerigkeiten, "Zugehörigkeiten");
@@ -259,6 +262,14 @@ public static partial class Jahresablauf
             var s = _schueler;
             return _db.Entschuldigungen.Where(e => e.Von <= bis && e.Bis >= von && (e.Von < von || e.Bis > bis)
                                                    && !s.Contains(e.SchuelerId));
+        }
+
+        /// <summary>P7a (157): Fehlmeldungen, die den Zeitraum berühren, bzw. von gelöschten Schülern.</summary>
+        public IQueryable<Meldung> QMeldungen()
+        {
+            DateOnly von = _von, bis = _bis;
+            var s = _schueler;
+            return _db.Meldungen.Where(m => (m.VonDatum <= bis && m.BisDatum >= von) || s.Contains(m.SchuelerId));
         }
 
         public IQueryable<KlassenbuchProtokoll> QVerlauf()
@@ -380,7 +391,8 @@ public static partial class Jahresablauf
                 _schueler.Count,
                 _konten.Count,
                 await QLeseprotokoll().CountAsync(),
-                await QZustaendigkeiten().CountAsync());
+                await QZustaendigkeiten().CountAsync(),
+                await QMeldungen().CountAsync());
     }
 
     /// <summary>
@@ -516,8 +528,9 @@ public static partial class Jahresablauf
         int verlauf = await a.QVerlauf().ExecuteDeleteAsync();
         int lese = await a.QLeseprotokoll().ExecuteDeleteAsync();
 
-        // 4. Anwesenheiten – vor den Entschuldigungen (Verweis) und den Stunden
+        // 4. Anwesenheiten – vor den Entschuldigungen (Verweis) und den Stunden; P7a: Fehlmeldungen (Verweis auf Entschuldigungen)
         int anwesenheiten = await a.QAnwesenheiten().ExecuteDeleteAsync();
+        int meldungen = await a.QMeldungen().ExecuteDeleteAsync();
 
         // 5. Entschuldigungen: übergreifende kürzen bzw. teilen, dann die übrigen löschen
         int gekuerzt = await EntschuldigungenKuerzenAsync(db, a, plan.Von, plan.Bis);
@@ -541,7 +554,7 @@ public static partial class Jahresablauf
 
         var zahlen = new LoeschZahlen(stunden, anwesenheiten, eintraege, entschuldigungen, gekuerzt, verlauf, lerngruppen,
             zugehoerigkeiten, unterricht, tage, vertretungen, grundplaene, grundplanStunden, kalender, freieZeiten, schueler,
-            konten.Count, lese, zust.Count);
+            konten.Count, lese, zust.Count, meldungen);
 
         // 8. Zeile des Jahres und Protokoll
         var jetzt = DateTime.UtcNow;

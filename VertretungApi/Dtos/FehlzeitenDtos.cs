@@ -54,7 +54,8 @@ public record FzFachDto(string Fach, string Lehrer, FzSummeDto Summe, int Soll);
 
 /// <summary>Entschuldigung für einen Zeitraum.</summary>
 public record FzEntschuldigungDto(
-    int Id, DateOnly Von, DateOnly Bis, string Grund, string ErfasstVon, DateTime ErfasstAm, int Stunden);
+    int Id, DateOnly Von, DateOnly Bis, string Grund, string ErfasstVon, DateTime ErfasstAm, int Stunden,
+    string? Herkunft = null);   // P7a (350): „aus Meldung (Eltern, telefonisch)“
 
 /// <summary>Fehlzeiten eines Schülers.</summary>
 public record FzSchuelerDto(

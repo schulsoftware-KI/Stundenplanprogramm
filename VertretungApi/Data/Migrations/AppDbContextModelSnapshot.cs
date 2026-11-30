@@ -910,6 +910,76 @@ namespace VertretungApi.Data.Migrations
                     b.ToTable("LeseProtokolle", (string)null);
                 });
 
+            modelBuilder.Entity("VertretungApi.Model.Meldung", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("Art")
+                        .HasColumnType("integer");
+
+                    b.Property<DateOnly>("BisDatum")
+                        .HasColumnType("date");
+
+                    b.Property<int?>("BisStunde")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("EntschuldigungAutomatisch")
+                        .HasColumnType("boolean");
+
+                    b.Property<int?>("EntschuldigungId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("ErfasstAm")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ErfasstVon")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int>("GemeldetVon")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("IstPseudo")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("KenntnisAm")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("KenntnisVon")
+                        .HasColumnType("text");
+
+                    b.Property<int>("Quelle")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("SchuelerId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateOnly>("VonDatum")
+                        .HasColumnType("date");
+
+                    b.Property<int?>("VonStunde")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Weg")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BisDatum");
+
+                    b.HasIndex("EntschuldigungId");
+
+                    b.HasIndex("ErfasstAm");
+
+                    b.HasIndex("SchuelerId", "VonDatum");
+
+                    b.ToTable("Meldungen", (string)null);
+                });
+
             modelBuilder.Entity("VertretungApi.Model.SchildImportProtokoll", b =>
                 {
                     b.Property<int>("Id")
@@ -1387,6 +1457,22 @@ namespace VertretungApi.Data.Migrations
                         .WithMany()
                         .HasForeignKey("SchuelerId")
                         .OnDelete(DeleteBehavior.Cascade);
+
+                    b.Navigation("Schueler");
+                });
+
+            modelBuilder.Entity("VertretungApi.Model.Meldung", b =>
+                {
+                    b.HasOne("VertretungApi.Model.Entschuldigung", null)
+                        .WithMany()
+                        .HasForeignKey("EntschuldigungId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("VertretungApi.Model.Schueler", "Schueler")
+                        .WithMany()
+                        .HasForeignKey("SchuelerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
 
                     b.Navigation("Schueler");
                 });

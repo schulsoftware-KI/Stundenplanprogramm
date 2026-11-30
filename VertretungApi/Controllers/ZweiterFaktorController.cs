@@ -10,7 +10,7 @@ using Aktion = VertretungApi.Services.KontenService.Aktion;
 namespace VertretungApi.Controllers;
 
 // =====================================================================
-//  P6a – zweiter Faktor des eigenen Kontos (Entscheidungen 225–227), nur Personalkonten:
+//  P6a – zweiter Faktor des eigenen Kontos (Entscheidungen 225–227), nur Personalkonten (P7a, 355: und Sekretariat):
 //
 //    GET  api/auth/zweiter-faktor               – Stand: aktiv seit, Wiederherstellungscodes, Pflicht, abschaltbar
 //    POST api/auth/zweiter-faktor/beginnen      – { passwort, code? } -> { merker, schluessel, uri } (10 Minuten);
@@ -28,7 +28,7 @@ namespace VertretungApi.Controllers;
 
 [ApiController]
 [Route("api/auth/zweiter-faktor")]
-[Authorize(Roles = Rollen.Personal)]
+[Authorize(Roles = Rollen.FaktorKonten)]
 public class ZweiterFaktorController : ControllerBase
 {
     private readonly AppDbContext _db;

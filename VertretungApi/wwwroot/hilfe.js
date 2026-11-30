@@ -22,7 +22,10 @@
 //  Schule“ (Leseprotokoll, Grund der Entschuldigung), „Offene Fälle …“, „Fehlstunden bewerten“, „Konten verwalten“ und
 //  „Downloads“ ergänzt.
 //
-//  Wird nach eintraege.js und VOR app.js geladen; Einstieg hilfeInit().
+//  P7a: Gruppe „Für das Sekretariat“ mit „Fehlmeldungen eintragen“; Themen „Meldungen“ (Leitung) und „abgemeldet im
+//  Stundenblatt“ (Lehrkräfte); „Plan lesen“ nicht fürs Sekretariat; „Zweiter Faktor“ auch fürs Sekretariat.
+//
+//  Wird nach meldungen.js und VOR app.js geladen; Einstieg hilfeInit().
 //  Alle Namen mit Präfix „hi…" (klassische Skripte teilen sich einen
 //  Namensraum).
 // =====================================================================
@@ -57,6 +60,7 @@ const HI_KARTEN = {
 
 const HI_GRUPPEN = [
   { id: "alle", titel: "Für alle" },
+  { id: "sekretariat", titel: "Für das Sekretariat" },   // P7a
   { id: "schueler", titel: "Für Schülerinnen und Schüler" },
   { id: "lehrkraft", titel: "Für Lehrkräfte" },
   { id: "leitung", titel: "Für Klassenleitung und Stufenkoordination" },
@@ -70,9 +74,10 @@ const HI_GRUPPEN = [
  *   { zwischen: "…" }            Zwischenüberschrift
  *   { farben: [[art, text]] }    Aufzählung mit Farbfeld (Farben wie im Plan)
  *   { begriffe: [[wort, text]] } Begriffsliste
- *   { nur: "personal" | "schueler" | "admin" | "app" | "keineApp" | "bleiben" | "ohneBleiben" | "probebetrieb", teile: [...] }
- *                                nur für diese Fälle
- * ohneAnmeldung: true = auch vor der Anmeldung lesbar.
+ *   { nur: "personal" | "schueler" | "admin" | "app" | "keineApp" | "bleiben" | "ohneBleiben" | "probebetrieb"
+ *          | "faktor" | "sekEntschuldigung", teile: [...] }
+ *                                nur für diese Fälle (P7a: faktor = Personal und Sekretariat)
+ * ohneAnmeldung: true = auch vor der Anmeldung lesbar. nichtSekretariat: true = nicht fürs Sekretariat (P7a).
  */
 const HI_THEMEN = [
   // ---- Für alle ----
@@ -87,17 +92,17 @@ const HI_THEMEN = [
       "Nach mehreren falschen Versuchen musst du kurz warten, bevor es wieder geht.",
       "Mit einem **Startpasswort** legst du beim ersten Anmelden ein eigenes Passwort fest – erst danach geht es weiter.",
       // P6a (225)
-      "Hast du einen **zweiten Faktor** eingerichtet (nur Lehrkräfte und Verwaltung), fragt die App nach dem Passwort nach " +
+      "Hast du einen **zweiten Faktor** eingerichtet (nur Lehrkräfte, Verwaltung und Sekretariat), fragt die App nach dem Passwort nach " +
         "dem 6-stelligen Code aus deiner Authenticator-App – siehe „Zweiter Faktor“.",
       "**Passwort vergessen?** Ein neues Startpasswort bekommst du von deiner Klassenleitung bzw. " +
-        "Stufenkoordination, Lehrkräfte vom Admin. Per E-Mail geht das nicht.",
+        "Stufenkoordination, Lehrkräfte und das Sekretariat vom Admin. Per E-Mail geht das nicht.",
       // PB-1a (299 c): Testserver
       { nur: "probebetrieb", teile: ["Steht oben **„Probebetrieb – nur Testdaten“**, ist das ein Testserver: Alle Namen " +
         "und Pläne sind erfunden. Trag dort bitte nichts Echtes ein – keine echten Namen und keine echten Vorfälle."] },
     ],
   },
   {
-    id: "plan", gruppe: "alle", titel: "Plan lesen", ohneAnmeldung: true,
+    id: "plan", gruppe: "alle", titel: "Plan lesen", ohneAnmeldung: true, nichtSekretariat: true,
     inhalt: [
       "Mit den Pfeilen blätterst du wochenweise, „Heute“ springt zurück. Tippst du auf das Datum, wählst du eine " +
         "beliebige Woche.",
@@ -151,7 +156,7 @@ const HI_THEMEN = [
         "sicherer als Sonderzeichen.",
       "„Auf allen Geräten abmelden“ hilft, wenn du ein Handy verloren hast oder dich an einem fremden Gerät nicht " +
         "abgemeldet hast.",
-      { nur: "personal", teile: ["**„Zweiter Faktor…“** im Kontomenü: einrichten, neu einrichten, neue " +
+      { nur: "faktor", teile: ["**„Zweiter Faktor…“** im Kontomenü: einrichten, neu einrichten, neue " +
         "Wiederherstellungscodes, ausschalten – siehe „Zweiter Faktor“."] },
       "Beim Abmelden löscht die App, was sie für dich auf diesem Gerät gespeichert hat – nur der Merker, welche " +
         "Kurzhinweise du schon gesehen hast, bleibt.",
@@ -187,7 +192,7 @@ const HI_THEMEN = [
     ],
   },
   {
-    id: "begriffe", gruppe: "alle", titel: "Begriffe",
+    id: "begriffe", gruppe: "alle", titel: "Begriffe", nichtSekretariat: true,
     inhalt: [
       { begriffe: [
         ["entschuldigt / offen / unentschuldigt", "„Offen“ heißt: Es liegt noch keine Entscheidung vor. " +
@@ -197,6 +202,8 @@ const HI_THEMEN = [
           "Kurslehrkraft kann es dann nicht mehr ändern."],
         ["Fehlquote", "Fehlstunden geteilt durch die erfassten Stunden, in denen die Person dabei sein sollte."],
         ["schulische Veranstaltung", "z. B. Ausflug oder Wettbewerb – zählt nicht als Fehlzeit."],
+        ["abgemeldet", "Für die Stunde liegt eine Fehlmeldung vor (z. B. telefonisch beim Sekretariat) – noch keine " +
+          "Entschuldigung."],   // P7a
         ["Doppelstunde", "zwei direkt aufeinanderfolgende Stunden desselben Unterrichts."],
         ["EVA", "eigenverantwortliches Arbeiten."],
         ["Betreuung", "Aufsicht ohne Fachunterricht."],
@@ -230,6 +237,34 @@ const HI_THEMEN = [
     ],
   },
 
+  // ---- Für das Sekretariat (P7a, Entscheidungen 346–360) ----
+  {
+    id: "sekretariat", gruppe: "sekretariat", titel: "Fehlmeldungen eintragen",
+    inhalt: [
+      "Ruft jemand an, weil eine Schülerin oder ein Schüler fehlt, trägst du das hier ein: **Namen suchen** (mindestens " +
+        "2 Buchstaben, Vor- und Nachname in beliebiger Reihenfolge, wahlweise nur eine Klasse), Treffer antippen, " +
+        "Angaben prüfen, **„Eintragen“**.",
+      { liste: [
+        "**Zeitraum:** vorbelegt ist heute, ganzer Tag. Für mehrere Tage „bis einschließlich“ ändern. Wie weit zurück und " +
+          "im Voraus es geht, steht über dem Formular (Einstellung der Schule); höchstens 30 Tage am Stück.",
+        "**Nur einzelne Stunden:** aufklappen, z. B. „am ersten Tag ab 4. Stunde“, wenn jemand nach Hause geschickt wird – " +
+          "dann „Gemeldet von: Schule“.",
+        "**Gemeldet von** und **Wie:** Eltern, Schüler selbst, Schule oder sonstige; telefonisch oder persönlich. Einen " +
+          "Grund oder eine Diagnose trägst du nicht ein.",
+      ] },
+      "Danach steht da, wie viele Stunden die Meldung betrifft. Klassenleitung bzw. Stufenkoordination sehen sie in ihrer " +
+        "Liste „Meldungen“, die Lehrkräfte im Stundenblatt als „abgemeldet“.",
+      { zwischen: "Heute eingetragen" },
+      "Darunter stehen deine Meldungen von heute. **„Zurücknehmen“** geht nur am selben Tag – später bitte die " +
+        "Klassenleitung bzw. Stufenkoordination fragen.",
+      { nur: "sekEntschuldigung", teile: ["An deiner Schule gilt eine Meldung des Sekretariats als **Entschuldigung**: " +
+        "Für die ganzen Tage der Meldung wird sie gleich mit eingetragen (beginnt die Meldung erst ab einer Stunde, bleibt " +
+        "der erste Tag offen). „Als Entschuldigung übernehmen“ holt das für eine Meldung von heute nach."] },
+      "Steht oben nur „Das Sekretariat ist in den Einstellungen ausgeschaltet“, schaltet der Admin es unter Kontomenü → " +
+        "„Einstellungen“ → Sekretariat ein.",
+      "Du siehst nur Name und Klasse – keine Pläne, keine Fehlzeiten. Wer wann gesucht hat, kann die Schule nachvollziehen.",
+    ],
+  },
   // ---- Für Lehrkräfte ----
   {
     id: "stundenblatt", gruppe: "lehrkraft", titel: "Stundenblatt: Anwesenheit",
@@ -242,8 +277,23 @@ const HI_THEMEN = [
       "**Doppelstunde:** Der Schalter in der Speichern-Leiste übernimmt die Anwesenheit in die 2. Stunde. Aus " +
         "„verspätet“ wird dort „anwesend“; eine schon erfasste 2. Stunde wird nie überschrieben.",
       "Ein **Schloss** am Namen heißt: Diese Fehlstunde hat die Klassenleitung bzw. Stufenkoordination festgelegt.",
+      "**„abgemeldet (…)“** am Namen: Für diese Stunde liegt eine Fehlmeldung vor – siehe „abgemeldet im Stundenblatt“.",
       "Künftige Stunden kannst du nur lesen. Haben zwei Personen gleichzeitig gespeichert, erscheint „Neu laden“. " +
         "Unter „Änderungen“ siehst du, wer wann was geändert hat.",
+    ],
+  },
+  {
+    // P7a (348, 353)
+    id: "abgemeldet", gruppe: "lehrkraft", titel: "„abgemeldet“ im Stundenblatt",
+    inhalt: [
+      "Steht bei einem Namen **„abgemeldet (…)“**, hat sich die Schülerin bzw. der Schüler für diese Stunde abgemeldet – " +
+        "z. B. telefonisch beim Sekretariat. In Klammern steht, wer gemeldet hat und wie; den Grund sieht nur die " +
+        "Klassenleitung bzw. Stufenkoordination.",
+      "Ist die Stunde **noch nicht erfasst**, ist „fehlt“ schon vorbelegt (Vermerk „vorbelegt“). Gespeichert wird erst mit " +
+        "„Speichern“. Ist die Person doch da, tippe den Namen an. „Alle anwesend“ lässt vorbelegte Namen auf „fehlt“.",
+      "Ist die Stunde **schon erfasst**, ändert sich nichts – nur der Hinweis steht da.",
+      "Eine Meldung ist **keine Entschuldigung** – entschuldigt wird wie bisher durch die Klassenleitung bzw. " +
+        "Stufenkoordination.",
     ],
   },
   {
@@ -339,6 +389,27 @@ const HI_THEMEN = [
     ],
   },
   {
+    // P7a (349–352)
+    id: "meldungen", gruppe: "leitung", titel: "Meldungen (Krankmeldungen)",
+    inhalt: [
+      "Unter Klassenbuch → **„Meldungen“** stehen die Fehlmeldungen deiner Klasse bzw. Stufe – vom Sekretariat oder von " +
+        "dir eingetragen. Neue stehen oben; die Zahl am Reiter zählt die neuen der letzten Wochen.",
+      { liste: [
+        "**Gesehen:** zur Kenntnis genommen – die Meldung ist nicht mehr neu.",
+        "**Als Entschuldigung übernehmen…:** trägt für die Tage der Meldung eine Entschuldigung ein (Grund Krankheit) – wie " +
+          "„Entschuldigung eintragen“ im Schülerdetail.",
+        "**Zurücknehmen:** löscht die Meldung. Eine daraus von selbst entstandene Entschuldigung geht mit, eine von Hand " +
+          "übernommene bleibt.",
+      ] },
+      "Der **Abgleich** zeigt, wie viele Stunden laut Plan die Meldung betrifft und was im Klassenbuch dazu erfasst ist. " +
+        "„als anwesend erfasst“ heißt: abgemeldet, aber da – bitte klären.",
+      "**Meldung eintragen…** (in der Liste oder im Schülerdetail): wenn sich Eltern direkt bei dir melden. Eine Meldung " +
+        "ist **keine Entschuldigung** – die trägst du wie bisher ein (außer die Schule hat es fürs Sekretariat anders " +
+        "eingestellt).",
+      "Die Art („Krankheit“) siehst nur du und der Admin; Fachlehrkräfte sehen im Stundenblatt nur „abgemeldet“.",
+    ],
+  },
+  {
     id: "bewerten", gruppe: "leitung", titel: "Fehlstunden bewerten",
     inhalt: [
       "Im Schülerdetail kannst du eine einzelne Fehlstunde bewerten: entschuldigt (mit Grund, sofern die Schule ihn " +
@@ -399,6 +470,9 @@ const HI_THEMEN = [
       "**Konten:** anlegen, bearbeiten, Passwort zurücksetzen, sperren, auf allen Geräten abmelden, löschen. Ist das Handy " +
         "einer Lehrkraft weg: **„Zweiten Faktor zurücksetzen“** (meldet das Konto überall ab; bei Pflicht richtet sie ihn " +
         "neu ein). Filter „Mit zweitem Faktor“ und „Zweiter Faktor fehlt (Pflicht)“.",
+      // P7a (349)
+      "**Sekretariat:** Rolle „Sekretariat (Fehlmeldungen)“ – ohne Kürzel und Zuständigkeit, den Benutzernamen gibst du " +
+        "selbst an. Das Konto sieht nur die Seite „Fehlmeldungen“ (siehe Einstellungen → Sekretariat).",
       "**Zugriffe:** erfolglose Anmeldungen aller Konten und erfolgreiche Anmeldungen der Admin-Konten, dazu – wenn " +
         "eingeschaltet – das Leseprotokoll (siehe „Zugriffe“).",
       "**Auskunft (Art. 15) …** im Konto: PDF mit allen gespeicherten Daten – beim Schülerkonto über die Schülerin bzw. den " +
@@ -503,6 +577,13 @@ const HI_THEMEN = [
         "gespeichert wird „ohne Angabe“. Schon gespeicherte Gründe bleiben – darunter erscheint dann **„Vorhandene Gründe " +
         "entfernen …“**: zählt, fragt mit der Zahl nach („Nochmal tippen“) und setzt alle Gründe auf „ohne Angabe“ (auch im " +
         "Änderungsverlauf). Die Bewertung „entschuldigt“ bleibt; rückgängig machen lässt sich das nicht.",
+      // P7a (354)
+      { zwischen: "Sekretariat" },
+      "**Sekretariat trägt Fehlmeldungen ein** (Standard aus): erst nach Abstimmung mit dem bzw. der " +
+        "Datenschutzbeauftragten einschalten. Dazu: wie viele **Schultage rückwirkend** (0 = nur heute) und **im Voraus**, " +
+        "ob eine Meldung des Sekretariats **als Entschuldigung gilt** (Standard aus; nur ganze Tage) und ob das Sekretariat " +
+        "einen **zweiten Faktor** braucht (Standard an – es findet alle Schülerinnen und Schüler). Aus heißt: Die Konten " +
+        "bleiben, sehen aber nur den Hinweis.",
       "Was vor dem Start des Servers feststehen muss (Datenbank, Schlüssel, Adresse), steht weiter in der " +
         "Einstellungsdatei des Servers. Die Karte **„Zugriff“** zeigt davon nur zum Lesen: Schuladressen, ob Desktop und " +
         "Admin nur aus dem Schulnetz dürfen, die Anfragebegrenzung und wie die Adresse deines Geräts eingeordnet wird.",
@@ -747,9 +828,11 @@ const hi = {
 
 function hiRollen() {
   const a = state.anmeldung;
-  const r = { angemeldet: !!a, schueler: false, personal: false, lehrkraft: false, leitung: false, admin: false };
+  const r = { angemeldet: !!a, schueler: false, personal: false, lehrkraft: false, leitung: false, admin: false,
+    sekretariat: false };
   if (!a) return r;
   r.schueler = a.rolle === "Schueler";
+  r.sekretariat = a.rolle === "Sekretariat";   // P7a
   r.personal = istPersonal();
   r.admin = a.rolle === "Admin";
   r.lehrkraft = r.personal && (!!eigenesKuerzel() || r.admin);
@@ -761,9 +844,11 @@ function hiErlaubt(t, r = hiRollen()) {
   if (!t) return false;
   if (!r.angemeldet) return !!t.ohneAnmeldung;
   if (t.nichtAdmin && r.admin) return false;
-  if (t.nurPersonal && !r.personal) return false;   // P6a
+  if (t.nurPersonal && !r.personal && !r.sekretariat) return false;   // P6a; P7a: Zweiter Faktor auch fürs Sekretariat
+  if (t.nichtSekretariat && r.sekretariat) return false;              // P7a: z. B. „Plan lesen“
   switch (t.gruppe) {
     case "alle": return true;
+    case "sekretariat": return r.sekretariat;   // P7a
     case "schueler": return r.schueler;
     case "lehrkraft": return r.lehrkraft;
     case "leitung": return r.leitung;
@@ -783,6 +868,8 @@ function hiNur(nur, r) {
   if (nur === "bleiben") return state.bleibenTage > 0;       // P3
   if (nur === "ohneBleiben") return !(state.bleibenTage > 0);
   if (nur === "probebetrieb") return state.probebetrieb === true;   // PB-1a (299)
+  if (nur === "faktor") return r.personal || r.sekretariat;           // P7a
+  if (nur === "sekEntschuldigung") return r.sekretariat && !!ml.rechte && ml.rechte.giltAlsEntschuldigung;   // P7a
   return true;
 }
 
@@ -810,7 +897,7 @@ function hiKontext() {
   }
   if (hiSichtbar("klassenbuch")) {
     if (kb.ansicht === "stunde")
-      return { themen: ["stundenblatt", "themaHa", "eintraege", "begriffe"],
+      return { themen: ["stundenblatt", "abgemeldet", "themaHa", "eintraege", "begriffe"],
         karte: hiSichtbar("kbTipp") ? "stundenblatt" : null };
     return { themen: r.admin ? ["gruppenlisten", "gruppen"] : ["gruppen"] };
   }
@@ -820,7 +907,8 @@ function hiKontext() {
     if (!o) return { themen: r.schueler ? ["meineFehlzeiten"] : [], karte };
     if (o.art === "ich") return { themen: ["meineFehlzeiten", "begriffe"] };
     if (o.art === "schueler")   // P6b: Admin – „Auskunft (Art. 15) …“
-      return { themen: ["bewerten", "meineKurse", "offeneFaelle", "eintraegeSchueler", ...(r.admin ? ["auskunft"] : []), "begriffe"],
+      return { themen: ["bewerten", "meineKurse", "offeneFaelle", "eintraegeSchueler", "meldungen", ...(r.admin ? ["auskunft"] : []),
+        "begriffe"],
         karte };
     if (o.art === "themen") return { themen: ["meineKurse", "themaHa", "kursheft"], karte };
     if (o.art === "unterricht" || o.art === "keUnterricht")
@@ -829,6 +917,7 @@ function hiKontext() {
       if (o.reiter === "ne") return { themen: ["nichtErfasst", "stundenblatt"], karte };
       if (o.reiter === "kurse") return { themen: ["meineKurse", "kursheft"], karte };
       if (o.reiter === "eintraege") return { themen: ["eintraegeSchueler", "eintraege"], karte };
+      if (o.reiter === "meldungen") return { themen: ["meldungen", "offeneFaelle", "abgemeldet"], karte };   // P7a
       if (o.reiter === "klasse")
         return fz.kAnsicht === "offen"
           ? { themen: ["offeneFaelle", "bewerten"], karte }
@@ -837,6 +926,7 @@ function hiKontext() {
     return { themen: [], karte };
   }
   if (hiSichtbar("hausaufgaben")) return { themen: ["hausaufgaben"], karte: r.schueler ? "hausaufgaben" : null };
+  if (hiSichtbar("sekretariat")) return { themen: ["sekretariat", "konto", "zweiterFaktor"] };   // P7a
   if (hiSichtbar("inhalt")) {
     const verwandt = r.schueler ? ["hausaufgaben", "meineFehlzeiten", "startbildschirm"]
       : r.personal ? ["stundenblatt", "startbildschirm", "begriffe"]

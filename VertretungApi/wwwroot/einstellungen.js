@@ -459,8 +459,8 @@ async function esSpeichern(gruppe) {
     for (const t of d.hinweise || []) teile.push(t);
     if (neu && teile.length) esText(neu.hinweis, teile.join(" "));
     toast(d.geaendert === 1 ? "Gespeichert – gilt ab sofort." : `${d.geaendert} Änderungen gespeichert – gelten ab sofort.`);
-    // Name der App, „Angemeldet bleiben“: gleich übernehmen.
-    if (gruppe === "schule" || gruppe === "anmeldung") {
+    // Name der App, „Angemeldet bleiben“, P7b-1: „Elternzugang anbieten“ (Link, „Elternzugang…“): gleich übernehmen.
+    if (gruppe === "schule" || gruppe === "anmeldung" || gruppe === "eltern") {
       await ladeOptionen();
       if (einstellungenOffen()) document.title = `Einstellungen – ${appName()}`;
     }

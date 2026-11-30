@@ -530,7 +530,10 @@ function kontoZeile(k) {
     : k.lehrerKuerzel && !gleich(k.lehrerKuerzel, k.benutzername) ? k.lehrerKuerzel : "";
   const unten = [];
   if (schueler) unten.push(k.benutzername);
-  else {
+  else if (k.rolle === "Eltern") {   // P7b-1: Elternkonto mit seinen Kindern
+    unten.push(k.rollenText);
+    unten.push(k.kinder ? `Kinder: ${k.kinder}` : "kein Kind verknüpft");
+  } else {
     unten.push(k.rollenText);
     // P5a (219), P5c-1 (N4): Zuständigkeit immer mit Schuljahr – „10B (2026/27)“
     if (k.zustaendig) unten.push(k.zustaendigSchuljahr ? `${k.zustaendig} (${k.zustaendigSchuljahr})` : k.zustaendig);
@@ -564,6 +567,7 @@ function kontoDetail(k) {
         "Daten jenes Jahres)" : "")]);   // P5a (219)
   }
   if (k.rolle === "Schueler") zeilen.push(["Klasse/Stufe", k.verwaist ? "– (Schülerdatensatz fehlt)" : (k.klasse || "–")]);
+  if (k.rolle === "Eltern") zeilen.push(["Kinder", k.kinder || "keins verknüpft"]);   // P7b-1
   zeilen.push(["Angelegt", k.angelegtAm ? datumZeit(k.angelegtAm) : "unbekannt"]);
   zeilen.push(["Zuletzt angemeldet", k.letzteAnmeldung ? datumZeit(k.letzteAnmeldung) : "nie"]);
   zeilen.push(["Passwort", k.mussPasswortAendern
@@ -612,7 +616,11 @@ function kontoDetail(k) {
           kontenLaden();
         }))));
   }
-  if (admin) aktionen.push(knopf("Bearbeiten", null, () => formular("bearbeiten", k)));
+  // P7b-1 (151, 155): „Elternzugang…“ beim Schülerkonto (Codes, verknüpfte Elternkonten)
+  if (state.elternZugang && k.rolle === "Schueler" && k.schuelerId && !k.verwaist)
+    aktionen.push(knopf("Elternzugang …", null, () => { dialogZu(el("kDialog")); etZugangOeffnen(k.schuelerId); }));
+  // P7b-1: Elternkonten entstehen nur über einen Code – nicht bearbeiten (Kinder: „Elternzugang…“ beim Schüler)
+  if (admin && k.rolle !== "Eltern") aktionen.push(knopf("Bearbeiten", null, () => formular("bearbeiten", k)));
   // P6a (227): Handy verloren – zweiten Faktor zurücksetzen (nicht das eigene Konto: dafür ein zweiter Admin bzw. der
   // Notfallzugang auf dem Server)
   if (admin && !k.ich && k.zweiterFaktor) {

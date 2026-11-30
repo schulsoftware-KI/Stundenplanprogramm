@@ -54,15 +54,19 @@ public static class PasswortRegeln
             return "Das neue Passwort muss sich vom bisherigen unterscheiden.";
 
         var klein = passwort.ToLowerInvariant();
+        // P7b-1 (352): Eltern in der Anrede „Sie“ – bei ihnen zählen Benutzername und Name des Kindes.
+        string nameText = rolle == BenutzerRolle.Eltern
+            ? "Das Passwort darf weder den Benutzernamen noch den Namen des Kindes enthalten."
+            : "Das Passwort darf deinen Namen bzw. Benutzernamen nicht enthalten.";
         foreach (var n in namen)
         {
             var name = (n ?? "").Trim().ToLowerInvariant();
             if (name.Length >= 3 && klein.Contains(name))
-                return "Das Passwort darf deinen Namen bzw. Benutzernamen nicht enthalten.";
+                return nameText;
             // Teile von „vorname.nachname" einzeln prüfen (ab 4 Zeichen).
             foreach (var teil in name.Split('.', '-', ' ', '_'))
                 if (teil.Length >= 4 && klein.Contains(teil))
-                    return "Das Passwort darf deinen Namen bzw. Benutzernamen nicht enthalten.";
+                    return nameText;
         }
 
         if (passwort.Distinct().Count() <= 2)

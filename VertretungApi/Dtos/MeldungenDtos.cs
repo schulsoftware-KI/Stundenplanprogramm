@@ -20,7 +20,8 @@ public record MeldungRechteDto(
     int MaxTage,                           // höchstens so viele Tage lang
     int MaxStunde,                         // Stunden je Tag laut Grundplan (Auswahl „ab / bis Stunde“)
     IReadOnlyList<string> Klassen,         // Klassen/Stufen: Sekretariat und Admin alle (Suche), Leitung ihre Zuständigkeit
-    int Neu);                              // Liste: noch nicht gesehene Meldungen (Zähler am Reiter)
+    int Neu,                               // Liste: noch nicht gesehene Meldungen (Zähler am Reiter)
+    bool ElternCodes = false);             // P7b-1 (358): Sekretariat darf Codes für Eltern ausgeben (Schalter)
 
 /// <summary>Neue Meldung (POST api/meldungen). Stunde null = ganzer Tag (ab der 1. bzw. bis zur letzten Stunde).</summary>
 public record MeldungNeuDto(

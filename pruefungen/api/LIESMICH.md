@@ -40,9 +40,10 @@ Schalter:
    die TS-API nicht; das Skript nennt die Namen. Die Entwicklungs-API (5080) und `vertretung.db` bleiben unberührt.
 4. Datenstand wie vom Desktop: `api/grundplan/push` (mit Kalender), `api/plan/push` (Vertretungstag), dann `api/seed/pseudodaten`
    und `api/auth/seed-konten`.
-5. Anmeldungen der sieben Testkonten (`TS_daten.json`, Abschnitt `zugaenge`); je Zugang Kürzel, Zuständigkeit bzw. Schüler-Id.
+5. Anmeldungen der acht Testkonten (`TS_daten.json`, Abschnitt `zugaenge`); je Zugang Kürzel, Zuständigkeit bzw. Schüler-Id.
    P7a: Danach schaltet der admin das **Sekretariat** ein (`Sekretariat.An` an, `Sekretariat.FaktorPflicht` aus – Standard ist
-   aus bzw. an; nur die Wegwerf-Datenbank).
+   aus bzw. an; nur die Wegwerf-Datenbank). P7b-1: ebenso den **Elternzugang** (`Eltern.An`; Plan Sek I und II, Fehlzeiten nur
+   Sek I, Hausaufgaben Sek I und II, Themen nur Sek I – so unterscheiden sich Sek I und Sek II; „Sekretariat gibt Codes aus“ bleibt aus).
 6. **Vollständigkeit:** `/openapi/v1.json` gegen `TS_rechte.csv` – ein Aufruf ohne Zeile („neuer Aufruf ohne Rechtezeile“) und eine
    Zeile ohne Aufruf (auch in `TS_objekte.csv`, „passt zu keinem Aufruf“) sind FEHL.
 7. Tor-Tabelle, 8. `PB-1a.ps1` gegen die Wegwerf-API.
@@ -50,12 +51,19 @@ Schalter:
    von L3 prüft das Skript den Sonderzustand „Startpasswort“, dann bekommen L3 und L4 ein eigenes (zufälliges) Passwort. Dazu drei
    Stundenblätter am Testdatum (wer fehlt, Thema, Hausaufgabe `TS-HA-05A`/`TS-HA-07A`/`TS-HA-Q1`) und eine Entschuldigung.
    P7a: drei **Fehlmeldungen** (heute, ganzer Tag): `sek` für s05A, `admin` für den ersten Schüler der 07A, `koQ1` für sQ1.
+   P7b-1: prüft, dass `eltern` genau mit den Kindern von s05A und sQ1 verknüpft ist, und merkt sich die Verknüpfungen.
 10. Objekt-Tabelle: **zuerst alle lesenden Zeilen, dann die schreibenden** (PUT/POST) in der Reihenfolge der Datei.
 11. **Sonderzustände:** gesperrtes Konto (Klassenleitung bzw. Stufenkoordination sperrt und entsperrt ein Schülerkonto ihrer
     Zuständigkeit; altes Token ungültig, Anmeldung 401 bzw. 403), Faktor-Pflicht für Lehrkräfte (an, prüfen, aus).
     P7a: **Sekretariat** – ausgeschaltet (403 mit Hinweis, Anmeldung bleibt), Faktor-Pflicht (nur Einrichtung), „gilt als
     Entschuldigung“ (Entschuldigung mit Vermerk „aus Meldung“, kein zweites Übernehmen, Rücknahme löscht sie mit, ab einer
     Stunde keine Entschuldigung).
+    P7b-1: **Elternzugang** – Code (Form, nicht in „Elternzugang…“ und nicht im Kontenprotokoll), Einrichten ohne Anmeldung
+    (falscher Code, Grenze „Konten je Kind“, Benutzername vergeben, Passwort zu kurz, Erfolg mit klein geschriebenem Code mit
+    Leerzeichen und o/l statt 0/1, zweites Einlösen), Kind hinzufügen (falsch, Erfolg, zweimal, schon verknüpft, ersetzter Code),
+    Passwort zurücksetzen (altes Token und Passwort ungültig, Startpasswort sperrt), Trennen (Konto bleibt), Konto löschen
+    (Verknüpfung weg), Schalter (Elternzugang aus/an, Plan Sek I, was Schüler sehen – Eltern nie mehr als das Kind, Codes des
+    Sekretariats), Leseprotokoll, zuletzt die **Login-Bremse** für Codes (429; die Anmeldung mit Passwort bleibt frei).
     Danach API beenden, Bericht schreiben.
 
 Bericht: `C:\Vertretung\TS\bericht_<Datum_Uhrzeit>.csv` – je Zeile und Zugang Teil, Soll, Ist, OK/FEHL; bei FEHL die ersten
@@ -69,34 +77,42 @@ powershell -ExecutionPolicy Bypass -File .\pruefungen\api\TS.ps1 -Testserver <ad
 
 - Bricht ab, wenn der Server **keinen Probebetrieb** meldet (nie gegen einen Echtserver). Nur https, höchstens **eine Anfrage je
   Sekunde**, kein admin, **nichts wird geändert** (nur GET bzw. Ablehnungen; die Anmeldungen setzen „letzte Anmeldung“).
-- **Vier Prüfkonten** (vom admin in der App angelegt, Startpasswort vorher im Browser geändert):
+- **Fünf Prüfkonten** (vom admin in der App angelegt bzw. – Eltern – über einen Code eingerichtet, Startpasswort vorher im
+  Browser geändert):
   `ts-lehrer` = Lehrkraft mit Kürzel K, `ts-klassenltg` = Klassenleitung der Klasse C **mit demselben Kürzel K** (K unterrichtet in C),
   `ts-schueler` = Schüler der Klasse C, `ts-sekretariat` = Rolle Sekretariat (P7a; das Sekretariat muss in den Einstellungen an
   sein, sonst `-OhneSekretariat`). Passwörter fragt das Skript verdeckt ab (`Read-Host -AsSecureString`), nie gespeichert; hat ein
   Konto einen zweiten Faktor (beim Sekretariat Standard), fragt es danach den Code ab. Eine Faktor-Pflicht ohne eingerichteten Faktor
-  bricht ab (zuerst im Browser einrichten). Andere Namen: `-PruefLehrer`, `-PruefKlassenleitung`, `-PruefSchueler`, `-PruefSekretariat`.
+  bricht ab (zuerst im Browser einrichten). P7b-1: `ts-eltern` = Elternkonto, eingerichtet mit einem Code für das Kind von
+  `ts-schueler` (Klasse C; „Elternzugang…“ beim Schüler, dann „Elternzugang einrichten“ auf der Anmeldeseite) – der Elternzugang
+  muss an sein, sonst `-OhneEltern`; das Kind der fremden Klasse darf nicht verknüpft sein. Andere Namen: `-PruefLehrer`,
+  `-PruefKlassenleitung`, `-PruefSchueler`, `-PruefSekretariat`, `-PruefEltern`.
 - **Objekte** ermittelt das Skript aus dem Grundplan des Servers (`api/woche/…` der letzten 14 Tage) und zeigt sie vor dem Lauf
   („weiter? (j/n)“, ohne Rückfrage mit `-Ja`): eigener Unterricht = eine zurückliegende Stunde von K in C mit Klassenbuch; eine Stunde
   einer anderen Lehrkraft in C; die fremde Klasse (`-FremdeKlasse`, Standard **06B**, K darf dort nicht unterrichten) mit einer Stunde;
-  ein Kurs; ein Schüler der fremden Klasse; das Konto von `ts-schueler`.
+  ein Kurs; ein Schüler der fremden Klasse; das Konto von `ts-schueler`; P7b-1 das erste Kind von `ts-eltern` (`{kind}`) und
+  der Schüler der fremden Klasse als `{kind_fremd}`.
 - **Tor-Tabelle:** `anonym` und `desktop_falsch` für alle Zeilen (Endung `E` dort **404**); `lehrer`, `klassenltg`, `schueler_si`,
-  `sekretariat` als die Prüfkonten nur für **GET**-Zeilen. **Objekt-Tabelle:** nur Zeilen mit `ort` = `beide`, nur diese Zugänge.
+  `sekretariat`, `eltern` als die Prüfkonten nur für **GET**-Zeilen. Erwartet auf dem Testserver: „Sekretariat gibt Codes aus“
+  **aus** (Standard), „Themen für Schüler“ **an** (Standard). **Objekt-Tabelle:** nur Zeilen mit `ort` = `beide`, nur diese Zugänge.
   Erlaubte **teure Exporte** (Klassenbuch-PDF, Kursheft, Fehlzeiten-CSV) laufen dort nicht (Download-Protokoll, Last) – nur ihre
   Ablehnungen; die Ausgabe zählt sie als „übersprungen“.
-- Bericht `C:\Vertretung\TS\bericht_testserver_<Datum_Uhrzeit>.csv`. Dauer etwa 13 Minuten (mit dem Sekretariat).
+- Bericht `C:\Vertretung\TS\bericht_testserver_<Datum_Uhrzeit>.csv`. Dauer etwa 15 Minuten (mit Sekretariat und Eltern).
 
 ## Die Tabelle `TS_rechte.csv` (Stufe 1)
 
 UTF-8 ohne BOM, Trennzeichen `;`, **nur ASCII** (ae/oe/ue). Zeilen mit `#` am Anfang sind Kommentare.
 
 ```
-methode;pfad;koerper;anonym;desktop;desktop_falsch;admin;lehrer;klassenltg;stufenkoord;schueler_si;schueler_sii;sekretariat;hinweis
+methode;pfad;koerper;anonym;desktop;desktop_falsch;admin;lehrer;klassenltg;stufenkoord;schueler_si;schueler_sii;sekretariat;eltern;hinweis
 ```
 
 **Zugänge (Spalten):** `anonym` (ohne alles) · `desktop` (richtiger Push-Schlüssel `X-Api-Key`, ohne Anmeldung) · `desktop_falsch`
 (falscher Schlüssel) · `admin` · `lehrer` (L1) · `klassenltg` (kl05A, Kürzel L1, Klassenleitung 05A) · `stufenkoord` (koQ1, Kürzel L2,
 Stufe Q1) · `schueler_si` (s05A) · `schueler_sii` (sQ1) · `sekretariat` (sek, P7a: erreicht nur `api/meldungen`, `api/auth` und
-`api/gesundheit` – alles andere 403 ohne Text durch die Mittelschicht; Desktop-Schnittstellen bleiben 401).
+`api/gesundheit` – alles andere 403 ohne Text durch die Mittelschicht; Desktop-Schnittstellen bleiben 401) · `eltern` (Konto
+`eltern`, P7b-1: verknüpft mit den Kindern von s05A und sQ1; erreicht nur `api/eltern`, `api/auth` und `api/gesundheit`, sonst
+ebenso 403 ohne Text; der zweite Faktor ist freiwillig möglich).
 
 **Werte:**
 
@@ -121,7 +137,7 @@ dem Aufruf aus `/openapi/v1.json`, dessen Vorlage passt (bei mehreren der genaue
 ## Die Tabelle `TS_objekte.csv` (Stufe 2)
 
 ```
-methode;pfad;koerper;admin;lehrer;klassenltg;stufenkoord;schueler_si;schueler_sii;lehrer3;lehrer4;sekretariat;ort;pruefung;hinweis
+methode;pfad;koerper;admin;lehrer;klassenltg;stufenkoord;schueler_si;schueler_sii;lehrer3;lehrer4;sekretariat;eltern;ort;pruefung;hinweis
 ```
 
 **Zugänge:** wie oben, dazu `lehrer3` (L3) und `lehrer4` (L4) – am Vertretungstag hat L3 Fortbildung (1./2. Std. 07A, 1. Std. vertritt
@@ -145,7 +161,9 @@ L4) und vertritt L1 (Dienstbefreiung, 3. Std. 05A).
 Lehrkraft in der Klasse der KL), `…_fremd` (fremde Klasse), `…_stufe` (Kurs der Stufe); aus dem Lauf `{schueler}` (s05A),
 `{schueler2}`, `{schueler_fremd}`, `{schueler_stufe}` (sQ1), `{konto}`, `{konto_fremd}` (s07A), `{konto_stufe}`, `{fz}`, `{fz_fremd}`,
 `{fz_stufe}` (Fehlstunden am Testdatum), P7a `{meldung}`, `{meldung_fremd}`, `{meldung_stufe}` (Fehlmeldungen) und `{schueler_q}`
-(Vor- und Nachname von s05A für die Suche); je Zugang `{ich}` (Kürzel), `{zust}` (Zuständigkeit), `{ich_schueler}`.
+(Vor- und Nachname von s05A für die Suche), P7b-1 `{kind}` (Kind von s05A), `{kind_stufe}` (Kind von sQ1), `{kind_fremd}` (erster
+Schüler der 07A, nicht verknüpft), `{verkn}`/`{verkn_stufe}` (Verknüpfungen von `eltern`), `{konto_eltern}`; je Zugang `{ich}`
+(Kürzel; Sekretariat und Eltern: L1), `{zust}` (Zuständigkeit), `{ich_schueler}`.
 
 **`ort`:** `beide` = auch gegen den Testserver (nur GET, nur Platzhalter, die es dort gibt) · `lokal` = nur Wegwerf-API (feste Texte
 und Anzahlen, Stufe, schreibende Zeilen). Schreibende Zeilen laufen nach allen lesenden; sie ändern nur die Wegwerf-Datenbank.
@@ -156,7 +174,7 @@ und Anzahlen, Stufe, schreibende Zeilen). Schreibende Zeilen laufen nach allen l
   aus dem Tor (Attribute an Controller und Aktion) und den Prüfungen in der Aktion ablesen und mit den Leitentscheidungen abgleichen.
   Schreibende Aufrufe mit `kaputt` bzw. `999999`; Aufrufe, die auch ohne Körper etwas ändern, für Zugänge mit Recht `-`.
   Hat der Aufruf ein Objekt (Klasse, Unterricht, Schüler, Konto), gehört eine Zeile nach `TS_objekte.csv`.
-- **Neue Rolle** (AU, P7b; Sekretariat seit P7a): neue Spalte in beiden Tabellen, `$Zugaenge` bzw. `$ObjZugaenge` in `TS.ps1`, Konto in
+- **Neue Rolle** (AU; Sekretariat seit P7a, Eltern seit P7b-1): neue Spalte in beiden Tabellen, `$Zugaenge` bzw. `$ObjZugaenge` in `TS.ps1`, Konto in
   `TS_daten.json` (`zugaenge`) bzw. in `api/auth/seed-konten`.
 - **Bewusst geänderte Regel:** Zeile ändern und die Entscheidung im Hinweis nennen.
 - **Ein FEHL blockiert den Commit**, bis er geklärt ist (Fehler im Code oder bewusst geänderte Regel). Der TS-Lauf gehört in

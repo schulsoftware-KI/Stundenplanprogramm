@@ -294,6 +294,85 @@ namespace VertretungApi.Data.Migrations
                     b.ToTable("EinstellungsProtokolle", (string)null);
                 });
 
+            modelBuilder.Entity("VertretungApi.Model.ElternCode", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("CodeHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime?>("EingeloestAm")
+                        .IsConcurrencyToken()
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("EingeloestKontoId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("ErstelltAm")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ErstelltVon")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("GueltigBis")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IstPseudo")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("SchuelerId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CodeHash")
+                        .IsUnique();
+
+                    b.HasIndex("SchuelerId");
+
+                    b.ToTable("ElternCodes", (string)null);
+                });
+
+            modelBuilder.Entity("VertretungApi.Model.ElternVerknuepfung", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("ElternKontoId")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("IstPseudo")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("SchuelerId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("Seit")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("UeberCodeId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SchuelerId");
+
+                    b.HasIndex("ElternKontoId", "SchuelerId")
+                        .IsUnique();
+
+                    b.ToTable("ElternVerknuepfungen", (string)null);
+                });
+
             modelBuilder.Entity("VertretungApi.Model.Entschuldigung", b =>
                 {
                     b.Property<int>("Id")
@@ -1086,6 +1165,12 @@ namespace VertretungApi.Data.Migrations
                     b.Property<DateOnly?>("AbgangAm")
                         .HasColumnType("date");
 
+                    b.Property<bool>("ElternNachVolljaehrigkeit")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("ElternZustimmungAm")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("ExtId")
                         .HasColumnType("text");
 
@@ -1114,6 +1199,9 @@ namespace VertretungApi.Data.Migrations
                     b.Property<string>("Stufe")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<DateOnly?>("VolljaehrigAb")
+                        .HasColumnType("date");
 
                     b.Property<string>("Vorname")
                         .IsRequired()
@@ -1414,6 +1502,36 @@ namespace VertretungApi.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Lektion");
+
+                    b.Navigation("Schueler");
+                });
+
+            modelBuilder.Entity("VertretungApi.Model.ElternCode", b =>
+                {
+                    b.HasOne("VertretungApi.Model.Schueler", "Schueler")
+                        .WithMany()
+                        .HasForeignKey("SchuelerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Schueler");
+                });
+
+            modelBuilder.Entity("VertretungApi.Model.ElternVerknuepfung", b =>
+                {
+                    b.HasOne("VertretungApi.Model.Benutzer", "ElternKonto")
+                        .WithMany()
+                        .HasForeignKey("ElternKontoId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("VertretungApi.Model.Schueler", "Schueler")
+                        .WithMany()
+                        .HasForeignKey("SchuelerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("ElternKonto");
 
                     b.Navigation("Schueler");
                 });

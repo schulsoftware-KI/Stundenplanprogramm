@@ -324,8 +324,10 @@ public static class MeldungService
         {
             var w = await einst.SekretariatAsync(db);
             var (frueh, spaet) = await GrenzenAsync(db, w, heute);
+            var eltern = await einst.ElternAsync(db);   // P7b-1 (358): Codes für Eltern nur mit Schalter
             return new MeldungRechteDto(true, true, true, false, w.GiltAlsEntschuldigung, w.GiltAlsEntschuldigung, heute,
-                frueh, spaet, MaxTage, maxStunde, await FehlzeitenService.AlleKlassenUndStufenAsync(db), 0);
+                frueh, spaet, MaxTage, maxStunde, await FehlzeitenService.AlleKlassenUndStufenAsync(db), 0,
+                eltern.An && eltern.CodesSekretariat);
         }
         if (!IstLeitung(u))
             return new MeldungRechteDto(false, false, false, false, false, false, heute, null, null, MaxTage, maxStunde,

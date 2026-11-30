@@ -2074,3 +2074,66 @@ main.sekretariat { max-width: 640px; }
 @media (min-width: 441px) and (max-width: 640px) {
   #fzReiter:has(> :nth-child(5)) { grid-auto-flow: row; grid-template-columns: repeat(3, 1fr); }
 }
+
+/* =====================================================================
+   P7b-1 (Entscheidungen 149–157, 361): Elternzugang – Anmeldeseite „Elternzugang einrichten“, Kopf der Eltern mit
+   Kinder-Umschalter und Reitern, Bereiche Fehlzeiten/Hausaufgaben/Themen, Dialog „Elternzugang…“ (Code, Zettel);
+   Themen für Schüler. Handy zuerst (320/390 px), Tippflächen ≥ 44 px.
+   ===================================================================== */
+.et-einrichten-link { margin-top: 2px; }
+.et-code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 0.06em; text-transform: uppercase; }
+#etEinrichtenForm .eingabe, #etKindForm .eingabe { width: 100%; box-sizing: border-box; }
+#etEinrichtenForm .regel { margin-left: 2px; }
+#etEProbe { margin: 8px 0 0 0; }
+.et-kopf {
+  display: grid; gap: 8px;
+  max-width: 640px; margin: 0 auto; padding: 14px 16px 0 16px;
+}
+.et-kopf[hidden] { display: none; }
+.et-kind .eingabe { width: 100%; box-sizing: border-box; min-height: 44px; font-weight: 650; }
+.et-kind-name { margin: 0 2px; font-size: 1.1rem; font-weight: 750; overflow-wrap: anywhere; }
+.et-reiter button { min-height: 44px; }
+.et-reiter button[aria-selected="true"] { background: var(--akzent); color: var(--auf-akzent); }
+.et-reiter[hidden] { display: none; }
+/* Vier Reiter auf sehr schmalen Handys: zwei Zeilen statt abgeschnitten */
+@media (max-width: 379px) {
+  .et-reiter:has(> :nth-child(4)) { grid-auto-flow: row; grid-template-columns: repeat(2, 1fr); }
+}
+main.eltern { max-width: 640px; }
+main.eltern:not([hidden]) { padding-top: 10px; }
+.et-hinweis p { margin: 0 0 10px 0; line-height: 1.45; }
+.et-hinweis p:last-child { margin-bottom: 0; }
+.et-hinweis .hauptknopf { min-height: 44px; }
+.et-bereich { display: grid; gap: 10px; }
+.et-bereich:empty { display: none; }
+.et-karten { margin-top: 4px; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
+.et-liste .k-zeile { cursor: default; }
+.et-liste .k-zeile:hover { background: transparent; }
+.et-ha .ha-eintrag { grid-template-columns: 1fr; }
+.et-ha .ha-text { padding-left: 12px; }
+.et-aus { font-weight: 400; }
+.th-liste { display: grid; gap: 14px; margin-top: 8px; }
+.th-liste:empty { display: none; }
+.th-tag { display: grid; gap: 6px; }
+.th-themen { list-style: none; margin: 0; padding: 0; background: var(--papier); border: 1px solid var(--linie); border-radius: 12px; overflow: hidden; }
+.th-themen li { display: grid; gap: 2px; padding: 10px 12px 11px 12px; }
+.th-themen li + li { border-top: 1px solid var(--linie); }
+.th-stunde { font-size: 0.85rem; color: var(--leise); }
+.th-text { overflow-wrap: anywhere; white-space: pre-line; }
+.th-text a { color: var(--akzent); text-decoration: underline; overflow-wrap: anywhere; }
+main.themen { max-width: 720px; }
+/* Dialog „Elternzugang…“ */
+.et-dialog-inhalt { display: grid; gap: 10px; margin-top: 6px; }
+.et-zahl { margin: 0; font-weight: 700; }
+.et-konten { margin: 0; }
+.et-dialog-inhalt .ml-knoepfe .textknopf, .et-dialog-inhalt > .hauptknopf, .et-dialog-inhalt > .textknopf { min-height: 44px; }
+.et-dialog-inhalt > .hauptknopf, .et-dialog-inhalt > .textknopf { justify-self: start; }
+.et-zettel-vorschau { margin: 0; display: grid; gap: 6px; border-left: 4px solid var(--akzent); }
+.et-zettel-vorschau p { margin: 0; }
+.et-zettel-vorschau .knopfreihe .hauptknopf, .et-zettel-vorschau .knopfreihe .textknopf { min-height: 44px; }
+.et-code-gross {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 1.5rem; font-weight: 800;
+  letter-spacing: 0.08em; overflow-wrap: anywhere;
+}
+.et-wert { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 700; overflow-wrap: anywhere; }
+.textknopf.gefahr { color: var(--rot); }

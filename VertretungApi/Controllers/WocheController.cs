@@ -27,6 +27,8 @@ namespace VertretungApi.Controllers;
 /// Lehrkräften, Klassen und Gruppen und der eigene Plan nicht.
 /// P5a (216, 219): Tage eines abgeschlossenen Schuljahres sieht nur der Admin (sonst „Schuljahr … abgeschlossen“); Thema und
 /// Hausaufgabe über die Zuständigkeit nur an Tagen ihres Schuljahres.
+/// P7b-1 (361): Im eigenen Plan der Schüler Thema und Hausaufgabe nur nach den Schaltern der Karte „Schüler“; den Plan eines
+/// Kindes für Eltern liefert ElternController (gleiche Berechnung, WochenplanService.SchuelerPlanAsync).
 /// </summary>
 [ApiController]
 [Route("api/woche")]
@@ -105,7 +107,11 @@ public class WocheController : ControllerBase
             var s = konto.SchuelerId is int sid ? await _db.Schueler.FindAsync(sid) : null;
             if (s == null)
                 return NotFound(new { fehler = "Diesem Konto ist kein Schüler zugeordnet." });
-            return Ok(await SchuelerPlan(s, datum ?? Heute(), wochen, InhaltLeser.FuerSchueler()));
+            // P7b-1 (361): Thema und Hausaufgabe nach den Schaltern des Admins (Karte „Schüler“) für Sek I bzw. Sek II
+            var sicht = await _einst.SchuelerAsync(_db);
+            bool sekII = FehlzeitenService.IstOberstufe(s.Stufe);
+            return Ok(await SchuelerPlan(s, datum ?? Heute(), wochen,
+                InhaltLeser.FuerSchueler(sicht.Themen(sekII), sicht.Hausaufgaben(sekII))));
         }
 
         if (string.IsNullOrWhiteSpace(konto.LehrerKuerzel))
@@ -120,25 +126,7 @@ public class WocheController : ControllerBase
     }
 
     private async Task<object> SchuelerPlan(Schueler s, DateOnly datum, int wochen, InhaltLeser? leser)
-    {
-        // Phase 5.2b-1: Lerngruppen mit Gültigkeit – der Plan nimmt je Tag die dann gültigen.
-        var alle = await Gueltigkeit.SchuelerGruppenAsync(_db, s.Id);
-        var gruppen = alle.Am(datum);
-
-        // Phase 3.1: zusammengestellte Sek-I-Gruppen – Stunden einer solchen Gruppe sieht der
-        // Schüler nur, wenn er dazugehört (sonst wie bisher die ganze Klasse).
-        var fertig = await WochenplanService.FertigeGruppenAsync(_db);
-        var plan = await WochenplanService.BerechneAsync(
-            _db, WochenZielArt.Schueler, $"{s.Vorname} {s.Nachname}", gruppen, datum, wochen, fertig, leser,
-            werteAm: alle.Am, gesperrt: await GesperrtAsync());
-
-        return new
-        {
-            Art = "schueler",
-            Schueler = new { s.Id, s.Vorname, s.Nachname, s.Stufe, Lerngruppen = gruppen.OrderBy(g => g).ToList() },
-            Plan = plan
-        };
-    }
+        => await WochenplanService.SchuelerPlanAsync(_db, s, datum, wochen, leser, await GesperrtAsync());   // P7b-1: gemeinsam mit Eltern
 
     /// <summary>
     /// Phase 3.3: Leserechte für Thema/Hausaufgabe der angemeldeten Person (Personal).

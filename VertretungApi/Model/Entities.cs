@@ -15,8 +15,11 @@ public enum PlanArt
     Klausur          // U-1a (Entscheidung 127): Klausur aus Untis (Lehrkraft = Aufsicht)
 }
 
-/// <summary>Rolle eines Kontos (als Zahl gespeichert). P7a (349): Sekretariat = 5 – keine Spaltenänderung.</summary>
-public enum BenutzerRolle { Admin, Lehrer, Schueler, Klassenlehrer, Stufenkoordination, Sekretariat }
+/// <summary>
+/// Rolle eines Kontos (als Zahl gespeichert). P7a (349): Sekretariat = 5 – keine Spaltenänderung. P7b (149–157): Eltern = 6 –
+/// Konten entstehen nur über einen Elterncode (Services/ElternService.cs), verknüpft über die Tabelle „ElternVerknuepfungen“.
+/// </summary>
+public enum BenutzerRolle { Admin, Lehrer, Schueler, Klassenlehrer, Stufenkoordination, Sekretariat, Eltern }
 
 /// <summary>Ein veröffentlichter (effektiver) Vertretungstag für ein Datum.</summary>
 public class VertretungsTag

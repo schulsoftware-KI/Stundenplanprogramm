@@ -32,6 +32,8 @@ public class AppDbContext : DbContext
     public DbSet<LeseProtokoll> LeseProtokolle => Set<LeseProtokoll>();          // P6b (232), Tabelle seit P6a
     public DbSet<SchuljahrDb> Schuljahre => Set<SchuljahrDb>();                  // P5a (214)
     public DbSet<Meldung> Meldungen => Set<Meldung>();                           // P7a (346–360)
+    public DbSet<ElternCode> ElternCodes => Set<ElternCode>();                   // P7b (149–157, 356)
+    public DbSet<ElternVerknuepfung> ElternVerknuepfungen => Set<ElternVerknuepfung>(); // P7b
 
     // Grundplan + Kalender (Phase 2, Schritt 1)
     public DbSet<GrundplanVersion> GrundplanVersionen => Set<GrundplanVersion>();
@@ -123,6 +125,35 @@ public class AppDbContext : DbContext
         b.Entity<Meldung>().HasIndex(m => new { m.SchuelerId, m.VonDatum });
         b.Entity<Meldung>().HasIndex(m => m.BisDatum);
         b.Entity<Meldung>().HasIndex(m => m.ErfasstAm);
+
+        // P7b (Migration „Elternzugang“, Entscheidungen 149–157, 356): Codes und Verknüpfungen löschen mit dem Schüler bzw.
+        // dem Elternkonto. Ein Code ist nur als Prüfsumme gespeichert (eindeutig). Die Spalten am Schüler (VolljaehrigAb,
+        // ElternNachVolljaehrigkeit, ElternZustimmungAm) brauchen keine Konfiguration. SQLite: Schema-Nachrüstung.
+        b.Entity<ElternCode>().ToTable("ElternCodes");
+        b.Entity<ElternCode>().Property(c => c.CodeHash).HasMaxLength(64);
+        b.Entity<ElternCode>()
+            .HasOne(c => c.Schueler!)
+            .WithMany()
+            .HasForeignKey(c => c.SchuelerId)
+            .OnDelete(DeleteBehavior.Cascade);
+        b.Entity<ElternCode>().HasIndex(c => c.CodeHash).IsUnique();
+        // Verbrauch des Codes gegen gleichzeitiges Einlösen schützen (UPDATE … WHERE EingeloestAm IS NULL) – nur im Modell,
+        // keine Spalte und keine Änderung der Datenbank.
+        b.Entity<ElternCode>().Property(c => c.EingeloestAm).IsConcurrencyToken();
+        b.Entity<ElternCode>().HasIndex(c => c.SchuelerId);
+        b.Entity<ElternVerknuepfung>().ToTable("ElternVerknuepfungen");
+        b.Entity<ElternVerknuepfung>()
+            .HasOne(v => v.ElternKonto!)
+            .WithMany()
+            .HasForeignKey(v => v.ElternKontoId)
+            .OnDelete(DeleteBehavior.Cascade);
+        b.Entity<ElternVerknuepfung>()
+            .HasOne(v => v.Schueler!)
+            .WithMany()
+            .HasForeignKey(v => v.SchuelerId)
+            .OnDelete(DeleteBehavior.Cascade);
+        b.Entity<ElternVerknuepfung>().HasIndex(v => new { v.ElternKontoId, v.SchuelerId }).IsUnique();
+        b.Entity<ElternVerknuepfung>().HasIndex(v => v.SchuelerId);
 
         // Phase 3.1: neue Tabelle. Die alte Phase-1A-Tabelle "Lektionen" (eine Lerngruppe je
         // Lektion, nie benutzt) bleibt in bestehenden Entwicklungs-DBs ungenutzt liegen.

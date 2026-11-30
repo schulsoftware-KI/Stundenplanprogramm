@@ -11,6 +11,8 @@
 //    neue oben, je Meldung „Gesehen“, „Als Entschuldigung übernehmen…“, „Zurücknehmen“, Abgleich mit dem Klassenbuch;
 //    „Meldung eintragen…“ (Dialog #mlDialog – dasselbe Formular, Auswahl aus der Klasse) auch im Schülerdetail.
 //  - Stundenblatt: „abgemeldet (…)“ und Vorbelegung „fehlt“ – in klassenbuch.js.
+//  - P7b-1 (358): Im Formular des Sekretariats „Code für Eltern…“, wenn der Admin es erlaubt (rechte.elternCodes) – Dialog
+//    aus eltern.js.
 //
 //  Datenschutz: nichts davon im Browser-Speicher; beim Abmelden bzw. Verlassen geleert. Die Art („Krankheit“) zeigt nur
 //  die Liste der Leitung (348).
@@ -314,7 +316,10 @@ function mlFormZeigen(ziel, o) {
     const s = o.schueler;
     teile.push(h("div", { class: "ml-fuer" },
       h("p", { class: "ml-fuer-name" }, h("strong", null, `${s.vorname} ${s.nachname}`), s.klasse ? ` (${s.klasse})` : ""),
-      o.ort === "sek" ? h("button", { class: "textknopf klein", type: "button", onclick: () => o.abbrechen() }, "Andere Person") : null));
+      o.ort === "sek" ? h("button", { class: "textknopf klein", type: "button", onclick: () => o.abbrechen() }, "Andere Person") : null,
+      // P7b-1 (358): Codes für Eltern durch das Sekretariat – nur mit dem Schalter des Admins
+      o.ort === "sek" && r.elternCodes ? h("button", { class: "textknopf klein", type: "button", "aria-haspopup": "dialog",
+        onclick: () => etZugangOeffnen(s.id, { sekretariat: true }) }, "Code für Eltern …") : null));
   } else {
     f.schueler = h("select", { id: p + "Schueler", class: "eingabe" }, h("option", { value: "" }, "Bitte wählen"),
       ...(o.auswahl || []).map((s) => h("option", { value: String(s.id) }, `${s.nachname}, ${s.vorname}`)));

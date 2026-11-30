@@ -302,7 +302,7 @@ const zf = {
 
 let zfPwMerk = "";      // Passwort der Anmeldung bzw. neues Passwort – nur im Arbeitsspeicher, nur für die Pflicht-Einrichtung
 
-const zfDarf = () => istPersonal() || istSekretariat();   // P7a (355): auch das Sekretariat
+const zfDarf = () => istPersonal() || istSekretariat() || istEltern();   // P7a (355): auch das Sekretariat; P7b-1: Eltern (freiwillig)
 
 function zfMenueAnpassen() {
   el("zfKnopf").hidden = !zfDarf();

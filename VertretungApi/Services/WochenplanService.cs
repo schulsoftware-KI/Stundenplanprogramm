@@ -45,10 +45,17 @@ namespace VertretungApi.Services;
 /// Wer im Wochenplan Thema und Hausaufgabe der Stunden lesen darf (Phase 3.3).
 /// <see cref="Zustaendig"/> nur bei Klassenleitung/Stufenkoordination.
 /// </summary>
+/// P7b-1 (361): Für Schüler und Eltern schaltet der Admin Thema bzw. Hausaufgabe ab (<see cref="OhneThema"/>,
+/// <see cref="OhneHausaufgabe"/> – Karte „Schüler“ bzw. „Eltern“ der Einstellungen).
 public sealed record InhaltLeser(bool Admin, string? Kuerzel, IReadOnlyList<string> Zustaendig, bool Schueler,
-    string? ZustaendigSchuljahr = null)
+    string? ZustaendigSchuljahr = null, bool OhneThema = false, bool OhneHausaufgabe = false)
 {
     public static InhaltLeser FuerSchueler() => new(false, null, Array.Empty<string>(), true);
+
+    /// <summary>P7b-1 (361): Schülersicht mit den Schaltern des Admins (Thema bzw. Hausaufgabe aus = nicht im Plan).</summary>
+    public static InhaltLeser? FuerSchueler(bool thema, bool hausaufgabe)
+        => !thema && !hausaufgabe ? null
+            : new(false, null, Array.Empty<string>(), true, OhneThema: !thema, OhneHausaufgabe: !hausaufgabe);
 
     public static InhaltLeser FuerPersonal(KbNutzer u) => new(
         u.IstAdmin, u.Kuerzel,
@@ -288,7 +295,14 @@ public static class WochenplanService
                 if (!mitInhalt || !inhalte.TryGetValue(LektionSchluessel(d, x.Stunde, x.GrundUNr, x.GrundLehrer), out var i))
                     return null;
                 if (leser!.Schueler)
-                    return verborgen.Contains(UnterrichtSchluessel(sj, x.UNr, x.GrundLehrer)) ? i with { Hausaufgabe = null, Faellig = null } : i;
+                {
+                    // P7b-1 (361): Schalter des Admins für Schüler bzw. Eltern; die Hausaufgabe außerdem nur, wenn der
+                    // Unterricht sie nicht ausgeblendet hat (30).
+                    bool ohneHa = leser.OhneHausaufgabe || verborgen.Contains(UnterrichtSchluessel(sj, x.UNr, x.GrundLehrer));
+                    var j = ohneHa ? i with { Hausaufgabe = null, Faellig = null } : i;
+                    if (leser.OhneThema) j = j with { Thema = null };
+                    return j.Thema == null && j.Hausaufgabe == null ? null : j;
+                }
                 bool darf = leser.Admin
                             || (leser.Kuerzel != null && (Gleich(leser.Kuerzel, x.Lehrer) || Gleich(leser.Kuerzel, x.GrundLehrer)
                                                           || Gleich(leser.Kuerzel, x.OriginalLehrer)))
@@ -920,6 +934,29 @@ public static class WochenplanService
 
     /// <summary>Thema/Hausaufgabe einer Lektion für den Wochenplan (Phase 3.3).</summary>
     private sealed record StundenInhalt(string? Thema, string? Hausaufgabe, DateOnly? Faellig);
+
+    /// <summary>
+    /// Plan eines Schülers aus seinen Lerngruppen (bis P7b-1 in WocheController) – für /woche/ich, /woche/schueler/{id} und
+    /// den Plan des Kindes für Eltern (P7b-1). Phase 5.2b-1: Lerngruppen mit Gültigkeit – der Plan nimmt je Tag die dann
+    /// gültigen; Phase 3.1: Stunden einer zusammengestellten Sek-I-Gruppe nur, wenn der Schüler dazugehört.
+    /// </summary>
+    public static async Task<object> SchuelerPlanAsync(AppDbContext db, Schueler s, DateOnly datum, int wochen, InhaltLeser? leser,
+        IReadOnlySet<string>? gesperrt)
+    {
+        var alle = await Gueltigkeit.SchuelerGruppenAsync(db, s.Id);
+        var gruppen = alle.Am(datum);
+        var fertig = await FertigeGruppenAsync(db);
+        var plan = await BerechneAsync(
+            db, WochenZielArt.Schueler, $"{s.Vorname} {s.Nachname}", gruppen, datum, wochen, fertig, leser,
+            werteAm: alle.Am, gesperrt: gesperrt);
+
+        return new
+        {
+            Art = "schueler",
+            Schueler = new { s.Id, s.Vorname, s.Nachname, s.Stufe, Lerngruppen = gruppen.OrderBy(g => g).ToList() },
+            Plan = plan
+        };
+    }
 
     private static WochenStundeDto ZuDto(Std x, bool erfasst, StundenInhalt? inhalt) => new(
         x.Stunde,

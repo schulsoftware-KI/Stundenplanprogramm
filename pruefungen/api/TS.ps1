@@ -5,6 +5,9 @@
 #      Gruende nur fuer Berechtigte, Export nicht mehr als die Ansicht (46), schreibende Faelle; dazu Sonderzustaende
 #    P7a: Zugang "sekretariat" (Konto sek, Rolle Sekretariat) in beiden Tabellen; Fehlmeldungen (api/meldungen) im
 #      Datenstand, in Abschnitt F der Objekt-Tabelle und in den Sonderzustaenden (Schalter der Gruppe Sekretariat).
+#    P7b-1: Zugang "eltern" (Konto eltern, Rolle Eltern, verknuepft mit den Kindern von s05A und sQ1) in beiden Tabellen;
+#      Elternzugang in Abschnitt G der Objekt-Tabelle und in den Sonderzustaenden (Code, Einrichten, Grenze, Kind hinzufuegen,
+#      Passwort, Trennen, Schalter der Gruppen Eltern und Schueler, Leseprotokoll, Login-Bremse fuer Codes).
 #  Laeuft mit Windows PowerShell 5.1 und PowerShell 7. Nur ASCII (5.1 liest .ps1 ohne BOM als ANSI).
 #
 #  Lokaler Lauf (keine laufende API noetig, die Entwicklungs-API und vertretung.db bleiben unberuehrt):
@@ -13,22 +16,24 @@
 #    3. Wegwerf-API starten: Entwicklung, Port 5081, Datenbank C:\Vertretung\TS\ts.db (vorher geloescht),
 #       Anfragebegrenzung aus, Testdatum aus TS_daten.json, eigener Push-Schluessel, Log C:\Vertretung\TS\api.log
 #    4. Datenstand aus TS_daten.json ueber die Desktop-Schnittstelle, dann seed/pseudodaten und auth/seed-konten
-#    5. Anmeldungen (admin, L1, kl05A, koQ1, s05A, sQ1, sek); admin schaltet das Sekretariat ein (Faktor-Pflicht dafuer aus)
+#    5. Anmeldungen (admin, L1, kl05A, koQ1, s05A, sQ1, sek, eltern); admin schaltet das Sekretariat ein (Faktor-Pflicht
+#       dafuer aus) und den Elternzugang (Plan Sek I/II, Fehlzeiten Sek I, Hausaufgaben Sek I/II, Themen Sek I)
 #    6. Vollstaendigkeit: /openapi/v1.json gegen TS_rechte.csv (neuer Aufruf ohne Zeile = FEHL)
 #    7. Tor-Tabelle, 8. PB-1a.ps1 gegen die Wegwerf-API
-#    9. Datenstand TS-2 (Konten L3, L4, s07A; Stundenblaetter, Entschuldigung; P7a: drei Fehlmeldungen) mit Sonderzustand
-#       "Startpasswort"
+#    9. Datenstand TS-2 (Konten L3, L4, s07A; Stundenblaetter, Entschuldigung; P7a: drei Fehlmeldungen; P7b-1: Kinder und
+#       Verknuepfungen von eltern) mit Sonderzustand "Startpasswort"
 #   10. Objekt-Tabelle: erst alle lesenden Zeilen, dann die schreibenden
 #   11. Sonderzustaende: gesperrtes Konto (Klassenleitung/Stufenkoordination sperren und entsperren), Faktor-Pflicht,
-#       Sekretariat (aus, Faktor-Pflicht, "gilt als Entschuldigung" mit Ruecknahme)
+#       Sekretariat (aus, Faktor-Pflicht, "gilt als Entschuldigung" mit Ruecknahme), Elternzugang (P7b-1)
 #    Am Ende: API beenden, Bericht C:\Vertretung\TS\bericht_<zeit>.csv, "TS: n OK, 0 FEHL".
 #
 #  Lesender Lauf gegen den Testserver (336): -Testserver <adresse>
 #    Nur GET bzw. Ablehnungen, nichts wird geaendert; hoechstens 60 Anfragen je Minute; kein admin.
-#    Tor-Tabelle ohne Anmeldung und mit falschem Schluessel fuer alle Zeilen (Endung E dort 404), dazu vier Pruefkonten
-#    (ts-lehrer, ts-klassenltg, ts-schueler, ts-sekretariat; Passwoerter werden verdeckt abgefragt, nie gespeichert; hat
-#    ein Konto einen zweiten Faktor, fragt das Skript nach dem Code) fuer die lesenden Zeilen; die Objekte (Klasse,
-#    Unterricht, Schueler) ermittelt das Skript aus dem Grundplan des Servers. Ist das Sekretariat dort aus: -OhneSekretariat.
+#    Tor-Tabelle ohne Anmeldung und mit falschem Schluessel fuer alle Zeilen (Endung E dort 404), dazu fuenf Pruefkonten
+#    (ts-lehrer, ts-klassenltg, ts-schueler, ts-sekretariat, ts-eltern; Passwoerter werden verdeckt abgefragt, nie
+#    gespeichert; hat ein Konto einen zweiten Faktor, fragt das Skript nach dem Code) fuer die lesenden Zeilen; die Objekte
+#    (Klasse, Unterricht, Schueler, Kind von ts-eltern) ermittelt das Skript aus dem Server. Ist das Sekretariat dort aus:
+#    -OhneSekretariat; ist der Elternzugang aus bzw. ts-eltern nicht eingerichtet: -OhneEltern.
 #
 #  Aufruf (Terminal 2, Ordner z63):
 #    powershell -ExecutionPolicy Bypass -File .\pruefungen\api\TS.ps1
@@ -39,8 +44,9 @@
 #    -Offenlassen   die Wegwerf-API danach weiterlaufen lassen (zum Nachsehen; Beenden: siehe Ausgabe)
 #    -NurTor        nur Stufe 1 (TS-1), ohne Objekte und Sonderzustaende
 #    -FremdeKlasse  Testserver: fremde Klasse (Standard 06B)
-#    -PruefLehrer, -PruefKlassenleitung, -PruefSchueler, -PruefSekretariat   Testserver: Namen der Pruefkonten
+#    -PruefLehrer, -PruefKlassenleitung, -PruefSchueler, -PruefSekretariat, -PruefEltern   Testserver: Namen der Pruefkonten
 #    -OhneSekretariat  Testserver: ohne das Pruefkonto des Sekretariats (z. B. wenn das Sekretariat dort aus ist)
+#    -OhneEltern       Testserver: ohne das Pruefkonto der Eltern (z. B. wenn der Elternzugang dort aus ist)
 #    -Ja            Testserver: ohne Rueckfrage "weiter? (j/n)"
 #  Rueckgabe: 0 = alles OK, 1 = mindestens ein FEHL oder Abbruch.
 # =====================================================================
@@ -56,6 +62,8 @@ param(
   [string]$PruefSchueler = "ts-schueler",
   [string]$PruefSekretariat = "ts-sekretariat",
   [switch]$OhneSekretariat,
+  [string]$PruefEltern = "ts-eltern",
+  [switch]$OhneEltern,
   [switch]$Ja
 )
 
@@ -73,12 +81,13 @@ $CsvDatei = Join-Path $PSScriptRoot "TS_rechte.csv"
 $ObjDatei = Join-Path $PSScriptRoot "TS_objekte.csv"
 $DatenDatei = Join-Path $PSScriptRoot "TS_daten.json"
 $Pb1aDatei = Join-Path $PSScriptRoot "PB-1a.ps1"
-$Zugaenge = @("anonym", "desktop", "desktop_falsch", "admin", "lehrer", "klassenltg", "stufenkoord", "schueler_si", "schueler_sii", "sekretariat")
+$Zugaenge = @("anonym", "desktop", "desktop_falsch", "admin", "lehrer", "klassenltg", "stufenkoord", "schueler_si", "schueler_sii", "sekretariat", "eltern")
 $Spalten = "methode;pfad;koerper;" + ($Zugaenge -join ";") + ";hinweis"
-$ObjZugaenge = @("admin", "lehrer", "klassenltg", "stufenkoord", "schueler_si", "schueler_sii", "lehrer3", "lehrer4", "sekretariat")
+$ObjZugaenge = @("admin", "lehrer", "klassenltg", "stufenkoord", "schueler_si", "schueler_sii", "lehrer3", "lehrer4", "sekretariat", "eltern")
 $ObjSpalten = "methode;pfad;koerper;" + ($ObjZugaenge -join ";") + ";ort;pruefung;hinweis"
-$TsZugaenge = @("lehrer", "klassenltg", "schueler_si", "sekretariat")
-if ($OhneSekretariat) { $TsZugaenge = @("lehrer", "klassenltg", "schueler_si") }
+$TsZugaenge = @("lehrer", "klassenltg", "schueler_si")
+if (-not $OhneSekretariat) { $TsZugaenge += "sekretariat" }
+if (-not $OhneEltern) { $TsZugaenge += "eltern" }
 $KaputtKoerper = '{"ts-pruefung":'
 $FalscherSchluessel = "ts-falscher-schluessel-0000000000"
 $WTagIndex = @{ "montag" = 1; "dienstag" = 2; "mittwoch" = 3; "donnerstag" = 4; "freitag" = 5; "samstag" = 6; "sonntag" = 7 }
@@ -741,8 +750,8 @@ function ZugangsWerte([string[]]$liste) {
     $zw["passwortpflicht"] = [string]$o.mussPasswortAendern
     $zw["faktor"] = [string]$o.faktorEinrichten
     if ($o.lehrerKuerzel) { $zw["ich"] = [string]$o.lehrerKuerzel }
-    # P7a: Das Sekretariat hat kein Kuerzel - fuer die Zeilen mit {ich} ein fremdes Kuerzel (das Tor antwortet ohnehin 403)
-    if ($o.rolle -eq "Sekretariat" -and -not $zw.ContainsKey("ich")) { $zw["ich"] = "L1" }
+    # P7a/P7b-1: Sekretariat und Eltern haben kein Kuerzel - fuer die Zeilen mit {ich} ein fremdes (die Mittelschicht antwortet 403)
+    if (($o.rolle -eq "Sekretariat" -or $o.rolle -eq "Eltern") -and -not $zw.ContainsKey("ich")) { $zw["ich"] = "L1" }
     if ($o.rolle -eq "Klassenlehrer" -or $o.rolle -eq "Stufenkoordination") {
       $r2 = Anfrage "GET" "api/konten/rechte" $null $kopf
       $o2 = Objekt $r2
@@ -931,6 +940,30 @@ function Ts2Datenstand() {
   $script:Werte["schueler_q"] = [Uri]::EscapeDataString(([string]$o.vorname + " " + [string]$o.nachname).Trim())
   Write-Host ("Meldungen-Ids: sek " + $script:Werte["meldung"] + " (05A), admin " + $script:Werte["meldung_fremd"] + " (07A), koQ1 " +
     $script:Werte["meldung_stufe"] + " (Q1)")
+
+  # P7b-1: eltern (seed-konten) ist mit dem Kind von s05A (Sek I) und dem von sQ1 (Sek II) verknuepft, nicht mit dem der 07A
+  $script:Werte["kind"] = $script:Werte["schueler"]
+  $script:Werte["kind_stufe"] = $script:Werte["schueler_stufe"]
+  $script:Werte["kind_fremd"] = $script:Werte["schueler_fremd"]
+  $r = Anfrage "GET" "api/eltern/kinder" $null (KopfFuer "eltern")
+  if ($r.Status -ne 200) { throw ("api/eltern/kinder (eltern): HTTP " + $r.Status + " " + (Kuerzen $r.Text 200)) }
+  $doc = JsonLesen $r.Text
+  $ids = New-Object System.Collections.Generic.List[string]
+  foreach ($k in (Feld $doc "kinder")) { $ids.Add([string](Feld $k "id")) }
+  $soll = (@($script:Werte["kind"], $script:Werte["kind_stufe"]) | Sort-Object) -join ","
+  $ist = (@($ids) | Sort-Object) -join ","
+  if ($soll -ne $ist) { throw ("eltern ist mit den Schueler-Ids " + $ist + " verknuepft statt mit " + $soll + " (Kinder von s05A und sQ1)") }
+  foreach ($paar in @(@("verkn", "kind"), @("verkn_stufe", "kind_stufe"))) {
+    $doc = HoleJson ("api/eltern/schueler/" + $script:Werte[$paar[1]]) "admin"
+    $v = ""
+    foreach ($x in (Feld $doc "konten")) {
+      if ([string](Feld $x "benutzername") -eq "eltern") { $v = [string](Feld $x "verknuepfungId"); $script:Werte["konto_eltern"] = [string](Feld $x "kontoId") }
+    }
+    if (-not $v) { throw ("Verknuepfung eltern - Schueler-Id " + $script:Werte[$paar[1]] + " nicht gefunden") }
+    $script:Werte[$paar[0]] = $v
+  }
+  Write-Host ("Elternzugang: eltern (Konto-Id " + $script:Werte["konto_eltern"] + ") mit Schueler-Id " + $script:Werte["kind"] + " (05A, Verknuepfung " +
+    $script:Werte["verkn"] + ") und " + $script:Werte["kind_stufe"] + " (Q1, Verknuepfung " + $script:Werte["verkn_stufe"] + ")")
 }
 
 function Sonderzustaende() {
@@ -994,6 +1027,222 @@ function Sonderzustaende() {
   $ab3 = '{"schuelerId":{schueler2},"vonDatum":"{heute}","vonStunde":3,"bisDatum":"{heute}","bisStunde":null,"gemeldetVon":"Schule","weg":"Persoenlich"}'
   [void](Sonder "Meldung ab der 3. Stunde -> keine Entschuldigung (nur ganze Tage)" "POST" "api/meldungen" $ab3 $sek "200 json:entschuldigt=false" "")
   [void](Sonder "admin: Meldung gilt wieder nicht als Entschuldigung" "PUT" "api/einstellungen" (EinstellungKoerper @(,@("Sekretariat.GiltAlsEntschuldigung", "false"))) $admin "200" "admin")
+
+  ElternSonderzustaende
+}
+
+# P7b-1: Koerper fuer api/eltern/einrichten
+function ElternKoerper([string]$code, [string]$name, [string]$passwort) {
+  return ('{"code":' + (J $code) + ',"benutzername":' + (J $name) + ',"passwort":' + (J $passwort) + '}')
+}
+
+# P7b-1: Status und Text einer Antwort pruefen (Sonder prueft Inhalte nur bei 2xx); mit = Text muss vorkommen, ohne = darf nicht
+function SonderFehler([string]$name, [string]$methode, [string]$pfad, $koerper, $kopf, [int]$status, [string]$mit, [string]$ohne) {
+  $werte = WerteFuer ""
+  $k = $null
+  if ($null -ne $koerper) { $k = Ersetze ([string]$koerper) $werte }
+  $r = Anfrage $methode (Ersetze $pfad $werte) $k $kopf
+  $gut = ($r.Status -eq $status)
+  $info = "Soll " + $status + ", Ist " + (IstText $r) + " - " + (Kuerzen $r.Text 160)
+  if ($gut -and $mit -and -not $r.Text.Contains($mit)) { $gut = $false; $info = "Text '" + $mit + "' fehlt - " + (Kuerzen $r.Text 160) }
+  if ($gut -and $ohne -and $r.Text.Contains($ohne)) { $gut = $false; $info = "Text '" + $ohne + "' kommt vor - " + (Kuerzen $r.Text 160) }
+  Feststellen "Sonder" $name $gut $info
+  return $r
+}
+
+# P7b-1: Code aus der Antwort von POST api/eltern/schueler/{id}/code (leer, wenn es keinen gibt). Der Code wird nicht ausgegeben.
+function CodeAus($e) {
+  if ($null -eq $e -or -not $e.Gut) { return "" }
+  $o = Objekt $e.R
+  if ($null -eq $o) { return "" }
+  return [string]$o.code
+}
+
+function Schalten([string]$name, [string]$schluessel, [string]$wert) {
+  [void](Sonder $name "PUT" "api/einstellungen" (EinstellungKoerper @(,@($schluessel, $wert))) (KopfFuer "admin") "200" "admin")
+}
+
+# P7b-1 (Entscheidungen 149-157, 346-363, 361): Code, Einrichten ohne Anmeldung, Grenze "Konten je Kind", Kind hinzufuegen,
+# Passwort zuruecksetzen, Trennen, Konto loeschen, Schalter (Elternzugang, Bereich, was Schueler sehen, Codes des Sekretariats),
+# Leseprotokoll; am Ende die Login-Bremse fuer Codes (Bereich elterncode - die Anmeldung mit Passwort bleibt frei).
+# Fehlversuche ohne Anmeldung (je Adresse): hoechstens zwei seit dem letzten Erfolg, bis die Bremse am Ende geprueft wird.
+function ElternSonderzustaende() {
+  $admin = KopfFuer "admin"
+  $kl = KopfFuer "klassenltg"
+  $sek = KopfFuer "sekretariat"
+  $el = KopfFuer "eltern"
+  $ohne = @{}
+  Write-Host "Elternzugang (Code, Einrichten, Verknuepfungen, Schalter - nur Wegwerf-Datenbank):"
+  # s05A neu anmelden (das Token von Schritt 5 gilt seit "KL sperrt das Schuelerkonto" nicht mehr)
+  $s1 = $Daten.zugaenge.schueler_si
+  $r = Anmelden ([string]$s1.benutzername) ([string]$s1.passwort)
+  $o = Objekt $r
+  if ($r.Status -ne 200 -or $null -eq $o -or -not $o.token) { Feststellen "Sonder" "Elternzugang: Anmeldung s05A" $false ("HTTP " + $r.Status); return }
+  $sch = @{ "Authorization" = ("Bearer " + [string]$o.token) }
+
+  # Code (356): nur in der Antwort, 12 Zeichen in Vierergruppen; nicht in "Elternzugang...", nicht im Kontenprotokoll
+  $c1 = CodeAus (Sonder "KL erzeugt einen Code fuer das Kind der 05A" "POST" "api/eltern/schueler/{kind}/code" $null $kl '200 json:ersetzt=false T:"code":"' "klassenltg")
+  $form = '^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$'
+  $passt = ($c1 -cmatch $form)
+  Feststellen "Sonder" "Code: 12 Zeichen Crockford-Base32 in Vierergruppen" $passt ("Laenge " + $c1.Length)
+  if (-not $passt) { return }
+  $roh = $c1.Replace("-", "")
+  [void](Sonder "Elternzugang...: offener Code vermerkt, der Code selbst nicht" "GET" "api/eltern/schueler/{kind}" $null $kl ('200 json:verknuepft=1 !T:"offenerCode":null !T:' + $c1 + ' !T:' + $roh) "klassenltg")
+  [void](Sonder "Kontenprotokoll: Elterncode erzeugt - ohne den Code" "GET" "api/konten/protokoll" $null $admin ('200 T:Elterncode !T:' + $c1 + ' !T:' + $roh) "admin")
+
+  # Einrichten ohne Anmeldung (151): Reihenfolge Schalter - Code - Grenze - Benutzername - Passwort
+  $pw2 = NeuesPasswort
+  [void](SonderFehler "Einrichten mit falschem Code -> 400 (Text wie bei abgelaufen)" "POST" "api/eltern/einrichten" (ElternKoerper "ZZZZ-ZZZZ-ZZZZ" "ts-eltern2" $pw2) $ohne 400 "abgelaufen" "")
+  Schalten "admin: Elternkonten je Kind 1" "Eltern.KontenJeKind" "1"
+  [void](SonderFehler "Grenze erreicht (1 von 1): gueltiger Code -> 409, Code bleibt gueltig" "POST" "api/eltern/einrichten" (ElternKoerper $c1 "ts-eltern2" $pw2) $ohne 409 "" "abgelaufen")
+  Schalten "admin: Elternkonten je Kind wieder 2" "Eltern.KontenJeKind" "2"
+  [void](SonderFehler "Benutzername vergeben -> 409, Code bleibt gueltig" "POST" "api/eltern/einrichten" (ElternKoerper $c1 "eltern" $pw2) $ohne 409 "" "abgelaufen")
+  [void](SonderFehler "Passwort zu kurz -> 400, Code bleibt gueltig" "POST" "api/eltern/einrichten" (ElternKoerper $c1 "ts-eltern2" "kurz") $ohne 400 "" "abgelaufen")
+  $c1n = " " + $c1.ToLowerInvariant().Replace("-", " ").Replace("0", "o").Replace("1", "l") + " "
+  [void](Sonder "Einrichten: Code klein, mit Leerzeichen, o/l statt 0/1 -> Konto ts-eltern2" "POST" "api/eltern/einrichten" (ElternKoerper $c1n "ts-eltern2" $pw2) $ohne "200 json:benutzername=ts-eltern2" "")
+  [void](SonderFehler "derselbe Code noch einmal -> 400 (verbraucht)" "POST" "api/eltern/einrichten" (ElternKoerper $c1 "ts-eltern3" $pw2) $ohne 400 "abgelaufen" "")
+  $r = Anmelden "ts-eltern2" $pw2
+  $o = Objekt $r
+  $ok = ($r.Status -eq 200 -and $null -ne $o -and [string]$o.token -ne "" -and [string]$o.rolle -eq "Eltern")
+  Feststellen "Sonder" "Anmeldung ts-eltern2 (Rolle Eltern, eigenes Passwort)" $ok ("HTTP " + $r.Status)
+  if (-not $ok) { return }
+  $e2 = @{ "Authorization" = ("Bearer " + [string]$o.token) }
+  [void](Sonder "ts-eltern2 sieht genau das Kind der 05A" "GET" "api/eltern/kinder" $null $e2 '200 anzahl:kinder=1 T:"id":{kind},' "")
+  [void](Sonder "ts-eltern2: Plan des Kindes" "GET" "api/eltern/kind/{kind}/woche?datum={heute}" $null $e2 "200 json:schueler.id={kind} kein-grund" "")
+  [void](Sonder "ts-eltern2: Kind der Q1 nicht verknuepft -> 404" "GET" "api/eltern/kind/{kind_stufe}/woche?datum={heute}" $null $e2 "404" "")
+
+  # Grenze (151): zwei von zwei Konten - kein neuer Code
+  [void](SonderFehler "zwei von zwei Konten: kein neuer Code -> 409" "POST" "api/eltern/schueler/{kind}/code" $null $kl 409 "" "")
+  $e = Sonder "Elternzugang...: zwei Konten, Code gesperrt" "GET" "api/eltern/schueler/{kind}" $null $kl '200 json:verknuepft=2 anzahl:konten=2 json:darfCode=false T:"benutzername":"ts-eltern2"' "klassenltg"
+  $script:Werte["verkn2"] = ""
+  $script:Werte["konto_eltern2"] = ""
+  if ($e.Gut) {
+    $doc = JsonLesen $e.R.Text
+    foreach ($x in (Feld $doc "konten")) {
+      if ([string](Feld $x "benutzername") -eq "ts-eltern2") {
+        $script:Werte["verkn2"] = [string](Feld $x "verknuepfungId")
+        $script:Werte["konto_eltern2"] = [string](Feld $x "kontoId")
+      }
+    }
+  }
+
+  # Kind hinzufuegen (151): mit Code als Elternkonto; ein Code je Kind (ein neuer ersetzt den offenen)
+  $c2 = CodeAus (Sonder "admin erzeugt einen Code fuer das Kind der 07A" "POST" "api/eltern/schueler/{kind_fremd}/code" $null $admin '200 json:ersetzt=false T:"code":"' "admin")
+  [void](SonderFehler "Kind hinzufuegen mit falschem Code -> 400" "POST" "api/eltern/kinder" '{"code":"ZZZZ-ZZZZ-ZZZY"}' $e2 400 "abgelaufen" "")
+  [void](Sonder "ts-eltern2 verknuepft das Kind der 07A" "POST" "api/eltern/kinder" ('{"code":' + (J $c2) + '}') $e2 "200" "")
+  [void](Sonder "ts-eltern2 sieht zwei Kinder" "GET" "api/eltern/kinder" $null $e2 '200 anzahl:kinder=2 T:"id":{kind_fremd},' "")
+  [void](Sonder "ts-eltern2: Plan des Kindes der 07A" "GET" "api/eltern/kind/{kind_fremd}/woche?datum={heute}" $null $e2 "200 json:schueler.id={kind_fremd}" "")
+  [void](SonderFehler "derselbe Code noch einmal -> 400" "POST" "api/eltern/kinder" ('{"code":' + (J $c2) + '}') $e2 400 "abgelaufen" "")
+  $c3 = CodeAus (Sonder "admin erzeugt noch einen Code fuer das Kind der 07A" "POST" "api/eltern/schueler/{kind_fremd}/code" $null $admin "200 json:ersetzt=false" "admin")
+  [void](SonderFehler "Kind schon verknuepft -> 409, Code bleibt gueltig" "POST" "api/eltern/kinder" ('{"code":' + (J $c3) + '}') $e2 409 "" "abgelaufen")
+  $c4 = CodeAus (Sonder "neuer Code ersetzt den offenen (ein Code je Kind)" "POST" "api/eltern/schueler/{kind_fremd}/code" $null $admin "200 json:ersetzt=true" "admin")
+  [void](SonderFehler "ersetzter Code gilt nicht mehr -> 400" "POST" "api/eltern/einrichten" (ElternKoerper $c3 "ts-eltern3" $pw2) $ohne 400 "abgelaufen" "")
+
+  # Passwort zuruecksetzen, Trennen (152, 357, 358): Leitung des Kindes; das Konto bleibt
+  if ($script:Werte["verkn2"]) {
+    $e = Sonder "KL setzt das Passwort von ts-eltern2 zurueck (Startpasswort)" "POST" "api/eltern/verknuepfung/{verkn2}/passwort" $null $kl '200 json:benutzername=ts-eltern2 T:"passwort":"' "klassenltg"
+    $start = ""
+    if ($e.Gut) { $o = Objekt $e.R; if ($null -ne $o) { $start = [string]$o.passwort } }
+    [void](Sonder "zurueckgesetzt: das alte Token gilt nicht mehr" "GET" "api/auth/me" $null $e2 "401" "")
+    Feststellen "Sonder" "zurueckgesetzt: altes Passwort -> 401" ((Anmelden "ts-eltern2" $pw2).Status -eq 401) ""
+    $r = Anmelden "ts-eltern2" $start
+    $o = Objekt $r
+    if ($r.Status -eq 200 -and $null -ne $o -and [string]$o.token -ne "") {
+      $e2s = @{ "Authorization" = ("Bearer " + [string]$o.token) }
+      [void](Sonder "Startpasswort: api/auth/me meldet mussPasswortAendern" "GET" "api/auth/me" $null $e2s "200 json:mussPasswortAendern=true" "")
+      [void](Sonder "Startpasswort: Kinder gesperrt (403 mit Hinweis)" "GET" "api/eltern/kinder" $null $e2s "403A" "")
+      $pw4 = NeuesPasswort
+      $r = Anfrage "POST" "api/auth/passwort" ('{"altesPasswort":' + (J $start) + ',"neuesPasswort":' + (J $pw4) + '}') $e2s
+      $o = Objekt $r
+      $ok = ($r.Status -eq 200 -and $null -ne $o -and [string]$o.token -ne "")
+      if ($ok) { $e2 = @{ "Authorization" = ("Bearer " + [string]$o.token) } }
+      Feststellen "Sonder" "ts-eltern2 legt ein eigenes Passwort fest" $ok ("HTTP " + $r.Status)
+    } else {
+      Feststellen "Sonder" "Anmeldung ts-eltern2 mit dem Startpasswort" $false ("HTTP " + $r.Status)
+    }
+    [void](Sonder "KL trennt die Verknuepfung ts-eltern2 - Kind der 05A" "DELETE" "api/eltern/verknuepfung/{verkn2}" $null $kl "200" "klassenltg")
+    [void](Sonder "getrennt: noch einmal -> 404" "DELETE" "api/eltern/verknuepfung/{verkn2}" $null $kl "404" "klassenltg")
+    [void](Sonder "getrennt: ein Konto beim Kind, Code wieder moeglich" "GET" "api/eltern/schueler/{kind}" $null $kl "200 json:verknuepft=1 json:darfCode=true" "klassenltg")
+    [void](Sonder "getrennt: ts-eltern2 sieht nur noch das Kind der 07A" "GET" "api/eltern/kinder" $null $e2 '200 anzahl:kinder=1 T:"id":{kind_fremd},' "")
+    [void](Sonder "getrennt: Plan des Kindes der 05A -> 404" "GET" "api/eltern/kind/{kind}/woche?datum={heute}" $null $e2 "404" "")
+    [void](Sonder "getrennt: das Elternkonto bleibt (357)" "GET" "api/konten/{konto_eltern2}" $null $admin "200 json:rolle=Eltern json:benutzername=ts-eltern2" "admin")
+    [void](Sonder "KL sieht das Elternkonto nicht (nur Schuelerkonten)" "GET" "api/konten/{konto_eltern2}" $null $kl "403A" "klassenltg")
+    [void](Sonder "admin loescht das Konto ts-eltern2" "DELETE" "api/konten/{konto_eltern2}" $null $admin "200" "admin")
+    [void](Sonder "geloescht: keine Verknuepfung mehr beim Kind der 07A" "GET" "api/eltern/schueler/{kind_fremd}" $null $admin "200 json:verknuepft=0" "admin")
+    [void](Sonder "geloescht: das Token gilt nicht mehr" "GET" "api/auth/me" $null $e2 "401" "")
+  } else {
+    Feststellen "Sonder" "Verknuepfung von ts-eltern2 gefunden" $false "siehe oben"
+  }
+
+  # Schalter "Elternzugang anbieten" (149, 254): aus - Eltern sehen nur den Hinweis, keine Codes, kein Einrichten
+  Schalten "admin schaltet den Elternzugang aus" "Eltern.An" "false"
+  [void](Sonder "aus: Kinder -> 403 mit Hinweis" "GET" "api/eltern/kinder" $null $el "403A" "")
+  [void](Sonder "aus: Plan des Kindes -> 403 mit Hinweis" "GET" "api/eltern/kind/{kind}/woche?datum={heute}" $null $el "403A" "")
+  [void](Sonder "aus: Anmeldung bleibt (api/auth/me)" "GET" "api/auth/me" $null $el "200 json:rolle=Eltern" "")
+  [void](Sonder "aus: Anmeldeseite ohne Elternzugang" "GET" "api/auth/optionen" $null $ohne "200 json:elternZugang=false" "")
+  [void](Sonder "aus: kein neuer Code" "POST" "api/eltern/schueler/{kind}/code" $null $kl "403A" "klassenltg")
+  [void](SonderFehler "aus: Einrichten -> 403 (vor dem Code, kein Fehlversuch)" "POST" "api/eltern/einrichten" (ElternKoerper $c4 "ts-eltern3" $pw2) $ohne 403 "" "")
+  Schalten "admin schaltet den Elternzugang wieder an" "Eltern.An" "true"
+  [void](Sonder "an: Anmeldeseite mit Elternzugang" "GET" "api/auth/optionen" $null $ohne "200 json:elternZugang=true" "")
+
+  # Bereich je Sek I/II (150)
+  Schalten "admin: Plan Sek I fuer Eltern aus" "Eltern.PlanSekI" "false"
+  [void](Sonder "Plan Sek I aus: Kind der 05A -> 403 mit Hinweis" "GET" "api/eltern/kind/{kind}/woche?datum={heute}" $null $el "403A" "")
+  [void](Sonder "Plan Sek I aus: Kind der Q1 weiter sichtbar" "GET" "api/eltern/kind/{kind_stufe}/woche?datum={heute}" $null $el "200" "")
+  Schalten "admin: Plan Sek I fuer Eltern wieder an" "Eltern.PlanSekI" "true"
+
+  # Was Schueler sehen (361) - Eltern nie mehr als das Kind
+  Schalten "admin: Hausaufgaben fuer Schueler (Sek I) aus" "Schueler.HausaufgabenSekI" "false"
+  [void](Sonder "Schueler: Hausaufgaben -> 403 mit Hinweis" "GET" "api/hausaufgaben/ich" $null $sch "403A" "")
+  [void](Sonder "Schueler: api/auth/me meldet Hausaufgaben aus, Themen an" "GET" "api/auth/me" $null $sch "200 json:schueler.hausaufgaben=false json:schueler.themen=true" "")
+  [void](Sonder "Schueler: Plan ohne Hausaufgabe, mit Thema" "GET" "api/woche/ich?datum={heute}" $null $sch "200 !T:TS-HA-05A T:TS-Thema-05A" "")
+  [void](Sonder "Eltern: Hausaufgaben des Kindes aus (Kind sieht sie nicht)" "GET" "api/eltern/kind/{kind}/hausaufgaben" $null $el "403A" "")
+  [void](Sonder "Eltern: Plan des Kindes ohne Hausaufgabe" "GET" "api/eltern/kind/{kind}/woche?datum={heute}" $null $el "200 !T:TS-HA-05A T:TS-Thema-05A" "")
+  [void](Sonder "Sek II unberuehrt: Hausaufgaben des Kindes der Q1" "GET" "api/eltern/kind/{kind_stufe}/hausaufgaben" $null $el "200 T:TS-HA-Q1" "")
+  Schalten "admin: Hausaufgaben fuer Schueler (Sek I) wieder an" "Schueler.HausaufgabenSekI" "true"
+  Schalten "admin: Themen fuer Schueler (Sek I) aus" "Schueler.ThemenSekI" "false"
+  [void](Sonder "Schueler: Themen -> 403 mit Hinweis" "GET" "api/themen/ich" $null $sch "403A" "")
+  [void](Sonder "Schueler: Plan mit Hausaufgabe, ohne Thema" "GET" "api/woche/ich?datum={heute}" $null $sch "200 T:TS-HA-05A !T:TS-Thema-05A" "")
+  [void](Sonder "Schueler: Hausaufgaben ohne Thema" "GET" "api/hausaufgaben/ich" $null $sch "200 T:TS-HA-05A !T:TS-Thema-05A" "")
+  [void](Sonder "Eltern: Themen des Kindes aus" "GET" "api/eltern/kind/{kind}/themen" $null $el "403A" "")
+  [void](Sonder "Eltern: Hausaufgaben des Kindes ohne Thema" "GET" "api/eltern/kind/{kind}/hausaufgaben" $null $el "200 T:TS-HA-05A !T:TS-Thema-05A" "")
+  Schalten "admin: Themen fuer Schueler (Sek I) wieder an" "Schueler.ThemenSekI" "true"
+
+  # Codes des Sekretariats (358): nur mit Schalter; das Sekretariat sieht nur die Zahl der Konten und trennt nicht
+  Schalten "admin: Sekretariat gibt Codes aus - an" "Eltern.CodesSekretariat" "true"
+  [void](Sonder "Sekretariat: Rechte melden elternCodes" "GET" "api/meldungen/rechte" $null $sek "200 json:elternCodes=true" "")
+  [void](Sonder "Sekretariat: Elternzugang... nur die Zahl, keine Konten" "GET" "api/eltern/schueler/{kind}" $null $sek '200 json:verknuepft=1 anzahl:konten=0 json:darfVerwalten=false !T:"benutzername":"eltern"' "")
+  $c5 = CodeAus (Sonder "Sekretariat erzeugt einen Code (ersetzt den offenen)" "POST" "api/eltern/schueler/{kind_fremd}/code" $null $sek '200 json:ersetzt=true T:"code":"' "")
+  [void](Sonder "Sekretariat trennt nicht (Mittelschicht)" "DELETE" "api/eltern/verknuepfung/{verkn}" $null $sek "403" "")
+  Schalten "admin: Sekretariat gibt Codes aus - wieder aus" "Eltern.CodesSekretariat" "false"
+  [void](Sonder "Sekretariat: Rechte ohne elternCodes" "GET" "api/meldungen/rechte" $null $sek "200 json:elternCodes=false" "")
+  [void](Sonder "Sekretariat: Code ohne Schalter -> 403 mit Hinweis" "POST" "api/eltern/schueler/{kind_fremd}/code" $null $sek "403A" "")
+
+  # Leseprotokoll (P6b): Ansichten der Eltern und "Elternzugang..." stehen darin
+  Schalten "admin: Leseprotokoll an" "Datenschutz.Leseprotokoll" "true"
+  [void](Sonder "Eltern sehen den Plan des Kindes" "GET" "api/eltern/kind/{kind}/woche?datum={heute}" $null $el "200" "")
+  [void](Sonder "Eltern sehen die Fehlzeiten des Kindes" "GET" "api/eltern/kind/{kind}/fehlzeiten" $null $el "200" "")
+  [void](Sonder "KL oeffnet Elternzugang... beim Kind" "GET" "api/eltern/schueler/{kind}" $null $kl "200" "klassenltg")
+  [void](Sonder "Leseprotokoll: Plan des Kindes, Rolle Eltern" "GET" "api/zugriffe/ansichten?ansicht=PlanSchueler&konto=eltern" $null $admin '200 T:"rolle":"Eltern" T:"schuelerId":{kind},' "admin")
+  [void](Sonder "Leseprotokoll: Fehlzeiten des Kindes, Rolle Eltern" "GET" "api/zugriffe/ansichten?ansicht=FehlzeitenSchueler&konto=eltern" $null $admin '200 T:"rolle":"Eltern" T:"schuelerId":{kind},' "admin")
+  [void](Sonder "Leseprotokoll: Elternzugang... der KL" "GET" "api/zugriffe/ansichten?ansicht=Elternzugang" $null $admin '200 T:"akteur":"kl05A" T:"schuelerId":{kind},' "admin")
+  Schalten "admin: Leseprotokoll wieder aus" "Datenschutz.Leseprotokoll" "false"
+
+  # Login-Bremse fuer Codes (230; Bereich elterncode, ohne Anmeldung je Adresse): 5 Fehlversuche, dann 30 s (verdoppelt)
+  $gebremst = 0
+  $letzter = 0
+  for ($i = 1; $i -le 6; $i++) {
+    $r = Anfrage "POST" "api/eltern/einrichten" (ElternKoerper ("ZZZZ-ZZZZ-ZZ" + $i + "Z") "ts-eltern3" $pw2) $ohne
+    $letzter = $r.Status
+    if ($r.Status -eq 429) { $gebremst = $i; break }
+    if ($r.Status -ne 400) { break }
+  }
+  Feststellen "Sonder" "Login-Bremse: falsche Codes ohne Anmeldung -> 429 nach hoechstens 5 Fehlversuchen" ($gebremst -gt 0) ("kein 429 (zuletzt HTTP " + $letzter + ")")
+  if ($gebremst -gt 0) {
+    [void](SonderFehler "gebremst: auch ein gueltiger Code wartet (429)" "POST" "api/eltern/einrichten" (ElternKoerper $c5 "ts-eltern3" $pw2) $ohne 429 "Sekunden" "")
+    $el0 = $Daten.zugaenge.eltern
+    Feststellen "Sonder" "gebremst: die Anmeldung mit Passwort bleibt frei" ((Anmelden ([string]$el0.benutzername) ([string]$el0.passwort)).Status -eq 200) ""
+  }
 }
 
 # ---------------------------------------------------------------------
@@ -1011,7 +1260,9 @@ function TsAnmelden([string]$zugang, [string]$name, [string]$rolle) {
   if ($r.Status -ne 200 -or $null -eq $o) { throw ("Anmeldung " + $name + ": HTTP " + $r.Status + " " + (Kuerzen $r.Text 200)) }
   if ($o.codeNoetig) {
     # P7a: Das Sekretariat hat meist die Faktor-Pflicht - Code aus der Authenticator-App (gilt nur einmal, nicht gespeichert)
-    $code = (Read-Host ("Code des zweiten Faktors von " + $name + " (6 Ziffern)")).Trim()
+    $secCode = Read-Host -AsSecureString ("Code des zweiten Faktors von " + $name + " (6 Ziffern, verdeckt)")
+    $code = ([Net.NetworkCredential]::new("", $secCode).Password).Trim()
+    $secCode = $null
     $r = Anfrage "POST" "api/auth/login/code" ('{"vorgang":' + (J ([string]$o.vorgang)) + ',"code":' + (J $code) + '}') @{}
     $code = $null
     $o = Objekt $r
@@ -1079,6 +1330,13 @@ function TsObjekte() {
   if (-not $sf) { throw ("Klasse " + $C2 + " ohne Schueler.") }
   $script:Werte["schueler_fremd"] = $sf
   $script:Werte["schueler"] = $script:ZWerte["schueler_si"]["ich_schueler"]
+  # P7b-1: {kind} = erstes Kind von ts-eltern, {kind_fremd} = der fremde Schueler (darf nicht verknuepft sein)
+  $script:Werte["kind_fremd"] = $sf
+  if ($TsZugaenge -contains "eltern") {
+    $kinder = @(([string]$script:ZWerte["eltern"]["kinder"]).Split(","))
+    if ($kinder -contains $sf) { throw ("Der fremde Schueler (Id " + $sf + ", " + $C2 + ") ist mit " + $PruefEltern + " verknuepft - andere fremde Klasse mit -FremdeKlasse waehlen.") }
+    $script:Werte["kind"] = $kinder[0]
+  }
 
   $kn = HoleJson "api/konten?rolle=Schueler" "klassenltg"
   $kid = ""
@@ -1096,6 +1354,10 @@ function TsObjekte() {
   Write-Host ("  Kurs " + $kurs + ", fremder Schueler Id " + $sf + " (" + $C2 + "), Konto " + $PruefSchueler + " Id " + $kid)
   if ($TsZugaenge -contains "sekretariat") { Write-Host ("  Sekretariat: " + $PruefSekretariat + " (nur api/meldungen)") }
   else { Write-Host "  Sekretariat: ohne (-OhneSekretariat)" -ForegroundColor Yellow }
+  if ($TsZugaenge -contains "eltern") {
+    Write-Host ("  Eltern: " + $PruefEltern + " mit Schueler-Id " + $script:ZWerte["eltern"]["kinder"] + " (geprueft wird Id " + $script:Werte["kind"] +
+      "; fremdes Kind Id " + $sf + ")")
+  } else { Write-Host "  Eltern: ohne (-OhneEltern)" -ForegroundColor Yellow }
   $gruppenText = "," + $script:ZWerte["schueler_si"]["gruppen"] + ","
   if ($gruppenText.ToUpperInvariant().IndexOf("," + $C.ToUpperInvariant() + ",") -lt 0) {
     Write-Host ("  Hinweis: " + $PruefSchueler + " gehoert nicht zur " + $C + ".") -ForegroundColor Yellow
@@ -1137,12 +1399,24 @@ try {
     TsAnmelden "klassenltg" $PruefKlassenleitung "Klassenlehrer"
     TsAnmelden "schueler_si" $PruefSchueler "Schueler"
     if ($TsZugaenge -contains "sekretariat") { TsAnmelden "sekretariat" $PruefSekretariat "Sekretariat" }
+    if ($TsZugaenge -contains "eltern") { TsAnmelden "eltern" $PruefEltern "Eltern" }
     ZugangsWerte $TsZugaenge
     if ($TsZugaenge -contains "sekretariat") {
       # P7a: Ist das Sekretariat auf dem Server aus, antworten alle Aufrufe mit 403 und Hinweis - dann ohne pruefen
       $r = Anfrage "GET" "api/meldungen/rechte" $null (KopfFuer "sekretariat")
       if ($r.Status -eq 403 -and $r.Laenge -gt 0) { throw ("Das Sekretariat ist auf dem Testserver ausgeschaltet (" + (Kuerzen $r.Text 120) + ") - im Browser einschalten (Einstellungen, Sekretariat) oder TS mit -OhneSekretariat starten.") }
       if ($r.Status -ne 200) { throw ("api/meldungen/rechte (" + $PruefSekretariat + "): HTTP " + $r.Status + " " + (Kuerzen $r.Text 200)) }
+    }
+    if ($TsZugaenge -contains "eltern") {
+      # P7b-1: Ist der Elternzugang aus, antworten alle Aufrufe der Eltern mit 403 und Hinweis - dann ohne pruefen
+      $r = Anfrage "GET" "api/eltern/kinder" $null (KopfFuer "eltern")
+      if ($r.Status -eq 403 -and $r.Laenge -gt 0) { throw ("Der Elternzugang ist auf dem Testserver ausgeschaltet (" + (Kuerzen $r.Text 120) + ") - im Browser einschalten (Einstellungen, Eltern) oder TS mit -OhneEltern starten.") }
+      if ($r.Status -ne 200) { throw ("api/eltern/kinder (" + $PruefEltern + "): HTTP " + $r.Status + " " + (Kuerzen $r.Text 200)) }
+      $doc = JsonLesen $r.Text
+      $ids = New-Object System.Collections.Generic.List[string]
+      foreach ($k in (Feld $doc "kinder")) { if ([string](Feld $k "zugang") -eq "ok") { $ids.Add([string](Feld $k "id")) } }
+      if ($ids.Count -eq 0) { throw ($PruefEltern + " ist mit keinem Kind (mit Zugang) verknuepft - Code ausgeben und mit " + $PruefEltern + " einloesen (LIESMICH.md) oder TS mit -OhneEltern starten.") }
+      $script:ZWerte["eltern"]["kinder"] = ($ids -join ",")
     }
     Write-Host "angemeldet."
 
@@ -1330,6 +1604,13 @@ try {
     $r = Anfrage "PUT" "api/einstellungen" (EinstellungKoerper @(@("Sekretariat.An", "true"), @("Sekretariat.FaktorPflicht", "false"))) (KopfFuer "admin")
     if ($r.Status -ne 200) { throw ("Sekretariat nicht eingeschaltet: HTTP " + $r.Status + " " + (Kuerzen $r.Text 200)) }
     Write-Host "Sekretariat eingeschaltet (Sekretariat.An = true, Sekretariat.FaktorPflicht = false)"
+    # P7b-1: Elternzugang an (Standard aus); Bereiche so, dass Sek I und Sek II verschieden sind (Abschnitt G der Objekt-Tabelle)
+    $elternEin = @(@("Eltern.An", "true"), @("Eltern.PlanSekI", "true"), @("Eltern.PlanSekII", "true"),
+      @("Eltern.FehlzeitenSekI", "true"), @("Eltern.FehlzeitenSekII", "false"), @("Eltern.HausaufgabenSekI", "true"),
+      @("Eltern.HausaufgabenSekII", "true"), @("Eltern.ThemenSekI", "true"), @("Eltern.ThemenSekII", "false"))
+    $r = Anfrage "PUT" "api/einstellungen" (EinstellungKoerper $elternEin) (KopfFuer "admin")
+    if ($r.Status -ne 200) { throw ("Elternzugang nicht eingeschaltet: HTTP " + $r.Status + " " + (Kuerzen $r.Text 200)) }
+    Write-Host "Elternzugang eingeschaltet (Plan Sek I und II, Fehlzeiten Sek I, Hausaufgaben Sek I und II, Themen Sek I)"
 
     Schritt "6/11 Vollstaendigkeit (/openapi/v1.json)"
     $r = Anfrage "GET" "openapi/v1.json" $null @{}
@@ -1401,7 +1682,7 @@ try {
       Write-Host ""
       Write-Host "-NurTor: Objekt-Tabelle und Sonderzustaende uebersprungen." -ForegroundColor Yellow
     } else {
-      Schritt "9/11 Datenstand TS-2 (Konten, Stundenblaetter, Entschuldigung) und Startpasswort"
+      Schritt "9/11 Datenstand TS-2 (Konten, Stundenblaetter, Entschuldigung, Meldungen, Elternzugang) und Startpasswort"
       Ts2Datenstand
 
       Schritt "10/11 Objekt-Tabelle (TS_objekte.csv): erst lesend, dann schreibend"

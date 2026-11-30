@@ -1225,6 +1225,12 @@ function fzRenderSchueler(d) {
       onclick: () => mlDialogOeffnen({ schueler: { id: d.id, vorname: d.vorname, nachname: d.nachname, klasse: d.klasse },
         nachher: () => { fzLaden(); fzMeldRechteLaden(); } }),
     }, "Meldung eintragen …"));
+  // P7b-1 (151, 155): „Elternzugang…“ – Klassenleitung, Stufenkoordination des Kindes, Admin (wenn die Schule ihn anbietet)
+  if (state.elternZugang && !!d.darfZeitraumEntschuldigen && !(fz.meldRechte && fz.meldRechte.sekretariat))
+    knoepfe.push(h("button", {
+      class: "textknopf klein", type: "button", "aria-haspopup": "dialog",
+      onclick: () => etZugangOeffnen(d.id),
+    }, "Elternzugang …"));
   if (admin)
     knoepfe.push(h("button", {
       class: "textknopf klein", type: "button", "aria-haspopup": "dialog",

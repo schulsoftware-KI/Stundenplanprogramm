@@ -99,6 +99,13 @@ public class Schueler
     public string? ExtIdNachnameGeb { get; set; }      // HMAC aus Nachname + Geburtsdatum (für 5.2c)
     public DateTime? ImportAm { get; set; }            // UTC, letzter SchILD-Import dieses Schülers
 
+    // P7b (Entscheidungen 154, 351; Migration „Elternzugang“): volljährig ab (immer der 1. eines Monats; kommt mit EB-2 aus dem
+    // Desktop-Import, bis dahin aus seed/pseudodaten). Ab dann ruht der Elternzugang – außer das Kind erlaubt ihn weiter
+    // (ElternNachVolljaehrigkeit, seit ElternZustimmungAm; Schalter im Schülerkonto mit P7b-2).
+    public DateOnly? VolljaehrigAb { get; set; }
+    public bool ElternNachVolljaehrigkeit { get; set; }
+    public DateTime? ElternZustimmungAm { get; set; }  // UTC
+
     public List<Zugehoerigkeit> Zugehoerigkeiten { get; set; } = new();
 }
 

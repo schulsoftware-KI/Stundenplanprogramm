@@ -193,3 +193,8 @@ public record KbGruppeDto(
 public record KbPoolDto(int Id, string Vorname, string Nachname, string Klasse, bool Mitglied);
 
 public record KbGruppeSpeichernDto(List<int>? Mitglieder);
+
+/// <summary>P7b-1 (361): Themen der eigenen Stunden (Schüler, Eltern) – letzte vier Wochen, neueste zuerst.</summary>
+public record ThListeDto(DateOnly Heute, DateOnly Von, IReadOnlyList<ThEintragDto> Themen);
+
+public record ThEintragDto(DateOnly Datum, int Stunde, string Fach, string? Lehrer, string Thema);

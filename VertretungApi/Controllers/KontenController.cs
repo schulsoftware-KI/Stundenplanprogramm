@@ -34,6 +34,10 @@ namespace VertretungApi.Controllers;
 //    POST   api/konten/{id}/zweiter-faktor/zuruecksetzen – P6a (227): zweiten Faktor eines anderen Kontos zurücksetzen
 //                                             (Handy verloren; Kontenprotokoll, Abmeldung auf allen Geräten)
 //
+//  P7b-1 (149–157): Elternkonten entstehen nur über einen Code (api/eltern) – hier nicht anlegen und in keine andere Rolle
+//  umwandeln; der Admin sieht sie (Filter „Eltern“, mit den verknüpften Kindern), sperrt, entsperrt, setzt zurück und löscht
+//  sie. Klassenleitung/Stufenkoordination verwalten Elternkonten nur über „Elternzugang…“ beim Kind (api/eltern).
+//
 //  P6a: Konten zeigen den Stand des zweiten Faktors (aktiv seit, „fehlt“ bei Pflicht); Filter „faktor“ (mit zweitem
 //  Faktor) und „faktorfehlt“ (Pflicht, aber noch keiner). Klassenleitung und Stufenkoordination setzen nichts zurück.
 //
@@ -105,7 +109,7 @@ public class KontenController : ControllerBase
         if (!string.IsNullOrWhiteSpace(rolle))
         {
             if (rolle.Equals("Personal", StringComparison.OrdinalIgnoreCase))
-                query = query.Where(b => b.Rolle != BenutzerRolle.Schueler);
+                query = query.Where(b => b.Rolle != BenutzerRolle.Schueler && b.Rolle != BenutzerRolle.Eltern);   // P7b-1
             else if (Enum.TryParse<BenutzerRolle>(rolle, true, out var r) && Enum.IsDefined(r))
                 query = query.Where(b => b.Rolle == r);
         }
@@ -139,7 +143,7 @@ public class KontenController : ControllerBase
         {
             dtos = dtos.Where(d =>
             {
-                var text = $"{d.Benutzername} {d.LehrerKuerzel} {d.Schueler} {d.Klasse} {d.Zustaendig} {d.Lehrkraft}".ToLowerInvariant();
+                var text = $"{d.Benutzername} {d.LehrerKuerzel} {d.Schueler} {d.Klasse} {d.Zustaendig} {d.Lehrkraft} {d.Kinder}".ToLowerInvariant();
                 return woerter.All(text.Contains);
             }).ToList();
         }
@@ -215,6 +219,7 @@ public class KontenController : ControllerBase
     public async Task<IActionResult> Anlegen([FromBody] NeuesKontoDto dto)
     {
         if (!RolleLesen(dto.Rolle, out var rolle)) return BadRequest(new { fehler = "Unbekannte Rolle.", feld = "rolle" });
+        if (rolle == BenutzerRolle.Eltern) return BadRequest(new { fehler = ElternNurCodeText, feld = "rolle" });   // P7b-1
 
         var u = new Benutzer { AngelegtAm = DateTime.UtcNow, MussPasswortAendern = true };
         var fehler = await ZuordnungSetzen(u, rolle, dto.LehrerKuerzel, dto.SchuelerId, dto.Zustaendig, null, false,
@@ -259,6 +264,9 @@ public class KontenController : ControllerBase
         if (u == null) return NichtGefunden();
         if (!RolleLesen(dto.Rolle, out var rolle)) return BadRequest(new { fehler = "Unbekannte Rolle.", feld = "rolle" });
 
+        // P7b-1: Elternkonten bleiben Elternkonten (sie hängen an Verknüpfungen mit Kindern) – und umgekehrt.
+        if ((u.Rolle == BenutzerRolle.Eltern) != (rolle == BenutzerRolle.Eltern))
+            return BadRequest(new { fehler = ElternNurCodeText + " Ein Elternkonto lässt sich nicht umwandeln.", feld = "rolle" });
         if ((u.Rolle == BenutzerRolle.Schueler) != (rolle == BenutzerRolle.Schueler))
             return BadRequest(new
             {
@@ -399,6 +407,9 @@ public class KontenController : ControllerBase
             return BadRequest(new { fehler = "Das letzte aktive Admin-Konto kann nicht gelöscht werden." });
 
         KontenService.Protokoll(_db, Ich, Aktion.Geloescht, u, KontenService.Zuordnung(u));
+        // P7b-1: Verknüpfungen eines Elternkontos ausdrücklich mit löschen (Fremdschlüssel löscht sie ohnehin mit)
+        if (u.Rolle == BenutzerRolle.Eltern)
+            _db.ElternVerknuepfungen.RemoveRange(_db.ElternVerknuepfungen.Where(v => v.ElternKontoId == u.Id));
         _db.Benutzer.Remove(u);
         await _db.SaveChangesAsync();
         return NoContent();
@@ -839,6 +850,10 @@ public class KontenController : ControllerBase
 
     private IActionResult NichtGefunden() => NotFound(new { fehler = "Konto nicht gefunden." });
 
+    /// <summary>P7b-1 (151): Elternkonten entstehen nur über einen Code.</summary>
+    private const string ElternNurCodeText =
+        "Elternkonten entstehen nur über einen Code für Eltern (Klassenbuch → Klassen → Schüler → „Elternzugang…“).";
+
     private IActionResult KeinRecht() => StatusCode(StatusCodes.Status403Forbidden,
         new { fehler = "Für dieses Konto hast du keine Berechtigung." });
 
@@ -908,9 +923,10 @@ public class KontenController : ControllerBase
             u.Zustaendig = null;
             u.ZustaendigSchuljahr = null;
         }
-        else if (rolle == BenutzerRolle.Sekretariat)
+        else if (rolle is BenutzerRolle.Sekretariat or BenutzerRolle.Eltern)
         {
             // P7a (349): Sekretariat ohne Kürzel und ohne Zuständigkeit – es sieht keine Pläne und keine Klassen.
+            // P7b-1: ebenso Elternkonten (nur Benutzername ändern; die Kinder hängen an den Verknüpfungen).
             u.LehrerKuerzel = null;
             u.SchuelerId = null;
             u.Zustaendig = null;
@@ -986,6 +1002,19 @@ public class KontenController : ControllerBase
                 .Select(k => k.LehrerKuerzel!))
             : new Dictionary<string, string>();
         var ich = IchId;
+        // P7b-1: verknüpfte Kinder der Elternkonten („Mia Müller (05A)“) – nur für den Admin (er allein sieht Elternkonten)
+        var kinder = new Dictionary<int, string>();
+        var elternIds = konten.Where(k => k.Rolle == BenutzerRolle.Eltern).Select(k => k.Id).ToList();
+        if (IstAdmin && elternIds.Count > 0)
+        {
+            var verkn = await _db.ElternVerknuepfungen.AsNoTracking()
+                .Where(v => elternIds.Contains(v.ElternKontoId))
+                .Select(v => new { v.ElternKontoId, v.SchuelerId }).ToListAsync();
+            var kinderInfo = await KontenService.SchuelerInfoAsync(_db, verkn.Select(v => v.SchuelerId).Distinct().ToList());
+            foreach (var g in verkn.GroupBy(v => v.ElternKontoId))
+                kinder[g.Key] = string.Join(", ", g.Select(v => kinderInfo.TryGetValue(v.SchuelerId, out var ki)
+                    ? $"{ki.Name} ({ki.Klasse ?? ki.Stufe})" : $"Schüler-Id {v.SchuelerId}"));
+        }
         // P6a (226): Pflicht zum zweiten Faktor je Rolle (Schalter der Einstellungen; Admin im Echtbetrieb immer)
         var pflichten = await _einst.FaktorPflichtAsync(_db);
         bool produktiv = Betrieb.Produktiv(_env);
@@ -1025,7 +1054,8 @@ public class KontenController : ControllerBase
                 ZustaendigSchuljahr: string.IsNullOrWhiteSpace(u.Zustaendig) ? null : u.ZustaendigSchuljahr,
                 ZustaendigAnderesJahr: !string.IsNullOrWhiteSpace(u.Zustaendig) && !ImJahr(u, aktuellesJahr),
                 AktuellesSchuljahr: aktuellesJahr,
-                ZustaendigUnbekannt: UnbekanntBei(u));
+                ZustaendigUnbekannt: UnbekanntBei(u),
+                Kinder: u.Rolle == BenutzerRolle.Eltern ? (kinder.TryGetValue(u.Id, out var kt) ? kt : "") : null);
         }).ToList();
     }
 

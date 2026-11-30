@@ -385,6 +385,9 @@ public static class PseudoDatenGenerator
         // die Fachlehrkräfte stellen sie mit den neuen Schülern neu zusammen.
         db.Anwesenheiten.RemoveRange(db.Anwesenheiten.Where(a => a.Schueler!.IstPseudo));
         db.Meldungen.RemoveRange(db.Meldungen.Where(m => m.IstPseudo));                 // P7a
+        // P7b-1: Codes und Verknüpfungen von Pseudo-Schülern (die Elternkonten bleiben – ohne Kind, 357)
+        db.ElternCodes.RemoveRange(db.ElternCodes.Where(c => c.IstPseudo || c.Schueler!.IstPseudo));
+        db.ElternVerknuepfungen.RemoveRange(db.ElternVerknuepfungen.Where(v => v.IstPseudo || v.Schueler!.IstPseudo));
         db.Entschuldigungen.RemoveRange(db.Entschuldigungen.Where(e => e.IstPseudo));   // Phase 3.2
         db.KlassenbuchEintraege.RemoveRange(db.KlassenbuchEintraege.Where(e => e.IstPseudo)); // Phase 3.4
         db.Lektionen.RemoveRange(db.Lektionen.Where(l => l.IstPseudo));

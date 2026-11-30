@@ -8,7 +8,7 @@ namespace VertretungApi.Dtos;
 public record KontoDto(
     int Id,
     string Benutzername,
-    string Rolle,                 // Admin | Lehrer | Klassenlehrer | Stufenkoordination | Schueler
+    string Rolle,                 // Admin | Lehrer | Klassenlehrer | Stufenkoordination | Schueler | Sekretariat | Eltern
     string RollenText,            // „Lehrkraft", „Klassenleitung", …
     string? LehrerKuerzel,
     string? Zustaendig,           // Klassenleitung/Stufenkoordination: „05A" bzw. „Q1"
@@ -37,7 +37,9 @@ public record KontoDto(
     bool ZustaendigAnderesJahr = false,  // gilt nicht für das aktuelle Schuljahr (nur noch für Daten jenes Jahres)
     string? AktuellesSchuljahr = null,   // „Aktuelles Schuljahr“ (für den Haken beim Ändern)
     // ---- P5c-1 (N3) ----
-    IReadOnlyList<string>? ZustaendigUnbekannt = null); // Einträge der Zuständigkeit, die es im Schuljahr nicht gibt (z. B. „7D“)
+    IReadOnlyList<string>? ZustaendigUnbekannt = null, // Einträge der Zuständigkeit, die es im Schuljahr nicht gibt (z. B. „7D“)
+    // ---- P7b-1 ----
+    string? Kinder = null);       // Elternkonto: verknüpfte Kinder („Mia Müller (05A), …“, leer = keins) – nur für den Admin
 
 public record KontenListeDto(IReadOnlyList<KontoDto> Konten, int Gesamt, bool Mehr);
 

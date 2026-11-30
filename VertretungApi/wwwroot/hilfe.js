@@ -25,6 +25,11 @@
 //  P7a: Gruppe „Für das Sekretariat“ mit „Fehlmeldungen eintragen“; Themen „Meldungen“ (Leitung) und „abgemeldet im
 //  Stundenblatt“ (Lehrkräfte); „Plan lesen“ nicht fürs Sekretariat; „Zweiter Faktor“ auch fürs Sekretariat.
 //
+//  P7b-1: Gruppe „Für Eltern“ in der Anrede „Sie“ (352) – „Elternzugang einrichten“ (auch vor der Anmeldung, nur wenn die
+//  Schule ihn anbietet), „Elternzugang nutzen“, „Plan Ihres Kindes“, „Konto und Passwort (Eltern)“; Eltern sehen die
+//  „du“-Themen für alle nicht (nurNichtEltern). Neu „Elternzugang (Codes)“ (Leitung), „Themen“ (Schüler), Einstellungen
+//  „Schüler“/„Eltern“ (Admin), Sekretariat „Code für Eltern“.
+//
 //  Wird nach meldungen.js und VOR app.js geladen; Einstieg hilfeInit().
 //  Alle Namen mit Präfix „hi…" (klassische Skripte teilen sich einen
 //  Namensraum).
@@ -60,6 +65,7 @@ const HI_KARTEN = {
 
 const HI_GRUPPEN = [
   { id: "alle", titel: "Für alle" },
+  { id: "eltern", titel: "Für Eltern" },                // P7b-1
   { id: "sekretariat", titel: "Für das Sekretariat" },   // P7a
   { id: "schueler", titel: "Für Schülerinnen und Schüler" },
   { id: "lehrkraft", titel: "Für Lehrkräfte" },
@@ -78,6 +84,8 @@ const HI_GRUPPEN = [
  *          | "faktor" | "sekEntschuldigung", teile: [...] }
  *                                nur für diese Fälle (P7a: faktor = Personal und Sekretariat)
  * ohneAnmeldung: true = auch vor der Anmeldung lesbar. nichtSekretariat: true = nicht fürs Sekretariat (P7a).
+ * P7b-1: Eltern sehen von der Gruppe „alle“ nur Themen mit auchEltern: true (sonst „du“); nurElternZugang: true = nur, wenn
+ * die Schule den Elternzugang anbietet. nur: "sekEltern" = Sekretariat darf Codes für Eltern ausgeben.
  */
 const HI_THEMEN = [
   // ---- Für alle ----
@@ -135,7 +143,7 @@ const HI_THEMEN = [
     ],
   },
   {
-    id: "startbildschirm", gruppe: "alle", titel: "App auf den Startbildschirm", ohneAnmeldung: true,
+    id: "startbildschirm", gruppe: "alle", titel: "App auf den Startbildschirm", ohneAnmeldung: true, auchEltern: true,
     inhalt: [
       { nur: "app", teile: ["Du nutzt die App schon vom Startbildschirm aus."] },
       { nur: "keineApp", teile: ["Dann startet der Plan wie eine eigene App – ohne Adresszeile."] },
@@ -225,6 +233,17 @@ const HI_THEMEN = [
       "Fehlt eine Hausaufgabe, hat die Lehrkraft sie vielleicht nicht für Schüler sichtbar gestellt. Frag im " +
         "Zweifel nach.",
       "Ohne Netz siehst du den zuletzt geladenen Stand.",
+      "Fehlt der Punkt „Hausaufgaben“ ganz, hat die Schule die Hausaufgaben in der App ausgeschaltet.",
+    ],
+  },
+  {
+    // P7b-1 (361)
+    id: "themen", gruppe: "schueler", titel: "Themen",
+    inhalt: [
+      "Kontomenü → **„Themen“**: die Themen deiner Stunden aus den letzten vier Wochen, die neuesten oben – praktisch zum " +
+        "Nacharbeiten, wenn du gefehlt hast.",
+      "Das Thema einer einzelnen Stunde siehst du auch im Plan: Stunde antippen.",
+      "Fehlt der Punkt „Themen“, hat die Schule die Themen in der App ausgeschaltet.",
     ],
   },
   {
@@ -234,6 +253,72 @@ const HI_THEMEN = [
         "das ganze Schuljahr oder einen eigenen.",
       "Entschuldigungen gibst du wie bisher **schriftlich** ab. Sobald sie eingetragen sind, steht hier „entschuldigt“.",
       "„Offen“ heißt: Die Entschuldigung ist noch nicht eingetragen. „Unentschuldigt“ setzt nur die Schule.",
+    ],
+  },
+
+  // ---- Für Eltern (P7b-1, Entscheidungen 149–157, 352: Anrede „Sie“) ----
+  {
+    id: "elternEinrichten", gruppe: "eltern", titel: "Elternzugang einrichten", ohneAnmeldung: true, nurElternZugang: true,
+    inhalt: [
+      "Den Elternzugang richten Sie mit einem **Code** ein. Sie bekommen ihn von der Klassenleitung bzw. Stufenkoordination " +
+        "Ihres Kindes (auf Papier oder als Text). Er gilt nur einmal und nur bis zum angegebenen Tag.",
+      "Auf der Anmeldeseite **„Elternzugang einrichten“** antippen, den Code eingeben (Bindestriche, Leerzeichen und " +
+        "Groß-/Kleinschreibung sind egal) und einen **Benutzernamen** und ein **Passwort** wählen (mindestens 10 Zeichen). " +
+        "Danach sind Sie gleich angemeldet.",
+      "Haben Sie schon ein Elternkonto – z. B. für ein Geschwisterkind –, melden Sie sich damit an und wählen im Kontomenü " +
+        "**„Kind hinzufügen“**.",
+      "„Code ungültig oder abgelaufen“: Bitte den Code genau abschreiben. Ist er verbraucht oder abgelaufen, gibt die " +
+        "Schule einen neuen aus.",
+      "**Passwort vergessen?** Ein neues Startpasswort bekommen Sie von der Klassenleitung bzw. Stufenkoordination – per " +
+        "E-Mail geht das nicht.",
+      { nur: "probebetrieb", teile: ["**Probebetrieb:** Das ist ein Testserver – bitte keinen echten Namen als " +
+        "Benutzernamen wählen."] },
+    ],
+  },
+  {
+    id: "eltern", gruppe: "eltern", titel: "Elternzugang nutzen",
+    inhalt: [
+      "Oben wählen Sie – bei mehreren Kindern – das **Kind** und darunter den **Bereich**: Plan, Fehlzeiten, Hausaufgaben " +
+        "bzw. Themen. Sie sehen nur, was die Schule für Eltern freigegeben hat, und nie mehr, als Ihr Kind selbst in der " +
+        "App sieht.",
+      { liste: [
+        "**Plan:** Stunden, Vertretungen, Entfall und Klausuren der Woche – siehe „Plan Ihres Kindes“.",
+        "**Fehlzeiten:** Fehlstunden und Verspätungen mit Stand. „offen“ heißt: Die Schule hat noch nicht entschieden, " +
+          "ob die Stunde entschuldigt ist. Entschuldigungen geben Sie wie bisher bei der Schule ab.",
+        "**Hausaufgaben:** was aufgegeben ist, nach Fälligkeit.",
+        "**Themen:** die Themen der Stunden aus den letzten vier Wochen.",
+      ] },
+      "Steht da nur „Der Elternzugang ist in den Einstellungen ausgeschaltet“, bietet die Schule ihn gerade nicht an.",
+      "Ist Ihr Kind volljährig, endet der Elternzugang zu ihm.",
+    ],
+  },
+  {
+    id: "elternPlan", gruppe: "eltern", titel: "Plan Ihres Kindes",
+    inhalt: [
+      "Mit den Pfeilen blättern Sie wochenweise, „Heute“ springt zurück. Am Handy hochkant sehen Sie einen Tag – nach " +
+        "links oder rechts wischen für den nächsten.",
+      { farben: [
+        ["vertretung", "grün – Vertretung"],
+        ["entfall", "rot – Entfall"],
+        ["verlegung", "orange – Verlegung"],
+        ["betreuung", "blau – Betreuung oder EVA"],
+        ["raum", "gelb – Raumänderung"],
+        ["klausur", "pink – Klausur"],
+      ] },
+      "Der alte Wert ist rot durchgestrichen, der neue steht daneben. „???“ heißt: Die Vertretung ist noch nicht geplant.",
+      "Steht „HA“ an einer Stunde, tippen Sie sie an – dann sehen Sie Thema und Hausaufgabe (wenn die Schule das freigibt).",
+    ],
+  },
+  {
+    id: "elternKonto", gruppe: "eltern", titel: "Konto und Passwort (Eltern)",
+    inhalt: [
+      "Über den Kontoknopf oben rechts: **„Passwort ändern“**, **„Kind hinzufügen“**, **„Zweiter Faktor…“** (freiwillig, " +
+        "mit einer Authenticator-App auf dem Handy) und **„Abmelden“**.",
+      "„Auf allen Geräten abmelden“ hilft, wenn Sie ein Handy verloren haben.",
+      "Beim Abmelden löscht die App, was sie auf diesem Gerät gespeichert hat. Auf einem fremden Gerät bitte immer " +
+        "abmelden.",
+      "Ihr Benutzername ist für die Schule nur Ihr Konto – Namen, Adressen oder Telefonnummern von Eltern speichert das " +
+        "Programm nicht.",
     ],
   },
 
@@ -263,6 +348,9 @@ const HI_THEMEN = [
       "Steht oben nur „Das Sekretariat ist in den Einstellungen ausgeschaltet“, schaltet der Admin es unter Kontomenü → " +
         "„Einstellungen“ → Sekretariat ein.",
       "Du siehst nur Name und Klasse – keine Pläne, keine Fehlzeiten. Wer wann gesucht hat, kann die Schule nachvollziehen.",
+      { nur: "sekEltern", teile: ["**Code für Eltern …** (im Formular nach dem Antippen eines Namens): Die Schule lässt " +
+        "dich auch Codes für den Elternzugang ausgeben – nur an Sorgeberechtigte. Du siehst dabei nur, wie viele " +
+        "Elternkonten schon verknüpft sind (siehe „Elternzugang (Codes)“ bei der Klassenleitung)."] },
     ],
   },
   // ---- Für Lehrkräfte ----
@@ -410,6 +498,23 @@ const HI_THEMEN = [
     ],
   },
   {
+    // P7b-1 (151, 152, 155, 358)
+    id: "elternzugang", gruppe: "leitung", titel: "Elternzugang (Codes)", nurElternZugang: true,
+    inhalt: [
+      "Eltern richten ihr Konto selbst ein – mit einem **Code**, den du ausgibst: Klassenbuch → Klassen → Schüler antippen " +
+        "→ **„Elternzugang …“** (oder Konten → Schülerkonto → „Elternzugang …“).",
+      { liste: [
+        "**„Code für Eltern erzeugen“**: Der Code steht nur jetzt da – gleich **„Zettel drucken“** oder **„Als Text " +
+          "kopieren“**. Er gilt einmal und bis zum genannten Tag; ein neuer Code macht den alten ungültig.",
+        "Gib ihn **nur an Sorgeberechtigte** – wer ihn hat, sieht die freigegebenen Bereiche des Kindes.",
+        "Oben steht, wie viele Elternkonten schon verknüpft sind (höchstens laut Einstellung, meist 2).",
+        "**Passwort zurücksetzen**: neues Startpasswort für ein verknüpftes Elternkonto (nur einmal sichtbar).",
+        "**Trennen**: Das Konto sieht dieses Kind nicht mehr (z. B. bei geändertem Sorgerecht). Das Konto selbst bleibt.",
+      ] },
+      "Was Eltern sehen (Plan, Fehlzeiten, Hausaufgaben, Themen), schaltet der Admin in den Einstellungen je Sek I und Sek II.",
+    ],
+  },
+  {
     id: "bewerten", gruppe: "leitung", titel: "Fehlstunden bewerten",
     inhalt: [
       "Im Schülerdetail kannst du eine einzelne Fehlstunde bewerten: entschuldigt (mit Grund, sofern die Schule ihn " +
@@ -473,6 +578,10 @@ const HI_THEMEN = [
       // P7a (349)
       "**Sekretariat:** Rolle „Sekretariat (Fehlmeldungen)“ – ohne Kürzel und Zuständigkeit, den Benutzernamen gibst du " +
         "selbst an. Das Konto sieht nur die Seite „Fehlmeldungen“ (siehe Einstellungen → Sekretariat).",
+      // P7b-1
+      "**Eltern:** Elternkonten legt man hier nicht an – Eltern richten sie selbst mit einem Code ein (beim Schüler " +
+        "„Elternzugang …“). Filter „Eltern“ zeigt sie mit ihren Kindern; sperren, entsperren, Passwort zurücksetzen und " +
+        "löschen geht wie bei allen Konten.",
       "**Zugriffe:** erfolglose Anmeldungen aller Konten und erfolgreiche Anmeldungen der Admin-Konten, dazu – wenn " +
         "eingeschaltet – das Leseprotokoll (siehe „Zugriffe“).",
       "**Auskunft (Art. 15) …** im Konto: PDF mit allen gespeicherten Daten – beim Schülerkonto über die Schülerin bzw. den " +
@@ -584,6 +693,14 @@ const HI_THEMEN = [
         "ob eine Meldung des Sekretariats **als Entschuldigung gilt** (Standard aus; nur ganze Tage) und ob das Sekretariat " +
         "einen **zweiten Faktor** braucht (Standard an – es findet alle Schülerinnen und Schüler). Aus heißt: Die Konten " +
         "bleiben, sehen aber nur den Hinweis.",
+      // P7b-1 (361)
+      { zwischen: "Schüler und Eltern" },
+      "**Schüler:** Hausaufgaben und Themen in der App je Sek I und Sek II (Standard an – wie bisher). Hausaufgaben " +
+        "erscheinen außerdem nur, wenn die Lehrkraft sie für den Unterricht sichtbar geschaltet hat.",
+      "**Eltern:** „Elternzugang anbieten“ (Standard aus), dann je Bereich und Sek I/Sek II, was Eltern sehen (Standard " +
+        "aus) – Hausaufgaben und Themen nur, wenn auch das Kind sie sieht. Dazu: Elternkonten je Kind (2), wie lange ein " +
+        "Code gilt (14 Tage) und ob auch das Sekretariat Codes ausgibt. Erst nach Abstimmung mit dem bzw. der " +
+        "Datenschutzbeauftragten einschalten.",
       "Was vor dem Start des Servers feststehen muss (Datenbank, Schlüssel, Adresse), steht weiter in der " +
         "Einstellungsdatei des Servers. Die Karte **„Zugriff“** zeigt davon nur zum Lesen: Schuladressen, ob Desktop und " +
         "Admin nur aus dem Schulnetz dürfen, die Anfragebegrenzung und wie die Adresse deines Geräts eingeordnet wird.",
@@ -829,10 +946,11 @@ const hi = {
 function hiRollen() {
   const a = state.anmeldung;
   const r = { angemeldet: !!a, schueler: false, personal: false, lehrkraft: false, leitung: false, admin: false,
-    sekretariat: false };
+    sekretariat: false, eltern: false };
   if (!a) return r;
   r.schueler = a.rolle === "Schueler";
   r.sekretariat = a.rolle === "Sekretariat";   // P7a
+  r.eltern = a.rolle === "Eltern";             // P7b-1
   r.personal = istPersonal();
   r.admin = a.rolle === "Admin";
   r.lehrkraft = r.personal && (!!eigenesKuerzel() || r.admin);
@@ -842,13 +960,16 @@ function hiRollen() {
 
 function hiErlaubt(t, r = hiRollen()) {
   if (!t) return false;
+  if (t.nurElternZugang && !state.elternZugang) return false;         // P7b-1
   if (!r.angemeldet) return !!t.ohneAnmeldung;
+  if (r.eltern) return t.gruppe === "eltern" || (t.gruppe === "alle" && !!t.auchEltern);   // P7b-1 (352): „Sie“
   if (t.nichtAdmin && r.admin) return false;
   if (t.nurPersonal && !r.personal && !r.sekretariat) return false;   // P6a; P7a: Zweiter Faktor auch fürs Sekretariat
   if (t.nichtSekretariat && r.sekretariat) return false;              // P7a: z. B. „Plan lesen“
   switch (t.gruppe) {
     case "alle": return true;
     case "sekretariat": return r.sekretariat;   // P7a
+    case "eltern": return r.eltern;             // P7b-1
     case "schueler": return r.schueler;
     case "lehrkraft": return r.lehrkraft;
     case "leitung": return r.leitung;
@@ -870,6 +991,7 @@ function hiNur(nur, r) {
   if (nur === "probebetrieb") return state.probebetrieb === true;   // PB-1a (299)
   if (nur === "faktor") return r.personal || r.sekretariat;           // P7a
   if (nur === "sekEntschuldigung") return r.sekretariat && !!ml.rechte && ml.rechte.giltAlsEntschuldigung;   // P7a
+  if (nur === "sekEltern") return r.sekretariat && !!ml.rechte && !!ml.rechte.elternCodes;   // P7b-1 (358)
   return true;
 }
 
@@ -881,10 +1003,15 @@ const hiSichtbar = (id) => { const e = el(id); return !!e && !e.hidden; };
 
 function hiKontext() {
   const r = hiRollen();
-  if (hiSichtbar("anmeldung"))
-    return { themen: hiSichtbar("codeForm") ? ["zweiterFaktor", "anmelden"] : ["anmelden", "startbildschirm"] };   // P6a
+  if (hiSichtbar("anmeldung")) {
+    if (hiSichtbar("etEinrichtenForm")) return { themen: ["elternEinrichten", "startbildschirm"] };   // P7b-1
+    return { themen: hiSichtbar("codeForm") ? ["zweiterFaktor", "anmelden"]
+      : ["anmelden", "elternEinrichten", "startbildschirm"] };   // P6a
+  }
   if (hiSichtbar("pflicht")) return { themen: ["konto", "anmelden"] };
   if (hiSichtbar("faktorPflicht")) return { themen: ["zweiterFaktor", "konto"] };   // P6a
+  if (r.eltern) return { themen: hiSichtbar("inhalt") ? ["elternPlan", "eltern", "elternKonto"]   // P7b-1
+    : ["eltern", "elternPlan", "elternKonto"] };
   if (hiSichtbar("einstellungen")) return { themen: ["einstellungen", "zugriffe", "konten", "zweiterFaktor", "downloads"] };   // P3, P6a, P6b
   if (hiSichtbar("jahresablauf")) return { themen: ["jahresablauf", "rueckweg", "jahresarchiv", "einstellungen", "schildImporte"] };   // P4a/P4b, P5c-1
   if (hiSichtbar("verwaltung")) {
@@ -906,8 +1033,9 @@ function hiKontext() {
     const karte = r.personal ? "klassenbuch" : null;
     if (!o) return { themen: r.schueler ? ["meineFehlzeiten"] : [], karte };
     if (o.art === "ich") return { themen: ["meineFehlzeiten", "begriffe"] };
-    if (o.art === "schueler")   // P6b: Admin – „Auskunft (Art. 15) …“
-      return { themen: ["bewerten", "meineKurse", "offeneFaelle", "eintraegeSchueler", "meldungen", ...(r.admin ? ["auskunft"] : []),
+    if (o.art === "schueler")   // P6b: Admin – „Auskunft (Art. 15) …“; P7b-1: „Elternzugang …“
+      return { themen: ["bewerten", "meineKurse", "offeneFaelle", "eintraegeSchueler", "meldungen", "elternzugang",
+        ...(r.admin ? ["auskunft"] : []),
         "begriffe"],
         karte };
     if (o.art === "themen") return { themen: ["meineKurse", "themaHa", "kursheft"], karte };
@@ -926,6 +1054,7 @@ function hiKontext() {
     return { themen: [], karte };
   }
   if (hiSichtbar("hausaufgaben")) return { themen: ["hausaufgaben"], karte: r.schueler ? "hausaufgaben" : null };
+  if (hiSichtbar("themen")) return { themen: ["themen", "hausaufgaben"] };   // P7b-1
   if (hiSichtbar("sekretariat")) return { themen: ["sekretariat", "konto", "zweiterFaktor"] };   // P7a
   if (hiSichtbar("inhalt")) {
     const verwandt = r.schueler ? ["hausaufgaben", "meineFehlzeiten", "startbildschirm"]

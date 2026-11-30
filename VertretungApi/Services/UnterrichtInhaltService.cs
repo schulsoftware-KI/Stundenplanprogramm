@@ -348,7 +348,8 @@ public static class UnterrichtInhaltService
     /// <see cref="VergangeneTage"/> Tagen fällig waren – nach Fälligkeit sortiert. Ausgeblendete
     /// Unterrichte fehlen (dieselbe Logik wie im Wochenplan).
     /// </summary>
-    public static async Task<HaListeDto> HausaufgabenAsync(AppDbContext db, Schueler s)
+    /// <param name="mitThema">P7b-1 (361): Thema der Stunde dazu (Schalter „Themen für Schüler“ bzw. für Eltern).</param>
+    public static async Task<HaListeDto> HausaufgabenAsync(AppDbContext db, Schueler s, bool mitThema = true)
     {
         var heute = KlassenbuchService.Heute();
         var ab = heute.AddDays(-VergangeneTage);
@@ -357,7 +358,7 @@ public static class UnterrichtInhaltService
         var fertig = await WochenplanService.FertigeGruppenAsync(db);
         var plan = await WochenplanService.BerechneAsync(
             db, WochenZielArt.Schueler, $"{s.Vorname} {s.Nachname}", alle.Am(heute), heute.AddDays(-35), 6, fertig,
-            InhaltLeser.FuerSchueler(), alle.Am,
+            InhaltLeser.FuerSchueler(mitThema, true), alle.Am,
             gesperrt: await SchuljahrRechte.AbgeschlosseneAsync(db));   // P5a (216): nichts aus abgeschlossenen Schuljahren
 
         var liste = plan.Tage
@@ -370,5 +371,34 @@ public static class UnterrichtInhaltService
             .OrderBy(h => h.Faellig).ThenBy(h => h.Datum).ThenBy(h => h.Stunde)
             .ToList();
         return new HaListeDto(heute, ab, liste);
+    }
+
+    /// <summary>P7b-1 (361): So viele Tage zurück zeigt die Themenliste für Schüler und Eltern.</summary>
+    public const int ThemenTage = 28;
+
+    /// <summary>
+    /// P7b-1 (361): Themen der eigenen Stunden der letzten vier Wochen (bis heute), neueste zuerst – für Schüler
+    /// (api/themen/ich) und Eltern (Kind). Nur Datum, Stunde, Fach, Lehrkraft (Kürzel wie im Plan) und Thema – keine
+    /// Hausaufgaben, keine Vermerke. Wie der Plan: nur Stunden der eigenen Lerngruppen, nichts aus abgeschlossenen Schuljahren.
+    /// </summary>
+    public static async Task<ThListeDto> ThemenSchuelerAsync(AppDbContext db, Schueler s)
+    {
+        var heute = KlassenbuchService.Heute();
+        var ab = heute.AddDays(-ThemenTage);
+        var alle = await Gueltigkeit.SchuelerGruppenAsync(db, s.Id);
+        var fertig = await WochenplanService.FertigeGruppenAsync(db);
+        var plan = await WochenplanService.BerechneAsync(
+            db, WochenZielArt.Schueler, $"{s.Vorname} {s.Nachname}", alle.Am(heute), ab, 6, fertig,
+            InhaltLeser.FuerSchueler(true, false), alle.Am,
+            gesperrt: await SchuljahrRechte.AbgeschlosseneAsync(db));
+
+        var liste = plan.Tage
+            .Where(t => t.Datum >= ab && t.Datum <= heute)
+            .SelectMany(t => t.Stunden.Select(st => (t.Datum, St: st)))
+            .Where(x => !string.IsNullOrWhiteSpace(x.St.Thema))
+            .Select(x => new ThEintragDto(x.Datum, x.St.Stunde, x.St.Fach, x.St.Lehrer, x.St.Thema!))
+            .OrderByDescending(t => t.Datum).ThenByDescending(t => t.Stunde).ThenBy(t => t.Fach)
+            .ToList();
+        return new ThListeDto(heute, ab, liste);
     }
 }

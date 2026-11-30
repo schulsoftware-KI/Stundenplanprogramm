@@ -101,13 +101,14 @@ public static partial class Jahresablauf
     public sealed record LoeschZahlen(
         int Stunden, int Anwesenheiten, int Eintraege, int Entschuldigungen, int Gekuerzt, int Verlauf, int Lerngruppen,
         int Zugehoerigkeiten, int Unterricht, int Vertretungstage, int Vertretungen, int Grundplaene, int GrundplanStunden,
-        int Kalender, int FreieZeiten, int Schueler, int Konten, int Leseprotokoll, int Zustaendigkeiten, int Meldungen = 0)
+        int Kalender, int FreieZeiten, int Schueler, int Konten, int Leseprotokoll, int Zustaendigkeiten, int Meldungen = 0,
+        int Elternzugang = 0)
     {
         private int[] Werte() => new[]
         {
             Stunden, Anwesenheiten, Eintraege, Entschuldigungen, Gekuerzt, Verlauf, Lerngruppen, Zugehoerigkeiten, Unterricht,
             Vertretungstage, Vertretungen, Grundplaene, GrundplanStunden, Kalender, FreieZeiten, Schueler, Konten, Leseprotokoll,
-            Zustaendigkeiten, Meldungen
+            Zustaendigkeiten, Meldungen, Elternzugang
         };
 
         /// <summary>Prüfsumme der Zahlen (16 Zeichen) – die Bestätigung gilt nur für genau diese Zahlen.</summary>
@@ -146,6 +147,8 @@ public static partial class Jahresablauf
                                     $" ohne Daten in einem anderen Schuljahr (Abschluss, Abgang) – mit {ZahlText(Konten)} " +
                                     (Konten == 1 ? "Konto" : "Konten") + " und allen ihren Daten");
             Z("leseprotokoll", Leseprotokoll, "Zeilen im Leseprotokoll zu diesen Schülerinnen und Schülern");
+            Z("elternzugang", Elternzugang, (Elternzugang == 1 ? "Verknüpfung bzw. Code" : "Verknüpfungen und Codes") +
+                                            " des Elternzugangs dieser Schülerinnen und Schüler (die Elternkonten bleiben)");   // P7b-1
             Z("zustaendigkeiten", Zustaendigkeiten, (Zustaendigkeiten == 1 ? "Zuständigkeit" : "Zuständigkeiten") +
                                                     $" für {jahr} (Klassenleitung, Stufenkoordination) – die Konten werden " +
                                                     "Lehrkraft und abgemeldet");
@@ -166,6 +169,7 @@ public static partial class Jahresablauf
             Z(Entschuldigungen, "Entschuldigungen");
             Z(Gekuerzt, "gekürzt");
             Z(Meldungen, "Meldungen");   // P7a
+            Z(Elternzugang, "Elternzugänge");   // P7b-1
             Z(Verlauf, "Verlaufszeilen");
             Z(Lerngruppen, "Lerngruppen");
             Z(Zugehoerigkeiten, "Zugehörigkeiten");
@@ -270,6 +274,20 @@ public static partial class Jahresablauf
             DateOnly von = _von, bis = _bis;
             var s = _schueler;
             return _db.Meldungen.Where(m => (m.VonDatum <= bis && m.BisDatum >= von) || s.Contains(m.SchuelerId));
+        }
+
+        /// <summary>P7b-1 (157): Verknüpfungen des Elternzugangs der gelöschten Schüler (die Elternkonten bleiben, 357).</summary>
+        public IQueryable<ElternVerknuepfung> QElternVerknuepfungen()
+        {
+            var s = _schueler;
+            return _db.ElternVerknuepfungen.Where(v => s.Contains(v.SchuelerId));
+        }
+
+        /// <summary>P7b-1: Codes für Eltern der gelöschten Schüler.</summary>
+        public IQueryable<ElternCode> QElternCodes()
+        {
+            var s = _schueler;
+            return _db.ElternCodes.Where(c => s.Contains(c.SchuelerId));
         }
 
         public IQueryable<KlassenbuchProtokoll> QVerlauf()
@@ -392,7 +410,8 @@ public static partial class Jahresablauf
                 _konten.Count,
                 await QLeseprotokoll().CountAsync(),
                 await QZustaendigkeiten().CountAsync(),
-                await QMeldungen().CountAsync());
+                await QMeldungen().CountAsync(),
+                await QElternVerknuepfungen().CountAsync() + await QElternCodes().CountAsync());
     }
 
     /// <summary>
@@ -542,6 +561,7 @@ public static partial class Jahresablauf
         int unterricht = await a.QUnterricht().ExecuteDeleteAsync();
         int zugehoerigkeiten = await a.QZugehoerigkeiten().ExecuteDeleteAsync();
         int lerngruppen = await a.QLerngruppen().ExecuteDeleteAsync();
+        int elternzugang = await a.QElternVerknuepfungen().ExecuteDeleteAsync() + await a.QElternCodes().ExecuteDeleteAsync();   // P7b-1
         int schueler = await a.QSchueler().ExecuteDeleteAsync();
 
         // 7. Vertretungen, Grundplan, Kalender (Kinder zuerst)
@@ -554,7 +574,7 @@ public static partial class Jahresablauf
 
         var zahlen = new LoeschZahlen(stunden, anwesenheiten, eintraege, entschuldigungen, gekuerzt, verlauf, lerngruppen,
             zugehoerigkeiten, unterricht, tage, vertretungen, grundplaene, grundplanStunden, kalender, freieZeiten, schueler,
-            konten.Count, lese, zust.Count, meldungen);
+            konten.Count, lese, zust.Count, meldungen, elternzugang);
 
         // 8. Zeile des Jahres und Protokoll
         var jetzt = DateTime.UtcNow;

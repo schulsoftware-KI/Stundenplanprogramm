@@ -421,7 +421,8 @@ app.Use(async (ctx, next) =>
     await next();
 });
 
-// P7a (Entscheidung 349): Das Sekretariat erreicht nur api/meldungen, api/auth und api/gesundheit – auch Aufrufe, die nur
+// P7a (Entscheidung 349): Das Sekretariat erreicht nur api/meldungen, api/auth und api/gesundheit (P7b: dazu api/eltern/schueler
+// für Codes, nur mit Schalter) – auch Aufrufe, die nur
 // „angemeldet“ verlangen ([Authorize] ohne Rolle: eigener Plan, Zeiträume, Vertretungen einer Lehrkraft), sind gesperrt.
 // 403 ohne Text wie eine Ablehnung durch das Tor. Desktop-Schnittstellen prüfen ihren Schlüssel selbst (401) und bleiben,
 // wie sie sind. Nach der Passwort- und Faktor-Pflicht: Diese gehen vor (die App zeigt dann die passende Seite).
@@ -430,6 +431,15 @@ app.Use(async (ctx, next) =>
     if (ctx.Request.Path.StartsWithSegments("/api")
         && ctx.User.IsInRole(Rollen.Sekretariat)
         && !Rollen.ErlaubtFuerSekretariat(ctx.Request.Path)
+        && ctx.GetEndpoint()?.Metadata.GetMetadata<DesktopSchnittstelleAttribute>() == null)
+    {
+        ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+        return;
+    }
+    // P7b (155): Eltern erreichen nur api/eltern, api/auth und api/gesundheit – ebenso 403 ohne Text.
+    if (ctx.Request.Path.StartsWithSegments("/api")
+        && ctx.User.IsInRole(Rollen.Eltern)
+        && !Rollen.ErlaubtFuerEltern(ctx.Request.Path)
         && ctx.GetEndpoint()?.Metadata.GetMetadata<DesktopSchnittstelleAttribute>() == null)
     {
         ctx.Response.StatusCode = StatusCodes.Status403Forbidden;

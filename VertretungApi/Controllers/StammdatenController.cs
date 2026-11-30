@@ -12,6 +12,8 @@ namespace VertretungApi.Controllers;
 //  Stammdaten (Phase 1): Pseudodaten erzeugen + Lerngruppen/Schüler lesen.
 //  Seed ist per X-Api-Key geschützt und nur in der Entwicklung erreichbar (Phase 5.1);
 //  die Lese-Endpunkte brauchen eine Anmeldung (Personal).
+//  P7a (TS-1 B5): Rollen über Rollen.Personal statt einer eigenen Liste – das Sekretariat gehört nicht dazu
+//  (es sucht Schüler nur über api/meldungen/suche).
 // =====================================================================
 
 [ApiController]
@@ -102,7 +104,7 @@ public class StammdatenController : ControllerBase
     private object SchuelerKontenLoesen() => PseudoDatenGenerator.SchuelerKontenLoesen(_db);
 
     /// <summary>Lerngruppen (Klassen + Kurse), optional gefiltert. Nur Personal.</summary>
-    [Authorize(Roles = "Admin,Lehrer,Klassenlehrer,Stufenkoordination")]
+    [Authorize(Roles = Rollen.Personal)]
     [HttpGet("lerngruppen")]
     public async Task<IActionResult> Lerngruppen([FromQuery] string? typ, [FromQuery] string? stufe)
     {
@@ -139,7 +141,7 @@ public class StammdatenController : ControllerBase
     }
 
     /// <summary>Schülerliste einer Lerngruppe. Nur Personal. P6b (232): im Leseprotokoll (Teilnehmer).</summary>
-    [Authorize(Roles = "Admin,Lehrer,Klassenlehrer,Stufenkoordination")]
+    [Authorize(Roles = Rollen.Personal)]
     [HttpGet("lerngruppen/{id:int}/schueler")]
     public async Task<IActionResult> LerngruppenSchueler(int id)
     {
@@ -167,7 +169,7 @@ public class StammdatenController : ControllerBase
     /// Suche (Phase 2, Schritt 4): mehrere Wörter möglich („mia mül"), jedes Wort muss im Vor-
     /// oder Nachnamen vorkommen; Groß-/Kleinschreibung egal (auch bei Umlauten am Wortanfang).
     /// </summary>
-    [Authorize(Roles = "Admin,Lehrer,Klassenlehrer,Stufenkoordination")]
+    [Authorize(Roles = Rollen.Personal)]
     [HttpGet("schueler")]
     public async Task<IActionResult> SchuelerListe(
         [FromQuery] string? stufe, [FromQuery] string? q, [FromQuery] int limit = 100)
@@ -207,7 +209,7 @@ public class StammdatenController : ControllerBase
     }
 
     /// <summary>Ein Schüler mit seinen Lerngruppen (Klasse + Kurse). Nur Personal. P6b (232): im Leseprotokoll.</summary>
-    [Authorize(Roles = "Admin,Lehrer,Klassenlehrer,Stufenkoordination")]
+    [Authorize(Roles = Rollen.Personal)]
     [HttpGet("schueler/{id:int}")]
     public async Task<IActionResult> SchuelerEinzeln(int id)
     {

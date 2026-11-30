@@ -335,13 +335,15 @@ public static class Auskunft
                            "Fehlzeiten mit Bewertung" + (w.GrundErfassen
                                ? " und Grund der Entschuldigung (Krankheit und Arzttermin sind Gesundheitsdaten, Art. 9 DSGVO)"
                                : " (ein Grund der Entschuldigung wird zurzeit nicht erfasst)") +
+                           ", Fehlmeldungen (Krankmeldungen: Zeitraum, wer gemeldet hat, auf welchem Weg)" +
                            ", Klassenbucheinträge, Protokolle (Änderungen, Anmeldungen" + (leseprotokollAn ? ", Ansichten" : "") + ")."),
             ("Empfänger", "In der Schule: Lehrkräfte der Lerngruppen (für ihre Stunden), Klassenleitung bzw. " +
-                          "Stufenkoordination, Schulverwaltung. Außerhalb: Rückmeldung der Fehlstunden an die " +
+                          "Stufenkoordination, Schulverwaltung, Sekretariat (nur Name und Klasse für Fehlmeldungen). Außerhalb: " +
+                          "Rückmeldung der Fehlstunden an die " +
                           "Schülerverwaltung der Schule (SchILD-NRW, ohne Namen). " + Auftragsverarbeiter + "."),
             ("Speicherdauer", $"Klassenbucheinträge: {Frist(w.EintraegeLoeschenNachTagen, "keine automatische Löschung eingestellt")}" +
                               $" nach ihrem Datum; Konto nach dem Abgang: {Frist(w.AbgangKontenLoeschenNachTagen, "keine automatische Löschung eingestellt")};" +
-                              $" Protokolle: {Frist(w.ProtokollTage, "keine automatische Löschung eingestellt")}; Fehlzeiten und " +
+                              $" Protokolle: {Frist(w.ProtokollTage, "keine automatische Löschung eingestellt")}; Fehlzeiten, Fehlmeldungen und " +
                               "Zugehörigkeiten: nach dem Löschkonzept der Schule (VO-DV I) – in der App ohne eigene Frist."),
             ("Herkunft", "Schülerverwaltung der Schule (SchILD-NRW): Name, Jahrgang, Klassen und Kurse. Eingaben im Klassenbuch " +
                          "durch Lehrkräfte, Klassenleitung, Stufenkoordination und Verwaltung."));
@@ -427,6 +429,19 @@ public static class Auskunft
                 e.Von == e.Bis ? D(e.Von) : $"{D(e.Von)} – {D(e.Bis)}", FehlzeitenService.GrundText(e.Grund), e.ErfasstVon, Z(e.ErfasstAm),
             }),
             "Keine Entschuldigungen eingetragen.");
+
+        // P7a (346–360): Fehlmeldungen – wer sie eingetragen hat, als Rolle (ohne Kontoname)
+        var meldungen = await db.Meldungen.AsNoTracking().Where(m => m.SchuelerId == s.Id)
+            .OrderBy(m => m.VonDatum).ThenBy(m => m.Id).ToListAsync();
+        a5.Zwischen("Fehlmeldungen (Krankmeldungen)");
+        a5.Tabelle(new[] { "Zeitraum", "Art", "gemeldet", "eingetragen von", "am", "Stand" }, new[] { 3f, 1.4f, 2.4f, 2.4f, 2.2f, 2f },
+            meldungen.Select(m => new[]
+            {
+                MeldungService.ZeitraumText(m), "Krankheit", MeldungService.KurzText(m.GemeldetVon, m.Weg),
+                MeldungService.QuelleText(m.Quelle), Z(m.ErfasstAm),
+                m.EntschuldigungId != null ? "als Entschuldigung eingetragen" : m.KenntnisAm != null ? "gesehen" : "neu",
+            }),
+            "Keine Fehlmeldungen gespeichert.");
 
         a5.Zwischen("Jede Stunde");
         a5.Tabelle(new[] { "Datum", "Std.", "Fach", "Status", "Bewertung", "Grund", "bewertet von, am" },
@@ -633,18 +648,21 @@ public static class Auskunft
             .Select(a => a.BewertetAm!.Value).ToListAsync();
         var entschuldigt = await db.Entschuldigungen.AsNoTracking().Where(e => e.ErfasstVon == bn).Select(e => e.ErfasstAm).ToListAsync();
         var geschrieben = await db.KlassenbuchEintraege.AsNoTracking().Where(e => e.VerfasstVon == bn).Select(e => e.VerfasstAm).ToListAsync();
-        var monate = erfasst.Concat(bewertet).Concat(entschuldigt).Concat(geschrieben).Select(x => Monat(x)).Distinct()
+        var gemeldet = await db.Meldungen.AsNoTracking().Where(x => x.ErfasstVon == bn).Select(x => x.ErfasstAm).ToListAsync();   // P7a
+        var monate = erfasst.Concat(bewertet).Concat(entschuldigt).Concat(geschrieben).Concat(gemeldet).Select(x => Monat(x)).Distinct()
             .OrderBy(m => m, StringComparer.Ordinal).ToList();
         int Zaehle(List<DateTime> liste, string m) => liste.Count(x => Monat(x) == m);
-        a5.Tabelle(new[] { "Monat", "Stunden erfasst", "Bewertungen", "Entschuldigungen", "Einträge" }, new[] { 2.2f, 1.6f, 1.6f, 1.8f, 1.4f },
+        a5.Tabelle(new[] { "Monat", "Stunden erfasst", "Bewertungen", "Entschuldigungen", "Einträge", "Meldungen" },
+            new[] { 2.2f, 1.6f, 1.6f, 1.8f, 1.4f, 1.4f },
             monate.Select(m => new[]
             {
                 MonatText(m), N(Zaehle(erfasst, m)), N(Zaehle(bewertet, m)), N(Zaehle(entschuldigt, m)), N(Zaehle(geschrieben, m)),
+                N(Zaehle(gemeldet, m)),
             }),
             "Keine Tätigkeiten gespeichert.");
         a5.Absatz("Einzelheiten (welche Stunde, welcher Eintrag) stehen im Klassenbuch bzw. Kursheft (PDF) der Klasse. Gezählt " +
-                  "wird die erste Erfassung einer Stunde, jede Bewertung (zuletzt), jede eingetragene Entschuldigung und jeder " +
-                  "geschriebene Eintrag.", leise: true);
+                  "wird die erste Erfassung einer Stunde, jede Bewertung (zuletzt), jede eingetragene Entschuldigung, jeder " +
+                  "geschriebene Eintrag und jede eingetragene Fehlmeldung (noch vorhandene).", leise: true);
         abschnitte.Add(a5);
 
         // ---- 6. Downloads ----

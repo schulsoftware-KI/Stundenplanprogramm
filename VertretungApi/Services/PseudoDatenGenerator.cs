@@ -384,6 +384,7 @@ public static class PseudoDatenGenerator
         // Pseudo-Schülern und werden mit gelöscht – ebenso alle Gruppenlisten (Typ Gruppe):
         // die Fachlehrkräfte stellen sie mit den neuen Schülern neu zusammen.
         db.Anwesenheiten.RemoveRange(db.Anwesenheiten.Where(a => a.Schueler!.IstPseudo));
+        db.Meldungen.RemoveRange(db.Meldungen.Where(m => m.IstPseudo));                 // P7a
         db.Entschuldigungen.RemoveRange(db.Entschuldigungen.Where(e => e.IstPseudo));   // Phase 3.2
         db.KlassenbuchEintraege.RemoveRange(db.KlassenbuchEintraege.Where(e => e.IstPseudo)); // Phase 3.4
         db.Lektionen.RemoveRange(db.Lektionen.Where(l => l.IstPseudo));

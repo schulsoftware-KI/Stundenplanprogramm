@@ -894,6 +894,30 @@ public static class WochenplanService
         return false;
     }
 
+    /// <summary>
+    /// P7a (Meldungen): Gehört eine Stunde des Tages (TageAsync) zum Plan eines Schülers mit diesen Lerngruppen? Wie
+    /// Passt/PasstSchueler für den Schülerplan: keine Dienste der Lehrkraft; zusammengestellte Sek-I-Gruppen nur für ihre
+    /// Mitglieder (<paramref name="fertigeGruppen"/> aus <see cref="FertigeGruppenAsync"/>).
+    /// </summary>
+    public static bool StundeDesSchuelers(PlanStunde st, IEnumerable<string> werte, string schuljahr, ISet<string> fertigeGruppen)
+    {
+        if (st.Art is "VBer" or "UV" or "Pseudo") return false;
+        var w = new HashSet<string>(werte.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()), Cmp);
+        if (st.Quellen.Count == 0) return st.Gruppen.Any(w.Contains);
+        foreach (var q in st.Quellen)
+        {
+            if (q.Typ == "Klasse" && q.Schuelergruppe != null && fertigeGruppen.Contains(GruppenSchluessel(schuljahr, q.Schuelergruppe)))
+            {
+                if (w.Contains(q.Schuelergruppe)) return true;
+            }
+            else if (w.Contains(q.Key))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /// <summary>Thema/Hausaufgabe einer Lektion für den Wochenplan (Phase 3.3).</summary>
     private sealed record StundenInhalt(string? Thema, string? Hausaufgabe, DateOnly? Faellig);
 

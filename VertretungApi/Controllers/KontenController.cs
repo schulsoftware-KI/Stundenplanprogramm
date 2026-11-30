@@ -908,6 +908,14 @@ public class KontenController : ControllerBase
             u.Zustaendig = null;
             u.ZustaendigSchuljahr = null;
         }
+        else if (rolle == BenutzerRolle.Sekretariat)
+        {
+            // P7a (349): Sekretariat ohne Kürzel und ohne Zuständigkeit – es sieht keine Pläne und keine Klassen.
+            u.LehrerKuerzel = null;
+            u.SchuelerId = null;
+            u.Zustaendig = null;
+            u.ZustaendigSchuljahr = null;
+        }
         else
         {
             var k = (kuerzel ?? "").Trim();

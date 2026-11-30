@@ -6,7 +6,7 @@
 //    Anfragen mit Anmeldung (Authorization) landen nie im Cache.
 //  Neue Version = neuer Cache-Name; alte Caches werden beim Aktivieren gelöscht.
 
-const CACHE = "stundenplan-shell-v30";   // PB-1a (Band „Probebetrieb“, Schalter mit Standard, Meldung bei 400)
+const CACHE = "stundenplan-shell-v31";   // P7a (Fehlmeldungen, Sekretariat, meldungen.js)
 const SHELL = [
   "./",
   "index.html",
@@ -17,6 +17,7 @@ const SHELL = [
   "fehlzeiten.js",
   "hausaufgaben.js",
   "eintraege.js",
+  "meldungen.js",      // P7a
   "einstellungen.js",
   "jahresablauf.js",   // P4a
   "archiv.js",         // P5c-1

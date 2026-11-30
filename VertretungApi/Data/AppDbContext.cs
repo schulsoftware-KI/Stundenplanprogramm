@@ -31,6 +31,7 @@ public class AppDbContext : DbContext
     public DbSet<AnmeldeProtokoll> AnmeldeProtokolle => Set<AnmeldeProtokoll>();  // P6a (228)
     public DbSet<LeseProtokoll> LeseProtokolle => Set<LeseProtokoll>();          // P6b (232), Tabelle seit P6a
     public DbSet<SchuljahrDb> Schuljahre => Set<SchuljahrDb>();                  // P5a (214)
+    public DbSet<Meldung> Meldungen => Set<Meldung>();                           // P7a (346–360)
 
     // Grundplan + Kalender (Phase 2, Schritt 1)
     public DbSet<GrundplanVersion> GrundplanVersionen => Set<GrundplanVersion>();
@@ -105,6 +106,23 @@ public class AppDbContext : DbContext
         // Benutzer.ZustaendigSchuljahr (nullable) braucht keine Konfiguration.
         b.Entity<SchuljahrDb>().ToTable("Schuljahre");
         b.Entity<SchuljahrDb>().HasIndex(s => s.Schuljahr).IsUnique();
+
+        // P7a (Migration „Krankmeldungen“, Entscheidungen 346–360): Fehlmeldungen. Löscht mit dem Schüler; eine gelöschte
+        // Entschuldigung lässt die Meldung stehen (Verweis SetNull). Neue Tabelle – in SQLite per Schema-Nachrüstung.
+        b.Entity<Meldung>().ToTable("Meldungen");
+        b.Entity<Meldung>()
+            .HasOne(m => m.Schueler!)
+            .WithMany()
+            .HasForeignKey(m => m.SchuelerId)
+            .OnDelete(DeleteBehavior.Cascade);
+        b.Entity<Meldung>()
+            .HasOne<Entschuldigung>()
+            .WithMany()
+            .HasForeignKey(m => m.EntschuldigungId)
+            .OnDelete(DeleteBehavior.SetNull);
+        b.Entity<Meldung>().HasIndex(m => new { m.SchuelerId, m.VonDatum });
+        b.Entity<Meldung>().HasIndex(m => m.BisDatum);
+        b.Entity<Meldung>().HasIndex(m => m.ErfasstAm);
 
         // Phase 3.1: neue Tabelle. Die alte Phase-1A-Tabelle "Lektionen" (eine Lerngruppe je
         // Lektion, nie benutzt) bleibt in bestehenden Entwicklungs-DBs ungenutzt liegen.

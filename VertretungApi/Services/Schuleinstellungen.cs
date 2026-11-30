@@ -46,6 +46,13 @@ namespace VertretungApi.Services;
 //  Grenzen rückwirkend/im Voraus in Schultagen (0 bzw. 5), „gilt als Entschuldigung“ (aus) und Pflicht zum zweiten Faktor
 //  (an). Gelesen über SekretariatAsync bzw. FaktorPflichtAus – nur aus dem Zwischenspeicher. Die Zeilen legt Uebernehmen()
 //  beim ersten Start mit P7a an („5 neue Einstellung(en) angelegt“).
+//
+//  P7b-1 (Entscheidungen 150, 151, 358, 361): Karte „Schüler“ – Hausaufgaben und Themen für Schülerinnen und Schüler je
+//  Sek I/Sek II (Standard an = wie bisher, 24, 30, 70; Nutzer 30.11.2026 auch für die Themen). Karte „Eltern“ – Elternzugang
+//  an/aus (aus), was Eltern sehen je Bereich und Sek I/Sek II (aus; Hausaufgaben und Themen nur, wenn auch der Schalter für
+//  Schüler an ist), Konten je Kind (2), Gültigkeit der Codes (14 Tage), Codes durch das Sekretariat (aus). Gelesen über
+//  SchuelerAsync bzw. ElternAsync – nur aus dem Zwischenspeicher („16 neue Einstellung(en) angelegt“). P7b-2 ergänzt die
+//  Krankmeldung durch Eltern und die Einträge zum Kind.
 // =====================================================================
 
 public enum EinstellungsTyp { Text, Schuljahr, Datum, Zahl, Schalter }
@@ -92,6 +99,22 @@ public static class EinstellungsKatalog
     public const string SekretariatImVoraus = "Sekretariat.ImVoraus";                    // P7a
     public const string SekretariatEntschuldigung = "Sekretariat.GiltAlsEntschuldigung"; // P7a (350)
     public const string SekretariatFaktorPflicht = "Sekretariat.FaktorPflicht";          // P7a (355)
+    public const string SchuelerHausaufgabenSekI = "Schueler.HausaufgabenSekI";          // P7b-1 (361)
+    public const string SchuelerHausaufgabenSekII = "Schueler.HausaufgabenSekII";        // P7b-1 (361)
+    public const string SchuelerThemenSekI = "Schueler.ThemenSekI";                      // P7b-1 (361)
+    public const string SchuelerThemenSekII = "Schueler.ThemenSekII";                    // P7b-1 (361)
+    public const string ElternAn = "Eltern.An";                                          // P7b-1 (149, 254)
+    public const string ElternPlanSekI = "Eltern.PlanSekI";                              // P7b-1 (150)
+    public const string ElternPlanSekII = "Eltern.PlanSekII";
+    public const string ElternFehlzeitenSekI = "Eltern.FehlzeitenSekI";
+    public const string ElternFehlzeitenSekII = "Eltern.FehlzeitenSekII";
+    public const string ElternHausaufgabenSekI = "Eltern.HausaufgabenSekI";
+    public const string ElternHausaufgabenSekII = "Eltern.HausaufgabenSekII";
+    public const string ElternThemenSekI = "Eltern.ThemenSekI";                          // P7b-1 (361)
+    public const string ElternThemenSekII = "Eltern.ThemenSekII";
+    public const string ElternKontenJeKind = "Eltern.KontenJeKind";                      // P7b-1 (151)
+    public const string ElternCodeTage = "Eltern.CodeTage";                              // P7b-1 (151)
+    public const string ElternCodesSekretariat = "Eltern.CodesSekretariat";              // P7b-1 (358)
 
     public const int MaxAbgestimmtMit = 120;
 
@@ -116,6 +139,18 @@ public static class EinstellungsKatalog
             "Klassenbücher. Die Meldung erscheint bei der Klassenleitung bzw. Stufenkoordination (Klassenbuch → „Meldungen“) und " +
             "im Stundenblatt als „abgemeldet“. Konten legt der Admin an (Konten verwalten → „Neues Konto“, Rolle Sekretariat). " +
             "Vor dem Echtbetrieb mit der bzw. dem Datenschutzbeauftragten abstimmen."),
+        // P7b-1 (361): was Schülerinnen und Schüler in der App sehen
+        new EinstellungsGruppe("schueler", "Schüler",
+            "Was Schülerinnen und Schüler in der App sehen – getrennt für Sek I (Klassen 5–10) und Sek II (EF, Q1, Q2). Ihren " +
+            "Plan und ihre Fehlzeiten sehen sie immer. Hausaufgaben erscheinen nur, wenn außerdem die Lehrkraft sie für den " +
+            "Unterricht sichtbar geschaltet hat. Ausschalten wirkt sofort (auch auf die Hausaufgaben- und Themenliste der Eltern)."),
+        // P7b-1 (149–157, 254): Elternzugang
+        new EinstellungsGruppe("eltern", "Eltern",
+            "Eltern richten ihr Konto selbst mit einem Code ein, den die Klassenleitung bzw. Stufenkoordination (oder der Admin) " +
+            "beim Kind ausgibt (Klassenbuch → Klassen → Schüler → „Elternzugang…“). Es werden keine Elterndaten aus SchILD " +
+            "übernommen. Eltern sehen nur ihre verknüpften Kinder und nur die Bereiche, die hier für Sek I bzw. Sek II an sind – " +
+            "Hausaufgaben und Themen nur, wenn das Kind sie selbst sieht (Karte „Schüler“). Vor dem Echtbetrieb mit der bzw. dem " +
+            "Datenschutzbeauftragten abstimmen (auch Datenschutzhinweise für Eltern, private Geräte)."),
     };
 
     public static readonly IReadOnlyList<EinstellungsDef> Alle = new[]
@@ -288,6 +323,86 @@ public static class EinstellungsKatalog
             "An: Konten des Sekretariats ohne zweiten Faktor können nach dem Passwort nur noch den zweiten Faktor einrichten " +
             "(ab dem nächsten Abruf). Empfohlen, weil die Schülersuche alle Schülerinnen und Schüler der Schule findet.",
             "an", StandardWert: "true"),
+
+        // P7b-1 (361; Standard an = wie bisher, Entscheidungen 24, 30, 70): Schüler
+        new EinstellungsDef(SchuelerHausaufgabenSekI, "schueler", "Hausaufgaben für Schüler (Sek I)", EinstellungsTyp.Schalter,
+            "An: Schülerinnen und Schüler der Klassen 5–10 sehen die Hausaufgaben ihrer Stunden (Plan, Liste „Hausaufgaben“) – " +
+            "soweit die Lehrkraft sie für den Unterricht sichtbar geschaltet hat. Aus: keine Hausaufgaben in der App.",
+            "an", StandardWert: "true",
+            DsbFrage: "Dürfen Schülerinnen und Schüler der Sek I die Hausaufgaben in der App sehen?"),
+        new EinstellungsDef(SchuelerHausaufgabenSekII, "schueler", "Hausaufgaben für Schüler (Sek II)", EinstellungsTyp.Schalter,
+            "Wie oben, für EF, Q1 und Q2.",
+            "an", StandardWert: "true",
+            DsbFrage: "Dürfen Schülerinnen und Schüler der Sek II die Hausaufgaben in der App sehen?"),
+        new EinstellungsDef(SchuelerThemenSekI, "schueler", "Themen für Schüler (Sek I)", EinstellungsTyp.Schalter,
+            "An: Schülerinnen und Schüler der Klassen 5–10 sehen das Thema ihrer Stunden (Plan, Hausaufgaben, Reiter " +
+            "„Themen“ mit den letzten vier Wochen). Aus: keine Themen in der App.",
+            "an", StandardWert: "true",
+            DsbFrage: "Dürfen Schülerinnen und Schüler der Sek I die Themen der Stunden sehen (auch Frage an die Personalvertretung: " +
+                      "Themen zeigen die Arbeit der Lehrkräfte)?"),
+        new EinstellungsDef(SchuelerThemenSekII, "schueler", "Themen für Schüler (Sek II)", EinstellungsTyp.Schalter,
+            "Wie oben, für EF, Q1 und Q2.",
+            "an", StandardWert: "true",
+            DsbFrage: "Dürfen Schülerinnen und Schüler der Sek II die Themen der Stunden sehen (auch Frage an die Personalvertretung)?"),
+
+        // P7b-1 (149–157, 254, 358, 361): Eltern
+        new EinstellungsDef(ElternAn, "eltern", "Elternzugang anbieten", EinstellungsTyp.Schalter,
+            "An: Auf der Anmeldeseite steht „Elternzugang einrichten“; Klassenleitung, Stufenkoordination und Admin können beim " +
+            "Kind Codes für Eltern ausgeben. Aus: keine neuen Elternkonten; vorhandene Elternkonten können sich anmelden, sehen " +
+            "aber nur den Hinweis, dass der Elternzugang ausgeschaltet ist.",
+            "aus", StandardWert: "false",
+            DsbFrage: "Bietet die Schule einen Elternzugang an (Datenschutzhinweise nach Art. 13 für Eltern, Nutzung auf privaten " +
+                      "Geräten)?"),
+        new EinstellungsDef(ElternPlanSekI, "eltern", "Eltern sehen den Plan (Sek I)", EinstellungsTyp.Schalter,
+            "Plan und Vertretungen des Kindes (Klassen 5–10) mit Klausuren – wie das Kind ihn sieht, ohne Abwesenheitsgründe " +
+            "der Lehrkräfte.",
+            "aus", StandardWert: "false",
+            DsbFrage: "Dürfen Eltern von Kindern der Sek I den Plan mit Vertretungen sehen?"),
+        new EinstellungsDef(ElternPlanSekII, "eltern", "Eltern sehen den Plan (Sek II)", EinstellungsTyp.Schalter,
+            "Wie oben, für Kinder in EF, Q1 und Q2.",
+            "aus", StandardWert: "false",
+            DsbFrage: "Dürfen Eltern von Kindern der Sek II den Plan mit Vertretungen sehen?"),
+        new EinstellungsDef(ElternFehlzeitenSekI, "eltern", "Eltern sehen die Fehlzeiten (Sek I)", EinstellungsTyp.Schalter,
+            "Fehlstunden und Verspätungen des Kindes (Klassen 5–10) mit Stand entschuldigt/offen/unentschuldigt – wie das Kind " +
+            "sie sieht.",
+            "aus", StandardWert: "false",
+            DsbFrage: "Dürfen Eltern von Kindern der Sek I die Fehlzeiten sehen?"),
+        new EinstellungsDef(ElternFehlzeitenSekII, "eltern", "Eltern sehen die Fehlzeiten (Sek II)", EinstellungsTyp.Schalter,
+            "Wie oben, für Kinder in EF, Q1 und Q2.",
+            "aus", StandardWert: "false",
+            DsbFrage: "Dürfen Eltern von Kindern der Sek II die Fehlzeiten sehen?"),
+        new EinstellungsDef(ElternHausaufgabenSekI, "eltern", "Eltern sehen die Hausaufgaben (Sek I)", EinstellungsTyp.Schalter,
+            "Hausaufgaben des Kindes (Klassen 5–10) – nur, wenn auch „Hausaufgaben für Schüler (Sek I)“ an ist und die Lehrkraft " +
+            "sie für den Unterricht sichtbar geschaltet hat.",
+            "aus", StandardWert: "false",
+            DsbFrage: "Dürfen Eltern von Kindern der Sek I die Hausaufgaben sehen?"),
+        new EinstellungsDef(ElternHausaufgabenSekII, "eltern", "Eltern sehen die Hausaufgaben (Sek II)", EinstellungsTyp.Schalter,
+            "Wie oben, für Kinder in EF, Q1 und Q2.",
+            "aus", StandardWert: "false",
+            DsbFrage: "Dürfen Eltern von Kindern der Sek II die Hausaufgaben sehen?"),
+        new EinstellungsDef(ElternThemenSekI, "eltern", "Eltern sehen die Themen (Sek I)", EinstellungsTyp.Schalter,
+            "Themen der Stunden des Kindes (Klassen 5–10), letzte vier Wochen – nur, wenn auch „Themen für Schüler (Sek I)“ an ist.",
+            "aus", StandardWert: "false",
+            DsbFrage: "Dürfen Eltern von Kindern der Sek I die Themen der Stunden sehen (auch Frage an die Personalvertretung)?"),
+        new EinstellungsDef(ElternThemenSekII, "eltern", "Eltern sehen die Themen (Sek II)", EinstellungsTyp.Schalter,
+            "Wie oben, für Kinder in EF, Q1 und Q2.",
+            "aus", StandardWert: "false",
+            DsbFrage: "Dürfen Eltern von Kindern der Sek II die Themen der Stunden sehen (auch Frage an die Personalvertretung)?"),
+        new EinstellungsDef(ElternKontenJeKind, "eltern", "Elternkonten je Kind höchstens", EinstellungsTyp.Zahl,
+            "So viele Elternkonten lassen sich mit einem Kind verknüpfen (z. B. je ein Konto für beide Sorgeberechtigten). Ist die " +
+            "Zahl erreicht, gibt es keinen neuen Code, bis eine Verknüpfung getrennt ist.",
+            "2", StandardWert: "2",
+            Min: 1, Max: 4, Einheit: "Konten"),
+        new EinstellungsDef(ElternCodeTage, "eltern", "Code gültig", EinstellungsTyp.Zahl,
+            "So viele Tage gilt ein Code nach dem Erzeugen. Jeder Code gilt nur einmal; ein neuer Code für dasselbe Kind macht " +
+            "den alten ungültig.",
+            "14 Tage", StandardWert: "14",
+            Min: 1, Max: 60, Einheit: "Tage"),
+        new EinstellungsDef(ElternCodesSekretariat, "eltern", "Sekretariat gibt Codes aus", EinstellungsTyp.Schalter,
+            "An: Konten des Sekretariats können bei einer gefundenen Schülerin bzw. einem gefundenen Schüler auch einen Code für " +
+            "Eltern erzeugen (nur bei eingeschaltetem Sekretariat). Aus: nur Klassenleitung, Stufenkoordination und Admin.",
+            "aus", StandardWert: "false",
+            DsbFrage: "Wer gibt die Zugangszettel aus – nur an Sorgeberechtigte (Klassenleitung, Sekretariat)?"),
     };
 
     private static readonly Dictionary<string, EinstellungsDef> NachSchluessel =
@@ -383,6 +498,7 @@ public static class EinstellungsKatalog
         "Schultage" => "Schultag",
         "Stunden" => "Stunde",
         "Jahre" => "Jahr",
+        "Konten" => "Konto",   // P7b-1
         _ => einheit,
     };
 
@@ -407,6 +523,32 @@ public static class EinstellungsKatalog
 
 /// <summary>P7a (254): Einstellungen des Sekretariats (An, Grenzen in Schultagen, „gilt als Entschuldigung“).</summary>
 public sealed record SekretariatWerte(bool An, int Rueckwirkend, int ImVoraus, bool GiltAlsEntschuldigung);
+
+/// <summary>P7b-1 (361): Was Schülerinnen und Schüler sehen – je Sek I/Sek II.</summary>
+public sealed record SchuelerSicht(bool HausaufgabenSekI, bool HausaufgabenSekII, bool ThemenSekI, bool ThemenSekII)
+{
+    public bool Hausaufgaben(bool sekII) => sekII ? HausaufgabenSekII : HausaufgabenSekI;
+    public bool Themen(bool sekII) => sekII ? ThemenSekII : ThemenSekI;
+}
+
+/// <summary>Bereiche, die Eltern zu einem Kind sehen (P7b-1; P7b-2 ergänzt Krankmeldung und Einträge).</summary>
+public sealed record ElternBereiche(bool Plan, bool Fehlzeiten, bool Hausaufgaben, bool Themen)
+{
+    public static readonly ElternBereiche Keine = new(false, false, false, false);
+}
+
+/// <summary>P7b-1 (149–157, 254, 358, 361): Einstellungen des Elternzugangs.</summary>
+public sealed record ElternWerte(
+    bool An, bool PlanSekI, bool PlanSekII, bool FehlzeitenSekI, bool FehlzeitenSekII, bool HausaufgabenSekI,
+    bool HausaufgabenSekII, bool ThemenSekI, bool ThemenSekII, int KontenJeKind, int CodeTage, bool CodesSekretariat)
+{
+    /// <summary>Was Eltern eines Kindes der Sek I bzw. Sek II sehen – Hausaufgaben und Themen höchstens, was das Kind sieht (150).</summary>
+    public ElternBereiche Bereiche(bool sekII, SchuelerSicht kind) => !An ? ElternBereiche.Keine : new ElternBereiche(
+        sekII ? PlanSekII : PlanSekI,
+        sekII ? FehlzeitenSekII : FehlzeitenSekI,
+        (sekII ? HausaufgabenSekII : HausaufgabenSekI) && kind.Hausaufgaben(sekII),
+        (sekII ? ThemenSekII : ThemenSekI) && kind.Themen(sekII));
+}
 
 /// <summary>Aufgelöste Schulwerte – so, wie sie gerade gelten.</summary>
 public sealed record SchulWerte(
@@ -565,6 +707,32 @@ public sealed class Schuleinstellungen
             Z(EinstellungsKatalog.SekretariatRueckwirkend),
             Z(EinstellungsKatalog.SekretariatImVoraus),
             EinstellungsKatalog.AlsSchalter(Roh(z, EinstellungsKatalog.SekretariatEntschuldigung), false));
+    }
+
+    /// <summary>P7b-1 (361): Was Schüler sehen (Hausaufgaben, Themen je Sek I/II) – nur aus dem Zwischenspeicher.</summary>
+    public async Task<SchuelerSicht> SchuelerAsync(AppDbContext db, CancellationToken ct = default)
+    {
+        var z = await ZeilenAsync(db, ct);
+        bool S(string k) => EinstellungsKatalog.AlsSchalter(Roh(z, k), true);
+        return new SchuelerSicht(S(EinstellungsKatalog.SchuelerHausaufgabenSekI), S(EinstellungsKatalog.SchuelerHausaufgabenSekII),
+            S(EinstellungsKatalog.SchuelerThemenSekI), S(EinstellungsKatalog.SchuelerThemenSekII));
+    }
+
+    /// <summary>P7b-1 (149–157, 254): Einstellungen des Elternzugangs – nur aus dem Zwischenspeicher.</summary>
+    public async Task<ElternWerte> ElternAsync(AppDbContext db, CancellationToken ct = default)
+    {
+        var z = await ZeilenAsync(db, ct);
+        bool S(string k) => EinstellungsKatalog.AlsSchalter(Roh(z, k), false);
+        int Z(string k) => EinstellungsKatalog.AlsZahl(Roh(z, k), EinstellungsKatalog.StandardZahl(k));
+        return new ElternWerte(
+            S(EinstellungsKatalog.ElternAn),
+            S(EinstellungsKatalog.ElternPlanSekI), S(EinstellungsKatalog.ElternPlanSekII),
+            S(EinstellungsKatalog.ElternFehlzeitenSekI), S(EinstellungsKatalog.ElternFehlzeitenSekII),
+            S(EinstellungsKatalog.ElternHausaufgabenSekI), S(EinstellungsKatalog.ElternHausaufgabenSekII),
+            S(EinstellungsKatalog.ElternThemenSekI), S(EinstellungsKatalog.ElternThemenSekII),
+            Math.Clamp(Z(EinstellungsKatalog.ElternKontenJeKind), 1, 4),
+            Math.Clamp(Z(EinstellungsKatalog.ElternCodeTage), 1, 60),
+            S(EinstellungsKatalog.ElternCodesSekretariat));
     }
 
     public async Task<SchulWerte> LesenAsync(AppDbContext db, CancellationToken ct = default)

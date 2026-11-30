@@ -29,6 +29,10 @@ public static class KontenService
         public const string FaktorCodes = "Wiederherstellungscodes neu erzeugt";
         public const string FaktorAus = "Zweiter Faktor ausgeschaltet";
         public const string FaktorZurueckgesetzt = "Zweiter Faktor zurückgesetzt";
+        // P7b-1 (155): Elternzugang – ohne Codes
+        public const string ElternCode = "Elterncode erzeugt";
+        public const string ElternVerknuepft = "Mit Kind verknüpft";
+        public const string ElternGetrennt = "Verknüpfung getrennt";
     }
 
     /// <summary>Protokolleintrag vormerken (gespeichert wird mit dem nächsten SaveChanges).</summary>
@@ -209,6 +213,7 @@ public static class KontenService
         BenutzerRolle.Stufenkoordination => "Stufenkoordination",
         BenutzerRolle.Schueler => "Schüler",
         BenutzerRolle.Sekretariat => "Sekretariat",   // P7a
+        BenutzerRolle.Eltern => "Eltern",             // P7b-1
         _ => r.ToString()
     };
 

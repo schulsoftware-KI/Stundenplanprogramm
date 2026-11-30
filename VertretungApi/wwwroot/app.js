@@ -59,6 +59,9 @@
 //  „Zweiter Faktor…“ (zweiterfaktor.js), Reiter „Zugriffe“ (zugriffe.js). Nach der Anmeldung einmal ein Hinweis
 //  (#nachAnmeldung) zu erfolglosen Versuchen seit der letzten Anmeldung. 429 (Anfragebegrenzung) und 403 „Adresse
 //  nicht erlaubt“ (Admin außerhalb des Schulnetzes) zeigt die App mit dem Text des Servers.
+//  Elternzugang (P7b-1, Code in eltern.js): Rolle „Eltern“ mit Kinder-Umschalter (#etKopf), Plan des Kindes als Ansicht
+//  „kind“ dieses Plans, Fehlzeiten/Hausaufgaben/Themen in #eltern; „Elternzugang einrichten“ auf der Anmeldeseite.
+//  Schülerkonto: Hausaufgaben und Themen nur laut Einstellungen (api/auth/me „schueler“), Themen in #themen.
 // =====================================================================
 
 const MODI = {
@@ -67,6 +70,7 @@ const MODI = {
   gruppe:   { wahl: "Kurs oder Gruppe wählen" },
   schueler: { wahl: "Schülerin oder Schüler suchen" },
   ich:      { wahl: "" }, // Schülerkonto: eigener Plan
+  kind:     { wahl: "" }, // P7b-1: Elternkonto – Plan des gewählten Kindes (eltern.js)
 };
 const AUSWAHL_MODI = ["lehrer", "klasse", "gruppe"]; // Modi mit Auswahlliste
 
@@ -78,6 +82,7 @@ const ROLLEN_TEXT = {
   Stufenkoordination: "Stufenkoordination",
   Schueler: "Schülerkonto",
   Sekretariat: "Sekretariat",   // P7a: eigene Startseite (meldungen.js), kein Plan
+  Eltern: "Eltern",             // P7b-1: Kinder-Umschalter und freigegebene Bereiche (eltern.js)
 };
 
 const WOCHENTAGE = ["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"];
@@ -110,7 +115,7 @@ function appName() {
 const sortierer = new Intl.Collator("de", { numeric: true, sensitivity: "base" });
 const el = (id) => document.getElementById(id);
 
-const leereWerte = () => ({ lehrer: "", klasse: "", gruppe: "", schueler: "", ich: "ich" });
+const leereWerte = () => ({ lehrer: "", klasse: "", gruppe: "", schueler: "", ich: "ich", kind: "" });
 
 const state = {
   anmeldung: null,       // { token, benutzername, rolle, anzeige, lehrerKuerzel, zustaendig,
@@ -120,6 +125,8 @@ const state = {
   bleibenTage: 30,       // P3: „Angemeldet bleiben" in Tagen (0 = gibt es nicht)
   testdatum: null,       // P4a: Testdatum der Entwicklungs-API („2027-01-18") bzw. null
   probebetrieb: false,   // PB-1a (299): Server im Probebetrieb (nur Testdaten) – Band unter dem Kopf
+  elternZugang: false,   // P7b-1 (149): Schule bietet den Elternzugang an (Link auf der Anmeldeseite)
+  schuelerSicht: null,   // P7b-1 (361): Schülerkonto – { hausaufgaben, themen } laut Einstellungen (api/auth/me)
   modus: "klasse",
   werte: leereWerte(),   // zuletzt gewählter Wert je Ansicht (schueler: Id)
   montag: "",            // ISO-Datum des Montags der angezeigten Woche
@@ -314,6 +321,7 @@ const eigenesKuerzel = () => (state.anmeldung && state.anmeldung.lehrerKuerzel) 
 
 function erlaubteModi() {
   if (istSchueler()) return ["ich"];
+  if (istEltern()) return ["kind"];   // P7b-1
   if (istPersonal()) return ["lehrer", "klasse", "gruppe", "schueler"];
   return ["lehrer", "klasse", "gruppe"]; // ohne Anmeldung (nur wenn der Server das erlaubt)
 }
@@ -409,6 +417,8 @@ function zugriffsFehler(fehler) {
 function fehlerText(f) {
   if (f instanceof HttpFehler && f.status === 429)   // P6a: Anfragebegrenzung
     return f.text || "Zu viele Anfragen – bitte gleich erneut versuchen.";
+  if (f instanceof HttpFehler && state.modus === "kind" && (f.status === 403 || f.status === 404))   // P7b-1
+    return f.text || "Dieser Plan ist nicht freigegeben.";
   if (f instanceof HttpFehler && f.status === 403)
     return "Für diese Ansicht fehlt dir die Berechtigung.";
   if (f instanceof HttpFehler && f.status === 404) {
@@ -491,6 +501,9 @@ function zustandLaden() {
 
 function planUrl(montag) {
   if (state.modus === "ich") return `api/woche/ich?datum=${montag}`;
+  // P7b-1: Elternkonto – Plan des Kindes (die API prüft Verknüpfung und Freigabe)
+  if (state.modus === "kind")
+    return state.werte.kind ? `api/eltern/kind/${encodeURIComponent(state.werte.kind)}/woche?datum=${montag}` : null;
   const wert = state.werte[state.modus];
   if (!wert) return null;
   return `api/woche/${state.modus}/${encodeURIComponent(wert)}?datum=${montag}`;
@@ -510,7 +523,7 @@ function verwerfeAntwort() {
 }
 
 async function ladeAuswahl() {
-  if (istSchueler()) return;
+  if (istSchueler() || istEltern()) return;   // P7b-1: Eltern haben keine Auswahl
   const sn = sitzungNr;
   try {
     const { daten } = await holen(`api/woche/auswahl?datum=${state.montag}`);
@@ -743,6 +756,10 @@ function suchfeldAbgleichen() {
 
 /** Lesbarer Name des Ziels für die Kopfzeile. */
 function zielName() {
+  if (state.modus === "kind") {   // P7b-1
+    const k = etKind();
+    return k ? `Plan · ${k.vorname}` : "Plan";
+  }
   if (state.modus === "ich") {
     const k = personKlasse(state.person);
     return k ? `Mein Plan · ${k}` : "Mein Plan";
@@ -890,7 +907,7 @@ function renderKopf() {
   document.title = name === appName() ? name : `${name} – ${appName()}`;
 
   const erlaubt = erlaubteModi();
-  el("auswahl").hidden = state.modus === "ich";
+  el("auswahl").hidden = state.modus === "ich" || state.modus === "kind";
   for (const b of document.querySelectorAll(".modi button[data-modus]")) {
     b.hidden = !erlaubt.includes(b.dataset.modus);
     b.setAttribute("aria-pressed", String(b.dataset.modus === state.modus));
@@ -1080,7 +1097,11 @@ function zeigeAnmeldung(hinweis) {
   einstellungenLeeren();
   zfLeeren();                          // P6a
   skLeeren();                          // P7a
+  etLeeren();                          // P7b-1
+  thLeeren();                          // P7b-1
+  etEinrichtenSchliessen();            // P7b-1
   el("sekretariat").hidden = true;
+  el("themen").hidden = true;
   el("inhalt").hidden = true;
   el("verwaltung").hidden = true;
   el("klassenbuch").hidden = true;
@@ -1101,6 +1122,7 @@ function zeigeAnmeldung(hinweis) {
   anmeldeHinweis(hinweis);
   anmeldeFehler("");
   el("ohneAnmeldung").hidden = state.anmeldungNoetig;
+  etEinrichtenLinkAnpassen();          // P7b-1
   const feld = el("benutzer").value ? el("passwort") : el("benutzer");
   setTimeout(() => { try { feld.focus({ preventScroll: true }); } catch { /* egal */ } }, 0);
 }
@@ -1115,6 +1137,8 @@ function appStarten() {
   fehlzeitenLeeren();
   hausaufgabenLeeren();
   skLeeren();                          // P7a
+  etLeeren();                          // P7b-1
+  thLeeren();                          // P7b-1
   el("anmeldung").hidden = true;
   el("pflicht").hidden = true;
   el("faktorPflicht").hidden = true;   // P6a
@@ -1123,6 +1147,7 @@ function appStarten() {
   el("fehlzeiten").hidden = true;
   el("hausaufgaben").hidden = true;
   el("sekretariat").hidden = true;
+  el("themen").hidden = true;          // P7b-1
   el("inhalt").hidden = false;
   el("aktualisieren").hidden = false;
   const k = el("kontoKnopf");
@@ -1140,6 +1165,15 @@ function appStarten() {
     skStarten();
     return;
   }
+
+  // P7b-1 (156): Eltern – Kinder-Umschalter und freigegebene Bereiche statt der Auswahl des Plans.
+  if (istEltern()) {
+    state.auswahl = null;
+    verwerfeAntwort();
+    etStarten();
+    return;
+  }
+  if (istSchueler()) schuelerSichtLaden();   // P7b-1 (361): Hausaufgaben/Themen laut Einstellungen
 
   state.auswahl = null;
   verwerfeAntwort();
@@ -1401,7 +1435,7 @@ async function ladeOptionen() {
     state.anmeldungNoetig = d.anmeldungNoetig !== false;
     optionenUebernehmen(d);
     lokal.schreiben("optionen", { anmeldungNoetig: state.anmeldungNoetig, schule: state.schule, bleibenTage: state.bleibenTage,
-      testdatum: state.testdatum, probebetrieb: state.probebetrieb });
+      testdatum: state.testdatum, probebetrieb: state.probebetrieb, elternZugang: state.elternZugang });
     if (!el("anmeldung").hidden) el("ohneAnmeldung").hidden = state.anmeldungNoetig;
     schuleAnzeigen();
   } catch { /* offline: der zuletzt bekannte Wert gilt */ }
@@ -1421,6 +1455,9 @@ function optionenUebernehmen(d) {
   // PB-1a (299 c): Probebetrieb
   state.probebetrieb = !!(d && d.probebetrieb === true);
   probebetriebAnzeigen();
+  // P7b-1 (149): Link „Elternzugang einrichten“ auf der Anmeldeseite; „Elternzugang…“ beim Schüler
+  state.elternZugang = !!(d && d.elternZugang === true);
+  etEinrichtenLinkAnpassen();
 }
 
 /** PB-1a (299 c): Band „Probebetrieb – nur Testdaten“ unter dem Kopf – vor und nach der Anmeldung. */
@@ -1500,6 +1537,7 @@ function kontoOeffnen() {
   klassenbuchMenueAnpassen();
   fehlzeitenMenueAnpassen();
   hausaufgabenMenueAnpassen();
+  etMenueAnpassen();             // P7b-1
   ueberallZuruecksetzen();
   kontoFehler("");
   if (typeof konto.showModal === "function") { if (!konto.open) konto.showModal(); }
@@ -1612,6 +1650,8 @@ el("aktualisieren").addEventListener("click", () => {
   if (fehlzeitenOffen()) { fzAktualisieren(); return; }
   if (hausaufgabenOffen()) { haLaden(); return; }
   if (sekretariatOffen()) { skAktualisieren(); return; }   // P7a
+  if (themenOffen()) { thLaden(); return; }                // P7b-1
+  if (istEltern()) { etAktualisieren(); return; }          // P7b-1: Kinder und Bereich neu
   ladeAuswahl();
   ladeWoche();
 });
@@ -1789,6 +1829,7 @@ async function start() {
   hausaufgabenInit();
   eintraegeInit();
   meldungenInit();      // P7a
+  elternInit();         // P7b-1
   einstellungenInit();
   jahresablaufInit();   // P4a
   archivInit();         // P5c-1

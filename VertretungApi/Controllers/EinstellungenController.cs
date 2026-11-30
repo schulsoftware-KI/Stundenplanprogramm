@@ -201,6 +201,37 @@ public class EinstellungenController : ControllerBase
                 return K.AlsSchalter(roh, true)
                     ? "an – ohne zweiten Faktor ist nach dem Passwort nur dessen Einrichtung möglich"
                     : "aus – freiwillig (Kontomenü → „Zweiter Faktor…“)";
+            // P7b-1 (361): Schüler – Standard an (wie bisher)
+            case K.SchuelerHausaufgabenSekI:
+            case K.SchuelerHausaufgabenSekII:
+                return K.AlsSchalter(roh, true) ? "an – Hausaufgaben erscheinen (soweit der Unterricht sie sichtbar schaltet)"
+                                                : "aus – keine Hausaufgaben in der App";
+            case K.SchuelerThemenSekI:
+            case K.SchuelerThemenSekII:
+                return K.AlsSchalter(roh, true) ? "an – Themen erscheinen im Plan, bei den Hausaufgaben und im Reiter „Themen“"
+                                                : "aus – keine Themen in der App";
+            // P7b-1 (149–157, 254, 358): Eltern – Standard aus
+            case K.ElternAn:
+                return K.AlsSchalter(roh, false) ? "an – Codes ausgeben, Eltern richten ihr Konto selbst ein"
+                                                 : "aus – keine Elternkonten nutzbar";
+            case K.ElternPlanSekI:
+            case K.ElternPlanSekII:
+            case K.ElternFehlzeitenSekI:
+            case K.ElternFehlzeitenSekII:
+                return K.AlsSchalter(roh, false) ? "an – Eltern sehen diesen Bereich" : "aus – Eltern sehen diesen Bereich nicht";
+            case K.ElternHausaufgabenSekI:
+            case K.ElternHausaufgabenSekII:
+            case K.ElternThemenSekI:
+            case K.ElternThemenSekII:
+                return K.AlsSchalter(roh, false)
+                    ? "an – Eltern sehen diesen Bereich, wenn auch das Kind ihn sieht (Karte „Schüler“)"
+                    : "aus – Eltern sehen diesen Bereich nicht";
+            case K.ElternKontenJeKind:
+            case K.ElternCodeTage:
+                return K.Text(d, K.AlsZahl(roh, K.StandardZahl(d.Schluessel)).ToString(CultureInfo.InvariantCulture));
+            case K.ElternCodesSekretariat:
+                return K.AlsSchalter(roh, false) ? "an – auch das Sekretariat gibt Codes aus"
+                                                 : "aus – Codes nur durch Klassenleitung, Stufenkoordination und Admin";
             default:
                 int zahl = d.Schluessel switch
                 {

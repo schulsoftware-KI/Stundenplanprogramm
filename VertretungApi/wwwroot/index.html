@@ -94,6 +94,37 @@
       <button id="pwVergessen" class="textknopf" type="button" aria-expanded="false" aria-controls="pwVergessenText">Passwort vergessen?</button>
       <p id="pwVergessenText" class="hinweis pw-vergessen" hidden>Ein neues Startpasswort bekommst du von deiner
         Klassenleitung bzw. Stufenkoordination, Lehrkräfte vom Admin. Per E-Mail geht das nicht.</p>
+      <!-- P7b-1 (149, 151): nur, wenn die Schule den Elternzugang anbietet -->
+      <button id="etEinrichtenLink" class="textknopf et-einrichten-link" type="button" hidden>Elternzugang einrichten</button>
+    </form>
+
+    <!-- P7b-1 (151): Elternkonto mit dem Code der Schule einrichten (ohne Anmeldung) -->
+    <form id="etEinrichtenForm" class="karte" novalidate hidden>
+      <h2 class="karte-titel">Elternzugang einrichten</h2>
+      <p class="hinweis">Den Code bekommen Sie von der Klassenleitung bzw. Stufenkoordination Ihres Kindes. Er gilt einmal.
+        Benutzername und Passwort wählen Sie selbst.</p>
+      <p id="etEProbe" class="hinweis warnung-leise" hidden><strong>Probebetrieb:</strong> Bitte keinen echten Namen als
+        Benutzernamen wählen (z. B. „eltern-test-3“).</p>
+      <label class="feld" for="etECode">Code</label>
+      <input id="etECode" class="eingabe et-code" type="text" autocomplete="off" autocapitalize="characters"
+             autocorrect="off" spellcheck="false" maxlength="20" placeholder="XXXX-XXXX-XXXX" enterkeyhint="next" />
+      <label class="feld" for="etEName">Benutzername</label>
+      <input id="etEName" class="eingabe" type="text" name="username" autocomplete="username" autocapitalize="none"
+             autocorrect="off" spellcheck="false" maxlength="40" enterkeyhint="next" aria-describedby="etENameRegel" />
+      <p id="etENameRegel" class="kleingedruckt ohne-einzug">2 bis 40 Zeichen: Buchstaben a–z, Ziffern und . - _ (keine
+        Umlaute, keine Leerzeichen).</p>
+      <label class="feld" for="etEPasswort">Passwort</label>
+      <div class="passwort">
+        <input id="etEPasswort" type="password" autocomplete="new-password" enterkeyhint="next" aria-describedby="etEPwRegel" />
+        <button id="etEZeigen" class="textknopf klein" type="button" aria-controls="etEPasswort" aria-pressed="false">Anzeigen</button>
+      </div>
+      <p id="etEPwRegel" class="regel">Mindestens 10 Zeichen. Am besten mehrere Wörter. Nicht der eigene Name, keine bekannten
+        Passwörter wie „passwort123“.</p>
+      <label class="feld" for="etEPasswort2">Passwort wiederholen</label>
+      <input id="etEPasswort2" type="password" autocomplete="new-password" enterkeyhint="go" />
+      <p id="etEFehler" class="fehler" role="alert" hidden></p>
+      <button id="etESenden" class="hauptknopf" type="submit">Konto einrichten</button>
+      <button id="etEZurueck" class="textknopf" type="button">Zurück zur Anmeldung</button>
     </form>
 
     <!-- P6a (Entscheidung 225): zweiter Schritt bei einem Konto mit zweitem Faktor -->
@@ -258,6 +289,7 @@
             <option value="Klassenlehrer">Klassenleitung</option>
             <option value="Stufenkoordination">Stufenkoordination</option>
             <option value="Sekretariat">Sekretariat</option>
+            <option value="Eltern">Eltern</option>
           </select>
           <label for="kFilter" class="vh">Status</label>
           <select id="kFilter" class="eingabe">
@@ -878,6 +910,37 @@
     </div>
   </main>
 
+  <!-- P7b-1 (156): Eltern – Kinder-Umschalter und Reiter (über dem Plan bzw. dem Bereich #eltern, eltern.js) -->
+  <nav id="etKopf" class="et-kopf" aria-label="Kind und Bereich" hidden>
+    <div class="et-kind">
+      <label class="vh" for="etKind">Kind</label>
+      <select id="etKind" class="eingabe" hidden></select>
+      <p id="etKindName" class="et-kind-name" hidden></p>
+    </div>
+    <div id="etReiter" class="modi et-reiter" role="tablist" aria-label="Bereich"></div>
+  </nav>
+
+  <!-- P7b-1: Eltern – Fehlzeiten, Hausaufgaben, Themen des Kindes bzw. Hinweise (Plan: #inhalt) -->
+  <main id="eltern" class="verwaltung eltern" hidden>
+    <p id="etFehler" class="fehler" role="alert" hidden></p>
+    <div id="etHinweis" class="karte sk-aus et-hinweis" role="status" hidden></div>
+    <p id="etInfo" class="such-info" role="status"></p>
+    <div id="etBereich" class="et-bereich"></div>
+  </main>
+
+  <!-- P7b-1 (361): Themen der eigenen Stunden (Schülerkonto) -->
+  <main id="themen" class="verwaltung themen" hidden>
+    <div class="verw-kopf">
+      <button id="thZurueck" class="textknopf" type="button">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span>Zum Plan</span>
+      </button>
+    </div>
+    <p id="thInfo" class="such-info" role="status"></p>
+    <p id="thFehler" class="fehler" role="alert" hidden></p>
+    <div id="thListe" class="th-liste"></div>
+  </main>
+
   <main id="inhalt" hidden>
     <button id="haLeiste" class="ha-leiste" type="button" hidden>
       <span class="ha-leiste-text">Hausaufgaben</span>
@@ -947,6 +1010,8 @@
     <button id="meinPlan" class="menuepunkt" type="button">Mein Plan</button>
     <button id="kbGruppenKnopf" class="menuepunkt" type="button" hidden>Meine Gruppen</button>
     <button id="haKnopf" class="menuepunkt" type="button" hidden>Hausaufgaben</button>
+    <button id="thKnopf" class="menuepunkt" type="button" hidden>Themen</button>
+    <button id="etKindKnopf" class="menuepunkt" type="button" aria-haspopup="dialog" hidden>Kind hinzufügen</button>
     <button id="fzKnopf" class="menuepunkt" type="button" hidden>Klassenbuch</button>
     <button id="kontenKnopf" class="menuepunkt" type="button" hidden>Konten verwalten</button>
     <button id="esKnopf" class="menuepunkt" type="button" hidden>Einstellungen</button>
@@ -1175,6 +1240,31 @@
   <dialog id="mlDialog" class="fenster" aria-labelledby="mlDialogTitel">
     <h2 id="mlDialogTitel" class="karte-titel">Meldung eintragen</h2>
     <div id="mlDialogForm" class="ml-form"></div>
+  </dialog>
+
+  <!-- P7b-1 (151, 155, 358): „Elternzugang…“ beim Schüler – Codes, verknüpfte Elternkonten (eltern.js) -->
+  <dialog id="etDialog" class="fenster et-dialog" aria-labelledby="etDialogTitel">
+    <h2 id="etDialogTitel" class="karte-titel">Elternzugang</h2>
+    <p id="etDialogWer" class="pd-was"></p>
+    <div id="etDialogInhalt" class="et-dialog-inhalt"></div>
+    <p id="etDialogFehler" class="fehler klein" role="alert" hidden></p>
+    <button id="etDialogZu" class="menuepunkt schliessen" type="button">Schließen</button>
+  </dialog>
+
+  <!-- P7b-1 (151): Eltern – weiteres Kind mit einem Code verknüpfen -->
+  <dialog id="etKindDialog" class="fenster" aria-labelledby="etKindTitel">
+    <form id="etKindForm" novalidate>
+      <h2 id="etKindTitel" class="karte-titel">Kind hinzufügen</h2>
+      <p class="kleingedruckt ohne-einzug">Für jedes Kind gibt die Schule einen eigenen Code aus. Er gilt einmal.</p>
+      <label class="feld" for="etKindCode">Code</label>
+      <input id="etKindCode" class="eingabe et-code" type="text" autocomplete="off" autocapitalize="characters"
+             autocorrect="off" spellcheck="false" maxlength="20" placeholder="XXXX-XXXX-XXXX" enterkeyhint="go" />
+      <p id="etKindFehler" class="fehler klein" role="alert" hidden></p>
+      <div class="knopfreihe">
+        <button id="etKindSenden" class="hauptknopf" type="submit">Hinzufügen</button>
+        <button id="etKindAbbrechen" class="textknopf" type="button">Abbrechen</button>
+      </div>
+    </form>
   </dialog>
 
   <!-- P6b (Entscheidungen 234, 235): Auskunft nach Art. 15 DSGVO – nur Admin -->
@@ -1449,6 +1539,7 @@
   <script src="hausaufgaben.js"></script>
   <script src="eintraege.js"></script>
   <script src="meldungen.js"></script>
+  <script src="eltern.js"></script>
   <script src="einstellungen.js"></script>
   <script src="jahresablauf.js"></script>
   <script src="archiv.js"></script>

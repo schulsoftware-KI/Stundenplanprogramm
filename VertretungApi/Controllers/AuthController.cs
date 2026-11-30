@@ -23,7 +23,9 @@ namespace VertretungApi.Controllers;
 //    POST api/auth/ueberall-abmelden       – eigene Tokens auf allen Geräten ungültig machen
 //    POST api/auth/abmelden/{benutzername} – dasselbe für ein anderes Konto (Admin)
 //    POST api/auth/passwort                – eigenes Passwort ändern (Schritt 5) -> neues JWT
-//    POST api/auth/seed-konten             – Testkonten anlegen (X-Api-Key, nur Entwicklung)
+//    POST api/auth/seed-konten             – Testkonten anlegen (X-Api-Key, nur Entwicklung); seit P7b-1 auch „eltern“
+//  P7b-1: optionen meldet „elternZugang“ (Link auf der Anmeldeseite), me für Schülerkonten „schueler“ (Hausaufgaben/Themen
+//  sichtbar). Elternkonten entstehen ohne Anmeldung über api/eltern/einrichten (ElternController).
 //  Zweiter Faktor einrichten/ausschalten: ZweiterFaktorController (api/auth/zweiter-faktor).
 //
 //  Schritt 5: Gesperrte Konten können sich nicht anmelden. Konten mit Startpasswort bzw.
@@ -97,7 +99,9 @@ public class AuthController : ControllerBase
             // P4a (221): Testdatum der Entwicklung (Band in der App); im Echtbetrieb immer null.
             testdatum = Testdatum.Wert,
             // PB-1a (299 c): Probebetrieb – Band „Probebetrieb – nur Testdaten“, auch vor der Anmeldung
-            probebetrieb = Betrieb.Probebetrieb
+            probebetrieb = Betrieb.Probebetrieb,
+            // P7b-1 (149): Link „Elternzugang einrichten“ auf der Anmeldeseite
+            elternZugang = (await _einst.ElternAsync(_db)).An
         });
     }
 
@@ -284,14 +288,28 @@ public class AuthController : ControllerBase
 
     [Authorize]
     [HttpGet("me")]
-    public IActionResult Me() => Ok(new
+    public async Task<IActionResult> Me() => Ok(new
     {
         benutzername = User.Identity?.Name,
         rolle = User.FindFirst(ClaimTypes.Role)?.Value,
         lehrerKuerzel = Rollen.Kuerzel(User),
         mussPasswortAendern = User.HasClaim(Rollen.PasswortPflichtClaim, "1"),
-        faktorEinrichten = User.FindFirst(Rollen.FaktorPflichtClaim)?.Value   // P6a: „einrichten“ | „neu“ | null
+        faktorEinrichten = User.FindFirst(Rollen.FaktorPflichtClaim)?.Value,   // P6a: „einrichten“ | „neu“ | null
+        schueler = await SchuelerSichtAsync()                                 // P7b-1 (361): nur Schülerkonten
     });
+
+    /// <summary>P7b-1 (361): Was das Schülerkonto sieht (Hausaufgaben, Themen – Schalter für Sek I bzw. Sek II); sonst null.</summary>
+    private async Task<object?> SchuelerSichtAsync()
+    {
+        if (!User.IsInRole(Rollen.Schueler) || Rollen.BenutzerId(User) is not int id) return null;
+        var sid = await _db.Benutzer.AsNoTracking().Where(b => b.Id == id).Select(b => b.SchuelerId).FirstOrDefaultAsync();
+        if (sid is not int schuelerId) return null;
+        var stufe = await _db.Schueler.AsNoTracking().Where(x => x.Id == schuelerId).Select(x => x.Stufe).FirstOrDefaultAsync();
+        if (stufe == null) return null;
+        var sicht = await _einst.SchuelerAsync(_db);
+        bool sekII = FehlzeitenService.IstOberstufe(stufe);
+        return new { hausaufgaben = sicht.Hausaufgaben(sekII), themen = sicht.Themen(sekII) };
+    }
 
     /// <summary>Meldet das eigene Konto auf allen Geräten ab (auch auf diesem).</summary>
     [Authorize]
@@ -351,6 +369,7 @@ public class AuthController : ControllerBase
             ("koQ1",  "ko123",     BenutzerRolle.Stufenkoordination, "L2", "Q1"),   // Schritt 5
             ("sek",   "sek123",    BenutzerRolle.Sekretariat, null, null),             // P7a (Schalter Sekretariat.An und Faktor-Pflicht beachten)
         };
+        // P7b-1: dazu unten „eltern“ / „eltern123“ (Rolle Eltern, verknüpft mit den Kindern von s05A und sQ1)
 
         var ergebnis = new List<object>();
         string aktuellesJahr = await _einst.AktuellesSchuljahrAsync(_db);   // P5a (219): Zuständigkeit im aktuellen Schuljahr
@@ -438,6 +457,44 @@ public class AuthController : ControllerBase
         }
 
         await _db.SaveChangesAsync();
+
+        // P7b-1: Testkonto für Eltern („eltern“), verknüpft mit den Kindern von s05A (Sek I) und sQ1 (Sek II). Die Schalter
+        // der Karte „Eltern“ bleiben aus (Standard) – zum Ausprobieren in den Einstellungen einschalten.
+        var eltern = await _db.Benutzer.FirstOrDefaultAsync(b => b.Benutzername == "eltern");
+        bool elternNeu = eltern == null;
+        if (eltern == null)
+        {
+            eltern = new Benutzer
+            {
+                Benutzername = "eltern", PasswortHash = PasswortHasher.Hash("eltern123"), Rolle = BenutzerRolle.Eltern,
+                AngelegtAm = DateTime.UtcNow
+            };
+            _db.Benutzer.Add(eltern);
+            await _db.SaveChangesAsync();
+        }
+        else if (eltern.Rolle != BenutzerRolle.Eltern)
+        {
+            eltern.Rolle = BenutzerRolle.Eltern;
+            eltern.LehrerKuerzel = null;
+            eltern.SchuelerId = null;
+            eltern.Zustaendig = null;
+            eltern.ZustaendigSchuljahr = null;
+            eltern.SicherheitsStempel = NeuerStempel();
+        }
+        var kinder = new List<string>();
+        foreach (var gruppe in new[] { "05A", "Q1" })
+        {
+            var kind = await FindePseudoSchueler(gruppe);
+            if (kind == null) continue;
+            if (!await _db.ElternVerknuepfungen.AnyAsync(v => v.ElternKontoId == eltern.Id && v.SchuelerId == kind.Id))
+                _db.ElternVerknuepfungen.Add(new ElternVerknuepfung
+                {
+                    ElternKontoId = eltern.Id, SchuelerId = kind.Id, Seit = DateTime.UtcNow, IstPseudo = true
+                });
+            kinder.Add($"{kind.Vorname} {kind.Nachname} ({gruppe}, Id {kind.Id})");
+        }
+        await _db.SaveChangesAsync();
+        ergebnis.Add(new { Name = "eltern", rolle = "Eltern", angelegt = elternNeu, kinder });
         return Ok(ergebnis);
     }
 

@@ -14,7 +14,8 @@ namespace VertretungApi.Services;
 //  („Nicht erfasst“ anderer Lehrkräfte, Abwesenheitsgründe der Vertretungen) – nicht eigene Daten, Pläne von Klassen
 //  und Lehrkräften, Hausaufgaben und Themen, Downloads (eigenes Protokoll). Die Ansichten stehen im Katalog unten;
 //  P7 ergänzt Ansichten mit der Rolle „Eltern“ (238). P7a: Schülersuche des Sekretariats, Listen „Meldungen“ und „Heute
-//  eingetragen“ (Rolle „Sekretariat“ bzw. Leitung).
+//  eingetragen“ (Rolle „Sekretariat“ bzw. Leitung). P7b-1: Plan, Fehlzeiten, Hausaufgaben und Themen eines Kindes durch
+//  Eltern (Rolle „Eltern“ – nicht die eigenen Daten des Kontos), „Elternzugang…“ beim Schüler.
 //
 //  Zusammengefasst (232): je Tag, Konto, Ansicht, Schüler und Gegenstand EIN Eintrag mit Anzahl, erster und letzter
 //  Uhrzeit. Der Gegenstand ist lesbar und ohne Namen („Schüler-Id 12 (05A)“, „Klasse 05A“, „Stunde 18.11.2026, 3. ·
@@ -55,6 +56,9 @@ public static class LeseAnsichten
     public const string MeldungSuche = "MeldungSuche";       // P7a: Schülersuche des Sekretariats
     public const string MeldungenKlasse = "MeldungenKlasse"; // P7a: Liste „Meldungen“ der Klassenleitung
     public const string MeldungenHeute = "MeldungenHeute";   // P7a: „Heute eingetragen“
+    public const string HausaufgabenSchueler = "HausaufgabenSchueler";   // P7b-1: Hausaufgaben eines Kindes (Eltern)
+    public const string ThemenSchueler = "ThemenSchueler";               // P7b-1 (361): Themen eines Kindes (Eltern)
+    public const string Elternzugang = "Elternzugang";                   // P7b-1 (155): verknüpfte Elternkonten eines Schülers
 
     public static readonly IReadOnlyList<LeseAnsichtDef> Alle = new[]
     {
@@ -81,6 +85,11 @@ public static class LeseAnsichten
         new LeseAnsichtDef(MeldungSuche, "Schülersuche (Fehlmeldung)", true),
         new LeseAnsichtDef(MeldungenKlasse, "Meldungen einer Klasse bzw. Stufe", true),
         new LeseAnsichtDef(MeldungenHeute, "Heute eingetragene Meldungen", true),
+        // P7b-1: Eltern sehen Plan (PlanSchueler) und Fehlzeiten (FehlzeitenSchueler) ihres Kindes wie oben (Rolle „Eltern“),
+        // dazu Hausaufgaben und Themen; „Elternzugang…“ beim Schüler (Leitung, Sekretariat) zeigt die verknüpften Konten.
+        new LeseAnsichtDef(HausaufgabenSchueler, "Hausaufgaben eines Schülers", false),
+        new LeseAnsichtDef(ThemenSchueler, "Themen eines Schülers", false),
+        new LeseAnsichtDef(Elternzugang, "Elternzugang eines Schülers (verknüpfte Konten)", false),
     };
 
     private static readonly Dictionary<string, LeseAnsichtDef> NachId = Alle.ToDictionary(a => a.Id, StringComparer.Ordinal);

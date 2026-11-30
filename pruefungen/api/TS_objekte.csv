@@ -2,7 +2,8 @@
 # Berechtigte, Export nicht mehr als die Ansicht (46), schreibende Faelle. Erklaerung: LIESMICH.md. Nur ASCII, kein Semikolon im Koerper.
 # Zugaenge: admin | lehrer (L1) | klassenltg (kl05A: Kuerzel L1, Klasse 05A) | stufenkoord (koQ1: Kuerzel L2, Stufe Q1) |
 #           schueler_si (s05A) | schueler_sii (sQ1) | lehrer3 (L3) | lehrer4 (L4) - L3 und L4 legt TS.ps1 als admin an |
-#           sekretariat (sek, P7a: sieht nur api/meldungen - alle anderen Zeilen 403 durch die Mittelschicht).
+#           sekretariat (sek, P7a: sieht nur api/meldungen - alle anderen Zeilen 403 durch die Mittelschicht) |
+#           eltern (Konto eltern, P7b-1: verknuepft mit {kind} und {kind_stufe} - sieht nur api/eltern, sonst 403).
 # Feld: Status [Pruefungen]. Status: 200 (2xx) | 400 | 401 | 403 (Tor, ohne Text) | 403A (in der Aktion, mit Text) | 404 | 409 |
 #   - (nicht ausfuehren)
 # Pruefungen (nur bei 2xx, mit Leerzeichen getrennt; im Feld nur fuer diesen Zugang, in "pruefung" fuer alle):
@@ -14,121 +15,170 @@
 #   csv-wie:pfad        CSV enthaelt genau die Schueler der Ansicht pfad (gleicher Zugang)
 # Platzhalter: Objekte aus TS_daten.json ("objekte"), dazu {schueler} {schueler2} {schueler_fremd} {schueler_stufe} {konto}
 #   {konto_fremd} {konto_stufe} {fz} {fz_fremd} {fz_stufe} {meldung} {meldung_fremd} {meldung_stufe} {schueler_q} (aus dem Lauf)
-#   und je Zugang {ich} (Kuerzel) {zust} {ich_schueler}.
-# ort: beide = auch im lesenden Lauf gegen den Testserver (nur GET; Zugaenge lehrer, klassenltg, schueler_si, sekretariat) | lokal.
+#   und je Zugang {ich} (Kuerzel) {zust} {ich_schueler}. P7b-1: {kind} {kind_stufe} {kind_fremd} {verkn} {verkn_stufe}
+#   {konto_eltern} (Abschnitt G).
+# ort: beide = auch im lesenden Lauf gegen den Testserver (nur GET; Zugaenge lehrer, klassenltg, schueler_si, sekretariat, eltern)
+#   | lokal.
 # Lesende Zeilen laufen zuerst, schreibende (PUT/POST/DELETE) danach in dieser Reihenfolge - nur lokal.
-methode;pfad;koerper;admin;lehrer;klassenltg;stufenkoord;schueler_si;schueler_sii;lehrer3;lehrer4;sekretariat;ort;pruefung;hinweis
+methode;pfad;koerper;admin;lehrer;klassenltg;stufenkoord;schueler_si;schueler_sii;lehrer3;lehrer4;sekretariat;eltern;ort;pruefung;hinweis
 # --- A. Eigene und fremde Klasse/Stufe (KL nur 05A, SK nur Q1) ---
-GET;api/fehlzeiten/klasse/{klasse};;200;403A;200;403A;403;403;403A;403A;403;beide;alle:schueler.klasse={klasse};Fehlzeiten der eigenen Klasse
-GET;api/fehlzeiten/klasse/{klasse_fremd};;200;403A;403A;403A;403;403;403A;403A;403;beide;;fremde Klasse
-GET;api/fehlzeiten/klasse/{stufe};;200;403A;403A;200;403;403;403A;403A;403;lokal;;Stufe - nur SK der Stufe
-GET;api/fehlzeiten/offen/{klasse};;200;403A;200;403A;403;403;403A;403A;403;beide;;offene Faelle der eigenen Klasse
-GET;api/fehlzeiten/offen/{klasse_fremd};;200;403A;403A;403A;403;403;403A;403A;403;beide;;fremde Klasse
-GET;api/fehlzeiten/offen/{stufe};;200;403A;403A;200;403;403;403A;403A;403;lokal;;Stufe
-GET;api/eintraege/klasse/{klasse};;200;403A;200;403A;403;403;403A;403A;403;beide;;Eintraege der eigenen Klasse
-GET;api/eintraege/klasse/{klasse_fremd};;200;403A;403A;403A;403;403;403A;403A;403;beide;;fremde Klasse
-GET;api/eintraege/klasse/{stufe};;200;403A;403A;200;403;403;403A;403A;403;lokal;;Stufe
-GET;api/berichte/unterrichte?klasse={klasse};;200;403A;200;403A;403;403;403A;403A;403;beide;;Auswahl Kursheft der eigenen Klasse
-GET;api/berichte/unterrichte?klasse={klasse_fremd};;200;403A;403A;403A;403;403;403A;403A;403;beide;;fremde Klasse
-GET;api/berichte/unterrichte?klasse={stufe};;200;403A;403A;200;403;403;403A;403A;403;lokal;;Stufe
-GET;api/fehlzeiten/nicht-erfasst?ansicht=zustaendig&klasse={klasse_fremd};;403A;403A;200 alle:stunden.klassen={zust};200 alle:stunden.klassen={zust};403;403;403A;403A;403;beide;;nur die eigene Zustaendigkeit - der Filter klasse aendert daran nichts
-GET;api/fehlzeiten/nicht-erfasst?ansicht=ich&lehrer={lehrer_fremd};;403A;200;200;200;403;403;200;200;403;beide;alle:stunden.lehrer={ich};nur eigene Stunden - der Filter lehrer aendert daran nichts
-GET;api/fehlzeiten/nicht-erfasst?ansicht=alle&klasse={klasse_fremd};;200;403A;403A;403A;403;403;403A;403A;403;beide;alle:stunden.klassen={klasse_fremd};nur Admin
-GET;api/fehlzeiten/schueler/{schueler};;200 anzahl:eintraege=1 anzahl:entschuldigungen=1;200 json:nurEigeneStunden=true anzahl:eintraege=1 anzahl:entschuldigungen=0;200 json:nurEigeneStunden=false anzahl:entschuldigungen=1;200 json:nurEigeneStunden=true anzahl:eintraege=0 anzahl:entschuldigungen=0;403;403;200 json:nurEigeneStunden=true anzahl:eintraege=0;200 json:nurEigeneStunden=true anzahl:eintraege=0;403;lokal;;Einzelansicht: Lehrkraft nur Eintraege eigener Stunden, Entschuldigungen nur Leitung (Befund B8)
-GET;api/fehlzeiten/schueler/{schueler_fremd};;200 anzahl:eintraege=1;200 json:nurEigeneStunden=true anzahl:eintraege=0;200 json:nurEigeneStunden=true anzahl:eintraege=0;200 json:nurEigeneStunden=true anzahl:eintraege=0;403;403;200 json:nurEigeneStunden=true anzahl:eintraege=0;200 json:nurEigeneStunden=true anzahl:eintraege=1 anzahl:entschuldigungen=0;403;lokal;;Kind der fremden Klasse: KL sieht nur Eintraege eigener Stunden (B4: Liste ja, Fehlzeiten nein)
-GET;api/konten;;200;403;200 alle:konten.klasse={zust} alle:konten.rolle=Schueler;200 alle:konten.klasse={zust} alle:konten.rolle=Schueler;403;403;403;403;403;beide;;KL/SK nur Schuelerkonten ihrer Zustaendigkeit
-GET;api/konten/{konto};;200;403;200;403A;403;403;403;403;403;beide;;Schuelerkonto der eigenen Klasse (s05A)
-GET;api/konten/{konto_fremd};;200;403;403A;403A;403;403;403;403;403;lokal;;Schuelerkonto der fremden Klasse (s07A)
-GET;api/konten/{konto_stufe};;200;403;403A;200;403;403;403;403;403;lokal;;Schuelerkonto der Stufe (sQ1)
+GET;api/fehlzeiten/klasse/{klasse};;200;403A;200;403A;403;403;403A;403A;403;403;beide;alle:schueler.klasse={klasse};Fehlzeiten der eigenen Klasse
+GET;api/fehlzeiten/klasse/{klasse_fremd};;200;403A;403A;403A;403;403;403A;403A;403;403;beide;;fremde Klasse
+GET;api/fehlzeiten/klasse/{stufe};;200;403A;403A;200;403;403;403A;403A;403;403;lokal;;Stufe - nur SK der Stufe
+GET;api/fehlzeiten/offen/{klasse};;200;403A;200;403A;403;403;403A;403A;403;403;beide;;offene Faelle der eigenen Klasse
+GET;api/fehlzeiten/offen/{klasse_fremd};;200;403A;403A;403A;403;403;403A;403A;403;403;beide;;fremde Klasse
+GET;api/fehlzeiten/offen/{stufe};;200;403A;403A;200;403;403;403A;403A;403;403;lokal;;Stufe
+GET;api/eintraege/klasse/{klasse};;200;403A;200;403A;403;403;403A;403A;403;403;beide;;Eintraege der eigenen Klasse
+GET;api/eintraege/klasse/{klasse_fremd};;200;403A;403A;403A;403;403;403A;403A;403;403;beide;;fremde Klasse
+GET;api/eintraege/klasse/{stufe};;200;403A;403A;200;403;403;403A;403A;403;403;lokal;;Stufe
+GET;api/berichte/unterrichte?klasse={klasse};;200;403A;200;403A;403;403;403A;403A;403;403;beide;;Auswahl Kursheft der eigenen Klasse
+GET;api/berichte/unterrichte?klasse={klasse_fremd};;200;403A;403A;403A;403;403;403A;403A;403;403;beide;;fremde Klasse
+GET;api/berichte/unterrichte?klasse={stufe};;200;403A;403A;200;403;403;403A;403A;403;403;lokal;;Stufe
+GET;api/fehlzeiten/nicht-erfasst?ansicht=zustaendig&klasse={klasse_fremd};;403A;403A;200 alle:stunden.klassen={zust};200 alle:stunden.klassen={zust};403;403;403A;403A;403;403;beide;;nur die eigene Zustaendigkeit - der Filter klasse aendert daran nichts
+GET;api/fehlzeiten/nicht-erfasst?ansicht=ich&lehrer={lehrer_fremd};;403A;200;200;200;403;403;200;200;403;403;beide;alle:stunden.lehrer={ich};nur eigene Stunden - der Filter lehrer aendert daran nichts
+GET;api/fehlzeiten/nicht-erfasst?ansicht=alle&klasse={klasse_fremd};;200;403A;403A;403A;403;403;403A;403A;403;403;beide;alle:stunden.klassen={klasse_fremd};nur Admin
+GET;api/fehlzeiten/schueler/{schueler};;200 anzahl:eintraege=1 anzahl:entschuldigungen=1;200 json:nurEigeneStunden=true anzahl:eintraege=1 anzahl:entschuldigungen=0;200 json:nurEigeneStunden=false anzahl:entschuldigungen=1;200 json:nurEigeneStunden=true anzahl:eintraege=0 anzahl:entschuldigungen=0;403;403;200 json:nurEigeneStunden=true anzahl:eintraege=0;200 json:nurEigeneStunden=true anzahl:eintraege=0;403;403;lokal;;Einzelansicht: Lehrkraft nur Eintraege eigener Stunden, Entschuldigungen nur Leitung (Befund B8)
+GET;api/fehlzeiten/schueler/{schueler_fremd};;200 anzahl:eintraege=1;200 json:nurEigeneStunden=true anzahl:eintraege=0;200 json:nurEigeneStunden=true anzahl:eintraege=0;200 json:nurEigeneStunden=true anzahl:eintraege=0;403;403;200 json:nurEigeneStunden=true anzahl:eintraege=0;200 json:nurEigeneStunden=true anzahl:eintraege=1 anzahl:entschuldigungen=0;403;403;lokal;;Kind der fremden Klasse: KL sieht nur Eintraege eigener Stunden (B4: Liste ja, Fehlzeiten nein)
+GET;api/konten;;200;403;200 alle:konten.klasse={zust} alle:konten.rolle=Schueler;200 alle:konten.klasse={zust} alle:konten.rolle=Schueler;403;403;403;403;403;403;beide;;KL/SK nur Schuelerkonten ihrer Zustaendigkeit
+GET;api/konten/{konto};;200;403;200;403A;403;403;403;403;403;403;beide;;Schuelerkonto der eigenen Klasse (s05A)
+GET;api/konten/{konto_fremd};;200;403;403A;403A;403;403;403;403;403;403;lokal;;Schuelerkonto der fremden Klasse (s07A)
+GET;api/konten/{konto_stufe};;200;403;403A;200;403;403;403;403;403;403;lokal;;Schuelerkonto der Stufe (sQ1)
 # --- B. Eigener und fremder Unterricht ---
-GET;api/klassenbuch/stunde?datum={datum}&stunde={stunde}&unr={unr}&lehrer={lehrer};;200;200;200;403A;403;403;403A;403A;403;lokal;;eigene Stunde von L1 (05A)
-GET;api/klassenbuch/stunde?datum={datum_kl}&stunde={stunde_kl}&unr={unr_kl}&lehrer={lehrer_kl};;200;403A;200;403A;403;403;403A;200;403;beide;;andere Lehrkraft in der Klasse der KL
-GET;api/klassenbuch/stunde?datum={datum_fremd}&stunde={stunde_fremd}&unr={unr_fremd}&lehrer={lehrer_fremd};;200;403A;403A;403A;403;403;403A;200;403;beide;;Stunde in der fremden Klasse
-GET;api/klassenbuch/stunde?datum={datum_stufe}&stunde={stunde_stufe}&unr={unr_stufe}&lehrer={lehrer_stufe};;200;403A;403A;200;403;403;403A;200;403;lokal;;Kursstunde der Stufe
-GET;api/klassenbuch/stunde?datum={heute}&stunde=3&unr=102&lehrer=L1;;200;200;200;403A;403;403;200;403A;403;lokal;kein-grund !T:Dienstbefreiung;L1 wird von L3 vertreten - L3 darf das Blatt, sieht aber keinen Grund
-GET;api/klassenbuch/stunde?datum={heute}&stunde=1&unr=103&lehrer=L3;;200;403A;403A;403A;403;403;200;200;403;lokal;kein-grund !T:Fortbildung;L3 wird von L4 vertreten
-GET;api/klassenbuch/stunde/historie?datum={datum_fremd}&stunde={stunde_fremd}&unr={unr_fremd}&lehrer={lehrer_fremd};;200;403A;403A;403A;403;403;403A;200;403;beide;;Verlauf wie Stundenblatt
-GET;api/eintraege/stunde?datum={datum_fremd}&stunde={stunde_fremd}&unr={unr_fremd}&lehrer={lehrer_fremd};;200;403A;403A;403A;403;403;403A;200;403;beide;;Eintraege wie Stundenblatt
-GET;api/eintraege/stunde?datum={datum_kl}&stunde={stunde_kl}&unr={unr_kl}&lehrer={lehrer_kl};;200;403A;200;403A;403;403;403A;200;403;beide;;
-GET;api/klassenbuch/themen?unr={unr_kl}&lehrer={lehrer_kl};;200;403A;403A;403A;403;403;403A;200;403;beide;;Themenliste nur Lehrkraft des Unterrichts (auch nicht KL - Befund B7)
-GET;api/klassenbuch/themen?unr={unr_fremd}&lehrer={lehrer_fremd};;200;403A;403A;403A;403;403;403A;200;403;beide;;
-GET;api/klassenbuch/themen?unr={unr_fremd}&lehrer={ich};;-;404;404;404;-;-;404;200;403;beide;;fremde UNr mit eigenem Kuerzel - kein Unterricht, keine Daten
-GET;api/fehlzeiten/unterricht?unr={unr_kl}&lehrer={lehrer_kl};;200;403A;403A;403A;403;403;403A;200;403;beide;;Liste eines Unterrichts nur Lehrkraft (Befund B7)
-GET;api/fehlzeiten/unterricht?unr={unr_fremd}&lehrer={lehrer_fremd};;200;403A;403A;403A;403;403;403A;200;403;beide;;
-GET;api/fehlzeiten/unterricht?unr={unr_fremd}&lehrer={ich};;-;404;404;404;-;-;404;200;403;beide;;fremde UNr mit eigenem Kuerzel
-GET;api/eintraege/unterricht?unr={unr_kl}&lehrer={lehrer_kl};;200;403A;403A;403A;403;403;403A;200;403;beide;;
-GET;api/eintraege/unterricht?unr={unr_fremd}&lehrer={lehrer_fremd};;200;403A;403A;403A;403;403;403A;200;403;beide;;
+GET;api/klassenbuch/stunde?datum={datum}&stunde={stunde}&unr={unr}&lehrer={lehrer};;200;200;200;403A;403;403;403A;403A;403;403;lokal;;eigene Stunde von L1 (05A)
+GET;api/klassenbuch/stunde?datum={datum_kl}&stunde={stunde_kl}&unr={unr_kl}&lehrer={lehrer_kl};;200;403A;200;403A;403;403;403A;200;403;403;beide;;andere Lehrkraft in der Klasse der KL
+GET;api/klassenbuch/stunde?datum={datum_fremd}&stunde={stunde_fremd}&unr={unr_fremd}&lehrer={lehrer_fremd};;200;403A;403A;403A;403;403;403A;200;403;403;beide;;Stunde in der fremden Klasse
+GET;api/klassenbuch/stunde?datum={datum_stufe}&stunde={stunde_stufe}&unr={unr_stufe}&lehrer={lehrer_stufe};;200;403A;403A;200;403;403;403A;200;403;403;lokal;;Kursstunde der Stufe
+GET;api/klassenbuch/stunde?datum={heute}&stunde=3&unr=102&lehrer=L1;;200;200;200;403A;403;403;200;403A;403;403;lokal;kein-grund !T:Dienstbefreiung;L1 wird von L3 vertreten - L3 darf das Blatt, sieht aber keinen Grund
+GET;api/klassenbuch/stunde?datum={heute}&stunde=1&unr=103&lehrer=L3;;200;403A;403A;403A;403;403;200;200;403;403;lokal;kein-grund !T:Fortbildung;L3 wird von L4 vertreten
+GET;api/klassenbuch/stunde/historie?datum={datum_fremd}&stunde={stunde_fremd}&unr={unr_fremd}&lehrer={lehrer_fremd};;200;403A;403A;403A;403;403;403A;200;403;403;beide;;Verlauf wie Stundenblatt
+GET;api/eintraege/stunde?datum={datum_fremd}&stunde={stunde_fremd}&unr={unr_fremd}&lehrer={lehrer_fremd};;200;403A;403A;403A;403;403;403A;200;403;403;beide;;Eintraege wie Stundenblatt
+GET;api/eintraege/stunde?datum={datum_kl}&stunde={stunde_kl}&unr={unr_kl}&lehrer={lehrer_kl};;200;403A;200;403A;403;403;403A;200;403;403;beide;;
+GET;api/klassenbuch/themen?unr={unr_kl}&lehrer={lehrer_kl};;200;403A;403A;403A;403;403;403A;200;403;403;beide;;Themenliste nur Lehrkraft des Unterrichts (auch nicht KL - Befund B7)
+GET;api/klassenbuch/themen?unr={unr_fremd}&lehrer={lehrer_fremd};;200;403A;403A;403A;403;403;403A;200;403;403;beide;;
+GET;api/klassenbuch/themen?unr={unr_fremd}&lehrer={ich};;-;404;404;404;-;-;404;200;403;403;beide;;fremde UNr mit eigenem Kuerzel - kein Unterricht, keine Daten
+GET;api/fehlzeiten/unterricht?unr={unr_kl}&lehrer={lehrer_kl};;200;403A;403A;403A;403;403;403A;200;403;403;beide;;Liste eines Unterrichts nur Lehrkraft (Befund B7)
+GET;api/fehlzeiten/unterricht?unr={unr_fremd}&lehrer={lehrer_fremd};;200;403A;403A;403A;403;403;403A;200;403;403;beide;;
+GET;api/fehlzeiten/unterricht?unr={unr_fremd}&lehrer={ich};;-;404;404;404;-;-;404;200;403;403;beide;;fremde UNr mit eigenem Kuerzel
+GET;api/eintraege/unterricht?unr={unr_kl}&lehrer={lehrer_kl};;200;403A;403A;403A;403;403;403A;200;403;403;beide;;
+GET;api/eintraege/unterricht?unr={unr_fremd}&lehrer={lehrer_fremd};;200;403A;403A;403A;403;403;403A;200;403;403;beide;;
 # --- Export nicht mehr als die Ansicht (46): Klassenbuch-PDF, Kursheft, Fehlzeiten-CSV ---
-GET;api/berichte/klassenbuch?klasse={klasse_fremd};;200;403A;403A;403A;403;403;403A;403A;403;beide;typ:application/pdf;Klassenbuch der fremden Klasse
-GET;api/berichte/klassenbuch?klasse={stufe};;200;403A;403A;200;403;403;403A;403A;403;lokal;typ:application/pdf;Stufe
-GET;api/berichte/kursheft?unr={unr}&lehrer={lehrer};;200;200;200;403A;403;403;403A;403A;403;lokal;typ:application/pdf;eigener Unterricht von L1
-GET;api/berichte/kursheft?unr={unr_kl}&lehrer={lehrer_kl};;200;403A;200;403A;403;403;403A;200;403;beide;typ:application/pdf;KL darf das Kursheft eines Unterrichts ihrer Klasse
-GET;api/berichte/kursheft?unr={unr_fremd}&lehrer={lehrer_fremd};;200;403A;403A;403A;403;403;403A;200;403;beide;typ:application/pdf;fremde Klasse
-GET;api/berichte/kursheft?unr={unr_stufe}&lehrer={lehrer_stufe};;200;403A;403A;200;403;403;403A;200;403;lokal;typ:application/pdf;Kurs der Stufe
-GET;api/berichte/kursheft?unr={unr_fremd}&lehrer={ich};;-;404;404;404;-;-;404;200;403;beide;;fremde UNr mit eigenem Kuerzel
-GET;api/berichte/fehlzeiten-csv?klasse={klasse};;200;403A;200;403A;403;403;403A;403A;403;lokal;csv-wie:api/fehlzeiten/klasse/{klasse};CSV = Schueler der Ansicht
-GET;api/berichte/fehlzeiten-csv?klasse={klasse_fremd};;200;403A;403A;403A;403;403;403A;403A;403;beide;;fremde Klasse
-GET;api/berichte/fehlzeiten-csv?klasse={stufe};;200;403A;403A;200;403;403;403A;403A;403;lokal;csv-wie:api/fehlzeiten/klasse/{stufe};
-GET;api/berichte/fehlzeiten-csv?alle=true;;200;403A;403A;403A;403;403;403A;403A;403;beide;typ:text/csv;alle Klassen nur Admin
-GET;api/berichte/fehlzeiten-csv/pruefen?klasse={klasse_fremd};;200;403A;403A;403A;403;403;403A;403A;403;beide;;Vorabpruefung wie CSV
+GET;api/berichte/klassenbuch?klasse={klasse_fremd};;200;403A;403A;403A;403;403;403A;403A;403;403;beide;typ:application/pdf;Klassenbuch der fremden Klasse
+GET;api/berichte/klassenbuch?klasse={stufe};;200;403A;403A;200;403;403;403A;403A;403;403;lokal;typ:application/pdf;Stufe
+GET;api/berichte/kursheft?unr={unr}&lehrer={lehrer};;200;200;200;403A;403;403;403A;403A;403;403;lokal;typ:application/pdf;eigener Unterricht von L1
+GET;api/berichte/kursheft?unr={unr_kl}&lehrer={lehrer_kl};;200;403A;200;403A;403;403;403A;200;403;403;beide;typ:application/pdf;KL darf das Kursheft eines Unterrichts ihrer Klasse
+GET;api/berichte/kursheft?unr={unr_fremd}&lehrer={lehrer_fremd};;200;403A;403A;403A;403;403;403A;200;403;403;beide;typ:application/pdf;fremde Klasse
+GET;api/berichte/kursheft?unr={unr_stufe}&lehrer={lehrer_stufe};;200;403A;403A;200;403;403;403A;200;403;403;lokal;typ:application/pdf;Kurs der Stufe
+GET;api/berichte/kursheft?unr={unr_fremd}&lehrer={ich};;-;404;404;404;-;-;404;200;403;403;beide;;fremde UNr mit eigenem Kuerzel
+GET;api/berichte/fehlzeiten-csv?klasse={klasse};;200;403A;200;403A;403;403;403A;403A;403;403;lokal;csv-wie:api/fehlzeiten/klasse/{klasse};CSV = Schueler der Ansicht
+GET;api/berichte/fehlzeiten-csv?klasse={klasse_fremd};;200;403A;403A;403A;403;403;403A;403A;403;403;beide;;fremde Klasse
+GET;api/berichte/fehlzeiten-csv?klasse={stufe};;200;403A;403A;200;403;403;403A;403A;403;403;lokal;csv-wie:api/fehlzeiten/klasse/{stufe};
+GET;api/berichte/fehlzeiten-csv?alle=true;;200;403A;403A;403A;403;403;403A;403A;403;403;beide;typ:text/csv;alle Klassen nur Admin
+GET;api/berichte/fehlzeiten-csv/pruefen?klasse={klasse_fremd};;200;403A;403A;403A;403;403;403A;403A;403;403;beide;;Vorabpruefung wie CSV
 # --- C. Schueler: nur eigene Daten ---
-GET;api/fehlzeiten/ich;;403;403;403;403;200;200;403;403;403;beide;json:id={ich_schueler};eigene Fehlzeiten
-GET;api/fehlzeiten/ich?schuelerId={schueler_fremd}&id={schueler_fremd};;-;-;-;-;200;200;-;-;-;beide;json:id={ich_schueler};Id in der Adresse zaehlt nicht
-GET;api/fehlzeiten/ich;;-;-;-;-;200 anzahl:eintraege=1 anzahl:entschuldigungen=1;200 anzahl:eintraege=1 anzahl:entschuldigungen=0;-;-;-;lokal;;nur die eigene Fehlstunde (in 05A fehlen zwei)
-GET;api/hausaufgaben/ich;;403;403;403;403;200;200;403;403;403;beide;;eigene Hausaufgaben
-GET;api/hausaufgaben/ich;;-;-;-;-;200 T:TS-HA-05A !T:TS-HA-07A !T:TS-HA-Q1;200 T:TS-HA-Q1 !T:TS-HA-05A !T:TS-HA-07A;-;-;-;lokal;;nur Hausaufgaben der eigenen Lerngruppen
-GET;api/woche/ich?datum={heute};;404;200 json:lehrer={ich};200 json:lehrer={ich};200 json:lehrer={ich};200 json:schueler.id={ich_schueler};200 json:schueler.id={ich_schueler};200 json:lehrer={ich};200 json:lehrer={ich};403;beide;kein-grund !T:Fortbildung !T:Dienstbefreiung;eigener Plan ohne Gruende (Admin ohne Kuerzel 404)
-GET;api/woche/ich?datum={heute}&schuelerId={schueler_fremd}&id={schueler_fremd};;-;-;-;-;200 json:schueler.id={ich_schueler};200 json:schueler.id={ich_schueler};-;-;-;beide;;Id in der Adresse zaehlt nicht
-GET;api/woche/ich?datum={heute};;-;-;-;-;200 T:TS-HA-05A !T:TS-HA-07A !T:TS-HA-Q1;200 T:TS-HA-Q1 !T:TS-HA-05A !T:TS-HA-07A;-;-;-;lokal;;nur Hausaufgaben der eigenen Lerngruppen
-GET;api/woche/schueler/{schueler_fremd}?datum={heute};;200;200;200;200;403;403;200;200;403;beide;kein-grund;Schuelerplan fuer jede Lehrkraft (B4), ohne Gruende
+GET;api/fehlzeiten/ich;;403;403;403;403;200;200;403;403;403;403;beide;json:id={ich_schueler};eigene Fehlzeiten
+GET;api/fehlzeiten/ich?schuelerId={schueler_fremd}&id={schueler_fremd};;-;-;-;-;200;200;-;-;-;403;beide;json:id={ich_schueler};Id in der Adresse zaehlt nicht
+GET;api/fehlzeiten/ich;;-;-;-;-;200 anzahl:eintraege=1 anzahl:entschuldigungen=1;200 anzahl:eintraege=1 anzahl:entschuldigungen=0;-;-;-;-;lokal;;nur die eigene Fehlstunde (in 05A fehlen zwei)
+GET;api/hausaufgaben/ich;;403;403;403;403;200;200;403;403;403;403;beide;;eigene Hausaufgaben
+GET;api/hausaufgaben/ich;;-;-;-;-;200 T:TS-HA-05A !T:TS-HA-07A !T:TS-HA-Q1;200 T:TS-HA-Q1 !T:TS-HA-05A !T:TS-HA-07A;-;-;-;-;lokal;;nur Hausaufgaben der eigenen Lerngruppen
+GET;api/woche/ich?datum={heute};;404;200 json:lehrer={ich};200 json:lehrer={ich};200 json:lehrer={ich};200 json:schueler.id={ich_schueler};200 json:schueler.id={ich_schueler};200 json:lehrer={ich};200 json:lehrer={ich};403;403;beide;kein-grund !T:Fortbildung !T:Dienstbefreiung;eigener Plan ohne Gruende (Admin ohne Kuerzel 404)
+GET;api/woche/ich?datum={heute}&schuelerId={schueler_fremd}&id={schueler_fremd};;-;-;-;-;200 json:schueler.id={ich_schueler};200 json:schueler.id={ich_schueler};-;-;-;403;beide;;Id in der Adresse zaehlt nicht
+GET;api/woche/ich?datum={heute};;-;-;-;-;200 T:TS-HA-05A !T:TS-HA-07A !T:TS-HA-Q1;200 T:TS-HA-Q1 !T:TS-HA-05A !T:TS-HA-07A;-;-;-;-;lokal;;nur Hausaufgaben der eigenen Lerngruppen
+GET;api/woche/schueler/{schueler_fremd}?datum={heute};;200;200;200;200;403;403;200;200;403;403;beide;kein-grund;Schuelerplan fuer jede Lehrkraft (B4), ohne Gruende
 # --- D. Abwesenheitsgruende nur Admin bzw. betroffene Lehrkraft (Vertretungstag: L1 Dienstbefreiung, L3 Fortbildung) ---
-GET;api/plan/lehrer/{ich}?datum={heute};;-;200;200;200;-;-;200;200;403;beide;grund-nur-eigene;eigene Vertretungen - Grund nur bei eigenen Stunden
-GET;api/plan/lehrer/{ich}?datum={heute};;-;200 anzahl:@=1 T:Dienstbefreiung !T:Fortbildung;200 anzahl:@=1 T:Dienstbefreiung !T:Fortbildung;200 anzahl:@=0;-;-;200 anzahl:@=3 T:Fortbildung !T:Dienstbefreiung;200 anzahl:@=1 !T:Fortbildung !T:Dienstbefreiung;403;lokal;;L3 vertritt L1, L4 vertritt L3 - fremde Gruende fehlen
-GET;api/plan/lehrer/L3?datum={heute};;200 T:Fortbildung T:Dienstbefreiung;403;403;403;403;403;200;403;403;lokal;;Plan einer anderen Lehrkraft (mit Gruenden) nur Admin und sie selbst
-GET;api/plan/tag?datum={heute};;200 T:Fortbildung T:Dienstbefreiung;-;-;-;-;-;-;-;403;lokal;;Admin sieht alle Gruende
-GET;api/plan/klasse/{klasse_fremd}?datum={heute};;200;200;200;200;403;403;200;200;403;beide;kein-grund !T:Fortbildung !T:Dienstbefreiung;Klassenplan ohne Gruende
-GET;api/woche/klasse/{klasse_fremd}?datum={heute};;200;200;200;200;403;403;200;200;403;beide;kein-grund !T:Fortbildung !T:Dienstbefreiung;
-GET;api/woche/lehrer/{lehrer_fremd}?datum={heute};;200;200;200;200;403;403;200;200;403;beide;kein-grund !T:Fortbildung !T:Dienstbefreiung;Plan einer anderen Lehrkraft (B4) ohne Gruende
-GET;api/woche/lehrer/L3?datum={heute};;200;200;200;200;403;403;200;200;403;lokal;kein-grund !T:Fortbildung !T:Dienstbefreiung;Plan der abwesenden Lehrkraft ohne Gruende
+GET;api/plan/lehrer/{ich}?datum={heute};;-;200;200;200;-;-;200;200;403;403;beide;grund-nur-eigene;eigene Vertretungen - Grund nur bei eigenen Stunden
+GET;api/plan/lehrer/{ich}?datum={heute};;-;200 anzahl:@=1 T:Dienstbefreiung !T:Fortbildung;200 anzahl:@=1 T:Dienstbefreiung !T:Fortbildung;200 anzahl:@=0;-;-;200 anzahl:@=3 T:Fortbildung !T:Dienstbefreiung;200 anzahl:@=1 !T:Fortbildung !T:Dienstbefreiung;403;403;lokal;;L3 vertritt L1, L4 vertritt L3 - fremde Gruende fehlen
+GET;api/plan/lehrer/L3?datum={heute};;200 T:Fortbildung T:Dienstbefreiung;403;403;403;403;403;200;403;403;403;lokal;;Plan einer anderen Lehrkraft (mit Gruenden) nur Admin und sie selbst
+GET;api/plan/tag?datum={heute};;200 T:Fortbildung T:Dienstbefreiung;-;-;-;-;-;-;-;403;403;lokal;;Admin sieht alle Gruende
+GET;api/plan/klasse/{klasse_fremd}?datum={heute};;200;200;200;200;403;403;200;200;403;403;beide;kein-grund !T:Fortbildung !T:Dienstbefreiung;Klassenplan ohne Gruende
+GET;api/woche/klasse/{klasse_fremd}?datum={heute};;200;200;200;200;403;403;200;200;403;403;beide;kein-grund !T:Fortbildung !T:Dienstbefreiung;
+GET;api/woche/lehrer/{lehrer_fremd}?datum={heute};;200;200;200;200;403;403;200;200;403;403;beide;kein-grund !T:Fortbildung !T:Dienstbefreiung;Plan einer anderen Lehrkraft (B4) ohne Gruende
+GET;api/woche/lehrer/L3?datum={heute};;200;200;200;200;403;403;200;200;403;403;lokal;kein-grund !T:Fortbildung !T:Dienstbefreiung;Plan der abwesenden Lehrkraft ohne Gruende
 # --- F. Fehlmeldungen (P7a): Meldungen von sek fuer {schueler} (05A), admin fuer {schueler_fremd} (07A), koQ1 fuer {schueler_stufe} (Q1),
 #     je heute, ganzer Tag (TS.ps1 legt sie an). Art (Krankheit) nur fuer KL/SK/Admin, Fachlehrkraefte sehen nur "abgemeldet" (348).
 #     Sekretariat: frueh = heute (0 Schultage rueckwirkend), spaet = 07.12.2026 (5 Schultage im Voraus) - Standard der Einstellungen.
-GET;api/meldungen/rechte;;-;200 json:liste=false;200 json:liste=true;-;403;-;-;-;200 json:sekretariat=true json:liste=false;beide;;Rechte bei den Meldungen
-GET;api/meldungen/rechte;;200 json:liste=true json:suchen=true json:neu=1;200 json:eintragen=false json:suchen=false;200 json:eintragen=true json:suchen=false json:neu=1 json:klassen={klasse};200 json:neu=0 json:klassen={stufe};403;403;200 json:liste=false;200 json:liste=false;200 json:suchen=true json:giltAlsEntschuldigung=false T:"frueh":"{heute}" T:"spaet":"2026-12-07";lokal;;neu = noch nicht gesehen (Meldungen der Leitung gelten als gesehen)
-GET;api/meldungen/suche?q={schueler_q};;200 T:"id":{schueler},;403;403;403;403;403;403;403;200 T:"id":{schueler}, !T:Krankheit;lokal;;Suche nach Vor- und Nachname
-GET;api/meldungen/suche?q={schueler_q}&klasse={klasse_fremd};;-;-;-;-;-;-;-;-;200 !T:"id":{schueler},;lokal;;Filter Klasse
-GET;api/meldungen/suche?q=a;;400;-;-;-;-;-;-;-;400;lokal;;mindestens 2 Zeichen
-GET;api/meldungen/heute;;-;403;403;-;403;-;-;-;200 !T:Krankheit;beide;;heute eingetragen - ohne Art fuer das Sekretariat
-GET;api/meldungen/heute;;200 T:"id":{meldung},"schuelerId" T:"id":{meldung_fremd},"schuelerId" T:Krankheit;403;403;403;403;403;403;403;200 T:"id":{meldung},"schuelerId" !T:"id":{meldung_fremd},"schuelerId" !T:Krankheit;lokal;;Sekretariat nur eigene
-GET;api/meldungen/klasse/{klasse};;200 T:Krankheit;403;200;403A;403;403;403;403;403;beide;;Liste der eigenen Klasse
-GET;api/meldungen/klasse/{klasse};;-;-;200 T:"id":{meldung},"schuelerId" T:Krankheit json:neu=1 !T:"id":{meldung_fremd},"schuelerId";-;-;-;-;-;-;lokal;;Meldung des Sekretariats mit Art, neu
-GET;api/meldungen/klasse/{klasse_fremd};;200 T:"id":{meldung_fremd},"schuelerId";403;403A;403A;403;403;403;403;403;beide;;fremde Klasse
-GET;api/meldungen/klasse/{stufe};;200;403;403A;200 T:"id":{meldung_stufe},"schuelerId" json:neu=0;403;403;403;403;403;lokal;;Stufe - nur SK der Stufe
-GET;api/klassenbuch/stunde?datum={datum}&stunde={stunde}&unr={unr}&lehrer={lehrer};;200 T:abgemeldet;200 T:abgemeldet !T:Krankheit;200 T:abgemeldet;-;-;-;-;-;-;lokal;;Stundenblatt: abgemeldet ohne Art (348)
-GET;api/klassenbuch/stunde?datum={datum_fremd}&stunde={stunde_fremd}&unr={unr_fremd}&lehrer={lehrer_fremd};;-;-;-;-;-;-;-;200 T:abgemeldet !T:Krankheit;-;lokal;;Fachlehrkraft der fremden Klasse sieht abgemeldet
+GET;api/meldungen/rechte;;-;200 json:liste=false;200 json:liste=true;-;403;-;-;-;200 json:sekretariat=true json:liste=false;403;beide;;Rechte bei den Meldungen
+GET;api/meldungen/rechte;;200 json:liste=true json:suchen=true json:neu=1;200 json:eintragen=false json:suchen=false;200 json:eintragen=true json:suchen=false json:neu=1 json:klassen={klasse};200 json:neu=0 json:klassen={stufe};403;403;200 json:liste=false;200 json:liste=false;200 json:suchen=true json:giltAlsEntschuldigung=false T:"frueh":"{heute}" T:"spaet":"2026-12-07";403;lokal;;neu = noch nicht gesehen (Meldungen der Leitung gelten als gesehen)
+GET;api/meldungen/suche?q={schueler_q};;200 T:"id":{schueler},;403;403;403;403;403;403;403;200 T:"id":{schueler}, !T:Krankheit;403;lokal;;Suche nach Vor- und Nachname
+GET;api/meldungen/suche?q={schueler_q}&klasse={klasse_fremd};;-;-;-;-;-;-;-;-;200 !T:"id":{schueler},;403;lokal;;Filter Klasse
+GET;api/meldungen/suche?q=a;;400;-;-;-;-;-;-;-;400;403;lokal;;mindestens 2 Zeichen
+GET;api/meldungen/heute;;-;403;403;-;403;-;-;-;200 !T:Krankheit;403;beide;;heute eingetragen - ohne Art fuer das Sekretariat
+GET;api/meldungen/heute;;200 T:"id":{meldung},"schuelerId" T:"id":{meldung_fremd},"schuelerId" T:Krankheit;403;403;403;403;403;403;403;200 T:"id":{meldung},"schuelerId" !T:"id":{meldung_fremd},"schuelerId" !T:Krankheit;403;lokal;;Sekretariat nur eigene
+GET;api/meldungen/klasse/{klasse};;200 T:Krankheit;403;200;403A;403;403;403;403;403;403;beide;;Liste der eigenen Klasse
+GET;api/meldungen/klasse/{klasse};;-;-;200 T:"id":{meldung},"schuelerId" T:Krankheit json:neu=1 !T:"id":{meldung_fremd},"schuelerId";-;-;-;-;-;-;-;lokal;;Meldung des Sekretariats mit Art, neu
+GET;api/meldungen/klasse/{klasse_fremd};;200 T:"id":{meldung_fremd},"schuelerId";403;403A;403A;403;403;403;403;403;403;beide;;fremde Klasse
+GET;api/meldungen/klasse/{stufe};;200;403;403A;200 T:"id":{meldung_stufe},"schuelerId" json:neu=0;403;403;403;403;403;403;lokal;;Stufe - nur SK der Stufe
+GET;api/klassenbuch/stunde?datum={datum}&stunde={stunde}&unr={unr}&lehrer={lehrer};;200 T:abgemeldet;200 T:abgemeldet !T:Krankheit;200 T:abgemeldet;-;-;-;-;-;-;-;lokal;;Stundenblatt: abgemeldet ohne Art (348)
+GET;api/klassenbuch/stunde?datum={datum_fremd}&stunde={stunde_fremd}&unr={unr_fremd}&lehrer={lehrer_fremd};;-;-;-;-;-;-;-;200 T:abgemeldet !T:Krankheit;-;-;lokal;;Fachlehrkraft der fremden Klasse sieht abgemeldet
 # --- E. Schreibende Objekt-Rechte (nur lokal, am Ende) ---
-POST;api/fehlzeiten/schueler/{schueler_fremd}/entschuldigung;{"von":"{heute}","bis":"{heute}","grund":"Krankheit"};-;403A;403A;403A;403;403;403A;403A;403;lokal;;Zeitraum entschuldigen in der fremden Klasse
-POST;api/fehlzeiten/schueler/{schueler}/entschuldigung;{"von":"{heute}","bis":"{heute}","grund":"Krankheit"};-;403A;200;403A;-;-;403A;403A;403;lokal;;KL der Klasse ja - Fachlehrkraft nein
-POST;api/fehlzeiten/schueler/{schueler_stufe}/entschuldigung;{"von":"{heute}","bis":"{heute}","grund":"Krankheit"};-;403A;403A;200;-;-;403A;403A;403;lokal;;SK der Stufe ja
-PUT;api/fehlzeiten/eintrag/{fz_fremd};{"bewertung":"Unentschuldigt","grund":null};-;403A;403A;403A;403;403;403A;403A;403;lokal;;Fehlstunde der fremden Klasse bewerten (L4 haelt die Stunde, Sek I - keine Kurslehrkraft)
-PUT;api/fehlzeiten/eintrag/{fz};{"bewertung":"Unentschuldigt","grund":null};-;403A;200;403A;-;-;403A;403A;403;lokal;;KL bewertet - Fachlehrkraft Sek I nicht
-PUT;api/fehlzeiten/eintrag/{fz_stufe};{"bewertung":"Unentschuldigt","grund":null};-;403A;403A;200;-;-;403A;403A;403;lokal;;SK bewertet
-PUT;api/klassenbuch/stunde;{"datum":"{datum_fremd}","stunde":{stunde_fremd},"grundUNr":{unr_fremd},"grundLehrer":"{lehrer_fremd}","version":0,"eintraege":[],"anwesenheitErfassen":false,"inhalt":{"thema":"TS-fremd","hausaufgabe":null,"faellig":null}};-;403A;403A;403A;403;403;403A;-;403;lokal;;Stundenblatt der fremden Klasse speichern
-PUT;api/klassenbuch/stunde;{"datum":"{datum_kl}","stunde":{stunde_kl},"grundUNr":{unr_kl},"grundLehrer":"{lehrer_kl}","version":0,"eintraege":[],"anwesenheitErfassen":false,"inhalt":{"thema":"TS-kl","hausaufgabe":null,"faellig":null}};-;403A;403A;403A;403;403;403A;-;403;lokal;;Thema traegt die unterrichtende Lehrkraft ein - die KL liest nur
-POST;api/konten/{konto_fremd}/sperren;;-;403;403A;403A;403;403;403;403;403;lokal;;Schuelerkonto der fremden Klasse sperren (B6 nur eigene Zustaendigkeit)
-POST;api/konten/{konto_fremd}/passwort;;-;403;403A;403A;403;403;403;403;403;lokal;;zuruecksetzen ebenso
-POST;api/konten/{konto_stufe}/sperren;;-;403;403A;-;403;403;403;403;403;lokal;;KL nicht fuer die Stufe
-POST;api/konten/{konto}/passwort;;-;403;-;403A;403;403;403;403;403;lokal;;SK nicht fuer die Klasse
+POST;api/fehlzeiten/schueler/{schueler_fremd}/entschuldigung;{"von":"{heute}","bis":"{heute}","grund":"Krankheit"};-;403A;403A;403A;403;403;403A;403A;403;403;lokal;;Zeitraum entschuldigen in der fremden Klasse
+POST;api/fehlzeiten/schueler/{schueler}/entschuldigung;{"von":"{heute}","bis":"{heute}","grund":"Krankheit"};-;403A;200;403A;-;-;403A;403A;403;403;lokal;;KL der Klasse ja - Fachlehrkraft nein
+POST;api/fehlzeiten/schueler/{schueler_stufe}/entschuldigung;{"von":"{heute}","bis":"{heute}","grund":"Krankheit"};-;403A;403A;200;-;-;403A;403A;403;403;lokal;;SK der Stufe ja
+PUT;api/fehlzeiten/eintrag/{fz_fremd};{"bewertung":"Unentschuldigt","grund":null};-;403A;403A;403A;403;403;403A;403A;403;403;lokal;;Fehlstunde der fremden Klasse bewerten (L4 haelt die Stunde, Sek I - keine Kurslehrkraft)
+PUT;api/fehlzeiten/eintrag/{fz};{"bewertung":"Unentschuldigt","grund":null};-;403A;200;403A;-;-;403A;403A;403;403;lokal;;KL bewertet - Fachlehrkraft Sek I nicht
+PUT;api/fehlzeiten/eintrag/{fz_stufe};{"bewertung":"Unentschuldigt","grund":null};-;403A;403A;200;-;-;403A;403A;403;403;lokal;;SK bewertet
+PUT;api/klassenbuch/stunde;{"datum":"{datum_fremd}","stunde":{stunde_fremd},"grundUNr":{unr_fremd},"grundLehrer":"{lehrer_fremd}","version":0,"eintraege":[],"anwesenheitErfassen":false,"inhalt":{"thema":"TS-fremd","hausaufgabe":null,"faellig":null}};-;403A;403A;403A;403;403;403A;-;403;403;lokal;;Stundenblatt der fremden Klasse speichern
+PUT;api/klassenbuch/stunde;{"datum":"{datum_kl}","stunde":{stunde_kl},"grundUNr":{unr_kl},"grundLehrer":"{lehrer_kl}","version":0,"eintraege":[],"anwesenheitErfassen":false,"inhalt":{"thema":"TS-kl","hausaufgabe":null,"faellig":null}};-;403A;403A;403A;403;403;403A;-;403;403;lokal;;Thema traegt die unterrichtende Lehrkraft ein - die KL liest nur
+POST;api/konten/{konto_fremd}/sperren;;-;403;403A;403A;403;403;403;403;403;403;lokal;;Schuelerkonto der fremden Klasse sperren (B6 nur eigene Zustaendigkeit)
+POST;api/konten/{konto_fremd}/passwort;;-;403;403A;403A;403;403;403;403;403;403;lokal;;zuruecksetzen ebenso
+POST;api/konten/{konto_stufe}/sperren;;-;403;403A;-;403;403;403;403;403;403;lokal;;KL nicht fuer die Stufe
+POST;api/konten/{konto}/passwort;;-;403;-;403A;403;403;403;403;403;403;lokal;;SK nicht fuer die Klasse
 # --- F. Fehlmeldungen schreibend (P7a, nur lokal, am Ende) ---
-POST;api/meldungen;{"schuelerId":{schueler_fremd},"vonDatum":"{heute}","vonStunde":null,"bisDatum":"{heute}","bisStunde":null,"gemeldetVon":"Eltern","weg":"Telefonisch"};-;403;403A;403A;403;403;403;403;-;lokal;;KL/SK nur fuer eigene Schueler
-POST;api/meldungen;{"schuelerId":{schueler_stufe},"vonDatum":"{heute}","vonStunde":null,"bisDatum":"{heute}","bisStunde":null,"gemeldetVon":"Eltern","weg":"Telefonisch"};-;403;403A;409;403;403;403;403;-;lokal;;KL nicht fuer die Stufe - SK: dieselbe Meldung gibt es schon
-POST;api/meldungen;{"schuelerId":{schueler},"vonDatum":"{heute}","vonStunde":null,"bisDatum":"{heute}","bisStunde":null,"gemeldetVon":"Eltern","weg":"Telefonisch"};-;-;409;-;-;-;-;-;409;lokal;;dieselbe Meldung gibt es schon
-POST;api/meldungen;{"schuelerId":{schueler},"vonDatum":"{heute}","vonStunde":null,"bisDatum":"2026-12-14","bisStunde":null,"gemeldetVon":"Eltern","weg":"Telefonisch"};-;-;200;-;-;-;-;-;400;lokal;;Sekretariat hoechstens 5 Schultage im Voraus - die Leitung ohne Grenze
-POST;api/meldungen;{"schuelerId":{schueler},"vonDatum":"2026-11-27","vonStunde":null,"bisDatum":"{heute}","bisStunde":null,"gemeldetVon":"Eltern","weg":"Telefonisch"};-;-;-;-;-;-;-;-;400;lokal;;Sekretariat nicht rueckwirkend (Standard 0)
-POST;api/meldungen;{"schuelerId":{schueler},"vonDatum":"{heute}","vonStunde":null,"bisDatum":"{heute}","bisStunde":null,"gemeldetVon":"Eltern","weg":"App"};-;-;-;-;-;-;-;-;400;lokal;;Weg App erst mit P7b
-DELETE;api/meldungen/{meldung_fremd};;-;403;403A;403A;403;403;403;403;403A;lokal;;fremde Klasse bzw. nicht eigene Meldung
-POST;api/meldungen/{meldung}/gesehen;;-;403;200;403A;403;403;403;403;403;lokal;;gesehen: KL der Klasse
-POST;api/meldungen/{meldung}/entschuldigen;;-;403;200;403A;403;403;403;403;403A;lokal;;als Entschuldigung uebernehmen - Sekretariat nur mit Schalter
-POST;api/meldungen/{meldung}/entschuldigen;;-;-;409;-;-;-;-;-;-;lokal;;schon als Entschuldigung eingetragen
-DELETE;api/meldungen/{meldung};;-;403;-;403A;403;403;403;403;200;lokal;;Sekretariat nimmt eigene Meldung vom selben Tag zurueck
-DELETE;api/meldungen/{meldung};;-;-;404;-;-;-;-;-;404;lokal;;schon zurueckgenommen
+POST;api/meldungen;{"schuelerId":{schueler_fremd},"vonDatum":"{heute}","vonStunde":null,"bisDatum":"{heute}","bisStunde":null,"gemeldetVon":"Eltern","weg":"Telefonisch"};-;403;403A;403A;403;403;403;403;-;403;lokal;;KL/SK nur fuer eigene Schueler
+POST;api/meldungen;{"schuelerId":{schueler_stufe},"vonDatum":"{heute}","vonStunde":null,"bisDatum":"{heute}","bisStunde":null,"gemeldetVon":"Eltern","weg":"Telefonisch"};-;403;403A;409;403;403;403;403;-;-;lokal;;KL nicht fuer die Stufe - SK: dieselbe Meldung gibt es schon
+POST;api/meldungen;{"schuelerId":{schueler},"vonDatum":"{heute}","vonStunde":null,"bisDatum":"{heute}","bisStunde":null,"gemeldetVon":"Eltern","weg":"Telefonisch"};-;-;409;-;-;-;-;-;409;403;lokal;;dieselbe Meldung gibt es schon
+POST;api/meldungen;{"schuelerId":{schueler},"vonDatum":"{heute}","vonStunde":null,"bisDatum":"2026-12-14","bisStunde":null,"gemeldetVon":"Eltern","weg":"Telefonisch"};-;-;200;-;-;-;-;-;400;403;lokal;;Sekretariat hoechstens 5 Schultage im Voraus - die Leitung ohne Grenze
+POST;api/meldungen;{"schuelerId":{schueler},"vonDatum":"2026-11-27","vonStunde":null,"bisDatum":"{heute}","bisStunde":null,"gemeldetVon":"Eltern","weg":"Telefonisch"};-;-;-;-;-;-;-;-;400;403;lokal;;Sekretariat nicht rueckwirkend (Standard 0)
+POST;api/meldungen;{"schuelerId":{schueler},"vonDatum":"{heute}","vonStunde":null,"bisDatum":"{heute}","bisStunde":null,"gemeldetVon":"Eltern","weg":"App"};-;-;-;-;-;-;-;-;400;403;lokal;;Weg App erst mit P7b
+DELETE;api/meldungen/{meldung_fremd};;-;403;403A;403A;403;403;403;403;403A;403;lokal;;fremde Klasse bzw. nicht eigene Meldung
+POST;api/meldungen/{meldung}/gesehen;;-;403;200;403A;403;403;403;403;403;403;lokal;;gesehen: KL der Klasse
+POST;api/meldungen/{meldung}/entschuldigen;;-;403;200;403A;403;403;403;403;403A;403;lokal;;als Entschuldigung uebernehmen - Sekretariat nur mit Schalter
+POST;api/meldungen/{meldung}/entschuldigen;;-;-;409;-;-;-;-;-;-;-;lokal;;schon als Entschuldigung eingetragen
+DELETE;api/meldungen/{meldung};;-;403;-;403A;403;403;403;403;200;403;lokal;;Sekretariat nimmt eigene Meldung vom selben Tag zurueck
+DELETE;api/meldungen/{meldung};;-;-;404;-;-;-;-;-;404;403;lokal;;schon zurueckgenommen
+# --- G. Elternzugang (P7b-1): eltern (Konto eltern aus seed-konten) ist mit {kind} (Kind von s05A, Sek I) und {kind_stufe}
+#     (Kind von sQ1, Sek II) verknuepft, nicht mit {kind_fremd} (07A). TS.ps1 schaltet in Schritt 5 ein: Elternzugang an, Plan
+#     Sek I und II, Fehlzeiten nur Sek I, Hausaufgaben Sek I und II, Themen nur Sek I (Schueler sehen Hausaufgaben und Themen -
+#     Standard). "Sekretariat gibt Codes aus" bleibt aus. Personal, Schueler und Sekretariat erreichen api/eltern/kind... nicht (403),
+#     Eltern nichts ausser api/eltern, api/auth, api/gesundheit (Mittelschicht, 403 ohne Text). {verkn} = Verknuepfung eltern - {kind},
+#     {verkn_stufe} = eltern - {kind_stufe}, {konto_eltern} = Konto eltern. Code, Einrichten, Grenze, Trennen: Sonderzustaende.
+GET;api/eltern/kinder;;403;403;403;403;403;403;403;403;403;200 !T:"id":{kind_fremd},;beide;;nur Eltern - nur verknuepfte Kinder
+GET;api/eltern/kinder;;-;-;-;-;-;-;-;-;-;200 anzahl:kinder=2 alle:kinder.zugang=ok T:"id":{kind}, T:"id":{kind_stufe},;lokal;;beide Kinder (Sek I und Sek II), Zugang ok
+GET;api/eltern/kind/{kind}/woche?datum={heute};;403;403;403;403;403;403;403;403;403;200 json:schueler.id={kind} T:TS-HA-05A T:TS-Thema-05A !T:TS-HA-07A !T:TS-HA-Q1;lokal;kein-grund !T:Fortbildung !T:Dienstbefreiung;Plan des Kindes (Sek I) wie das Kind - mit Hausaufgabe und Thema, ohne Gruende
+GET;api/eltern/kind/{kind_stufe}/woche?datum={heute};;403;403;403;403;403;403;403;403;403;200 json:schueler.id={kind_stufe} T:TS-HA-Q1 !T:TS-Thema-Q1 !T:TS-HA-05A;lokal;kein-grund !T:Fortbildung !T:Dienstbefreiung;Sek II: Plan und Hausaufgaben fuer Eltern an, Themen aus
+GET;api/eltern/kind/{kind_fremd}/woche?datum={heute};;403;403;403;403;403;403;403;403;403;404;beide;;fremdes Kind wie ein unbekanntes (404)
+GET;api/eltern/kind/{kind_fremd}/woche?datum={heute}&schuelerId={kind}&id={kind};;-;-;-;-;-;-;-;-;-;404;beide;;Id in der Abfrage zaehlt nicht
+GET;api/eltern/kind/{kind}/fehlzeiten;;403;403;403;403;403;403;403;403;403;200 json:id={kind} anzahl:eintraege=1 anzahl:entschuldigungen=1;lokal;;Fehlzeiten des Kindes (Sek I) wie s05A sie sieht
+GET;api/eltern/kind/{kind_stufe}/fehlzeiten;;403;403;403;403;403;403;403;403;403;403A;lokal;;Fehlzeiten Sek II fuer Eltern aus
+GET;api/eltern/kind/{kind_fremd}/fehlzeiten;;403;403;403;403;403;403;403;403;403;404;beide;;fremdes Kind
+GET;api/eltern/kind/{kind}/hausaufgaben;;403;403;403;403;403;403;403;403;403;200 T:TS-HA-05A T:TS-Thema-05A !T:TS-HA-07A !T:TS-HA-Q1;lokal;;Hausaufgaben des Kindes mit Thema
+GET;api/eltern/kind/{kind_stufe}/hausaufgaben;;403;403;403;403;403;403;403;403;403;200 T:TS-HA-Q1 !T:TS-Thema-Q1 !T:TS-HA-05A !T:TS-HA-07A;lokal;;Sek II: Hausaufgaben ohne Thema (Themen fuer Eltern aus)
+GET;api/eltern/kind/{kind_fremd}/hausaufgaben;;403;403;403;403;403;403;403;403;403;404;beide;;fremdes Kind
+GET;api/eltern/kind/{kind}/themen;;403;403;403;403;403;403;403;403;403;200 T:TS-Thema-05A !T:TS-Thema-07A !T:TS-Thema-Q1;lokal;;Themen der letzten vier Wochen (361)
+GET;api/eltern/kind/{kind_stufe}/themen;;403;403;403;403;403;403;403;403;403;403A;lokal;;Themen Sek II fuer Eltern aus
+GET;api/eltern/kind/{kind_fremd}/themen;;403;403;403;403;403;403;403;403;403;404;beide;;fremdes Kind
+GET;api/themen/ich;;403;403;403;403;200;200;403;403;403;403;beide;;Themen nur fuer Schueler (Eltern ueber api/eltern)
+GET;api/themen/ich;;-;-;-;-;200 T:TS-Thema-05A !T:TS-Thema-07A !T:TS-Thema-Q1;200 T:TS-Thema-Q1 !T:TS-Thema-05A !T:TS-Thema-07A;-;-;-;-;lokal;;nur Themen der eigenen Lerngruppen
+GET;api/hausaufgaben/ich;;-;-;-;-;200 T:TS-Thema-05A;200 T:TS-Thema-Q1;-;-;-;-;lokal;;Hausaufgaben mit Thema (Themen fuer Schueler an - Standard)
+GET;api/woche/ich?datum={heute};;-;-;-;-;200 T:TS-Thema-05A;200 T:TS-Thema-Q1;-;-;-;-;lokal;;eigener Plan mit Thema
+GET;api/woche/schueler/{kind}?datum={heute};;-;-;-;-;-;-;-;-;-;403;beide;;Eltern nicht ueber die Ansichten fuer Personal (Mittelschicht)
+GET;api/fehlzeiten/schueler/{kind};;-;-;-;-;-;-;-;-;-;403;beide;;
+GET;api/schueler/{kind};;-;-;-;-;-;-;-;-;-;403;beide;;
+GET;api/eltern/schueler/{schueler};;200 json:verknuepft=1 anzahl:konten=1 T:"benutzername":"eltern" json:darfCode=true json:darfVerwalten=true;403;200 json:verknuepft=1 json:darfVerwalten=true T:"benutzername":"eltern";403A;403;403;403;403;403A;403;lokal;;Elternzugang beim Kind der 05A: Admin und KL der Klasse - nicht SK, Sekretariat ohne Schalter nicht
+GET;api/eltern/schueler/{schueler};;-;403;200;-;403;-;-;-;-;403;beide;;dasselbe ohne Inhalt (Testserver: Kind von ts-schueler)
+GET;api/eltern/schueler/{schueler_fremd};;200 json:verknuepft=0 anzahl:konten=0;403;403A;403A;403;403;403;403;403A;403;lokal;;fremde Klasse
+GET;api/eltern/schueler/{schueler_fremd};;-;403;403A;-;403;-;-;-;-;403;beide;;fremde Klasse (Testserver)
+GET;api/eltern/schueler/{schueler_stufe};;200 json:verknuepft=1;403;403A;200 json:verknuepft=1 json:darfVerwalten=true;403;403;403;403;403A;403;lokal;;Kind der Q1: SK der Stufe, nicht KL
+GET;api/konten/{konto_eltern};;200 json:rolle=Eltern T:"kinder":";403;403A;403A;403;403;403;403;403;403;lokal;;Elternkonto: nur Admin (KL/SK sehen nur Schuelerkonten)
+GET;api/konten?rolle=Eltern;;200 alle:konten.rolle=Eltern;403;200 anzahl:konten=0;200 anzahl:konten=0;403;403;403;403;403;403;lokal;;
+GET;api/konten?rolle=Personal&limit=1000;;200 !T:"rolle":"Eltern";-;-;-;-;-;-;-;-;-;lokal;;Filter Personal ohne Elternkonten
+# --- G. Elternzugang schreibend (nur lokal, am Ende) ---
+POST;api/eltern/schueler/{schueler_fremd}/code;;-;403;403A;403A;403;403;403;403;403A;403;lokal;;Code fuer ein Kind der fremden Klasse: nur Admin bzw. Leitung des Kindes
+POST;api/eltern/schueler/{schueler}/code;;-;403;-;403A;403;403;403;403;403A;403;lokal;;SK nicht fuer die Klasse - Sekretariat nur mit Schalter
+POST;api/eltern/schueler/{schueler_stufe}/code;;-;403;403A;-;403;403;403;403;403A;403;lokal;;KL nicht fuer die Stufe
+DELETE;api/eltern/verknuepfung/{verkn};;-;403;-;403A;403;403;403;403;403;403;lokal;;Verknuepfung eltern - Kind der 05A: SK nicht, Sekretariat nicht (Mittelschicht)
+POST;api/eltern/verknuepfung/{verkn}/passwort;;-;403;-;403A;403;403;403;403;403;403;lokal;;Passwort des Elternkontos: ebenso
+DELETE;api/eltern/verknuepfung/{verkn_stufe};;-;403;403A;-;403;403;403;403;403;403;lokal;;KL nicht fuer die Stufe
+POST;api/eltern/verknuepfung/{verkn_stufe}/passwort;;-;403;403A;-;403;403;403;403;403;403;lokal;;
+POST;api/konten;{"rolle":"Eltern","benutzername":"ts-eltern-x","lehrerKuerzel":null,"schuelerId":null,"zustaendig":null};400;403;403;403;403;403;403;403;403;403;lokal;;Elternkonten entstehen nur ueber einen Code (Admin 400)
+PUT;api/konten/{konto_eltern};{"rolle":"Lehrer","benutzername":"eltern","lehrerKuerzel":"L9","schuelerId":null,"zustaendig":null};400;403;403;403;403;403;403;403;403;403;lokal;;ein Elternkonto laesst sich nicht umwandeln
+PUT;api/konten/{konto};{"rolle":"Eltern","benutzername":"s05A","lehrerKuerzel":null,"schuelerId":null,"zustaendig":null};400;-;-;-;-;-;-;-;-;-;lokal;;ein Schuelerkonto nicht in ein Elternkonto

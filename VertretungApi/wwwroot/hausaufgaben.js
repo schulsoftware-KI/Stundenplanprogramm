@@ -11,6 +11,10 @@
 //    wenn kein Stundenblatt geöffnet werden kann (Schüler, Kolleginnen und
 //    Kollegen, die die Klasse unterrichten). Hausaufgabe = kleine Marke „HA".
 //
+//  P7b-1 (361): Der Admin schaltet Hausaufgaben und Themen für Schüler je Sek I/Sek II (Standard an). Die App fragt das
+//  nach der Anmeldung bei api/auth/me ab (state.schuelerSicht): Kontomenü „Hausaufgaben“ und die Leiste nur, wenn
+//  Hausaufgaben an sind; neu Kontomenü „Themen“ (#themen, api/themen/ich – letzte vier Wochen), wenn Themen an sind.
+//
 //  Wird nach fehlzeiten.js und VOR app.js geladen; Einstieg hausaufgabenInit().
 //  Alle Funktionen mit Präfix „ha…" (klassische Skripte teilen einen Namensraum).
 // =====================================================================
@@ -54,14 +58,31 @@ function haErledigtAufraeumen(liste) {
 //  Öffnen / verlassen
 // ---------------------------------------------------------------------
 
+/** P7b-1 (361): Schalter für Schüler – ohne Antwort von api/auth/me gilt „an“ (wie bisher; die API prüft selbst). */
+const schuelerSiehtHa = () => istSchueler() && !(state.schuelerSicht && state.schuelerSicht.hausaufgaben === false);
+const schuelerSiehtThemen = () => istSchueler() && !(state.schuelerSicht && state.schuelerSicht.themen === false);
+
 function hausaufgabenMenueAnpassen() {
-  el("haKnopf").hidden = !istSchueler();
+  el("haKnopf").hidden = !schuelerSiehtHa();
+  el("thKnopf").hidden = !schuelerSiehtThemen();
+}
+
+/** Nach der Anmeldung (appStarten): was das Schülerkonto sieht – still, ohne Verbindung bleibt es wie zuletzt. */
+async function schuelerSichtLaden() {
+  const sn = sitzungNr;
+  try {
+    const { daten } = await holen("api/auth/me", { merken: false });
+    if (sn !== sitzungNr) return;
+    state.schuelerSicht = daten && daten.schueler ? daten.schueler : null;
+  } catch { /* still */ }
+  haLeisteRendern();
 }
 
 function hausaufgabenOeffnen() {
   kontoSchliessen();
   if (!istSchueler()) return;
   fehlzeitenSchliessen();
+  if (themenOffen()) { el("themen").hidden = true; thLeeren(); }   // P7b-1
   ladenAbbrechen();
   el("inhalt").hidden = true;
   el("hausaufgaben").hidden = false;
@@ -91,6 +112,7 @@ function hausaufgabenLeeren() {
 
 /** Ansicht schließen, ohne etwas anderes zu zeigen. */
 function hausaufgabenSchliessen() {
+  if (themenOffen()) { el("themen").hidden = true; thLeeren(); }   // P7b-1: Themen sind auch eine Schülerseite
   if (!hausaufgabenOffen()) return;
   el("hausaufgaben").hidden = true;
   ha.ladeNr++;
@@ -127,7 +149,8 @@ async function haLaden() {
     if (nr !== ha.ladeNr) return;
     if (zugriffsFehler(f)) return;
     el("haInfo").textContent = "";
-    fehlerIn("haFehler", fehlerText(f));
+    // P7b-1 (361): Hausaufgaben ausgeschaltet – Text der API
+    fehlerIn("haFehler", f instanceof HttpFehler && f.status === 403 && f.text ? f.text : fehlerText(f));
   } finally {
     if (nr === ha.ladeNr) document.body.classList.remove("laedt");
   }
@@ -237,7 +260,7 @@ function haUmschalten(schluessel) {
 
 function haLeisteRendern() {
   const leiste = el("haLeiste");
-  leiste.hidden = !istSchueler();
+  leiste.hidden = !schuelerSiehtHa();
   if (leiste.hidden) return;
   const liste = (ha.daten && ha.daten.aufgaben) || null;
   if (!liste) { el("haLeisteZahl").textContent = ""; leiste.classList.remove("dringend"); return; }
@@ -250,7 +273,7 @@ function haLeisteRendern() {
 
 /** Für die Leiste still nachladen (höchstens einmal pro Minute). */
 async function haLeisteLaden() {
-  if (!istSchueler()) return;
+  if (!schuelerSiehtHa()) return;
   haLeisteRendern();
   if (Date.now() - ha.leisteUm < HA_LEISTE_ABSTAND_MS) return;
   ha.leisteUm = Date.now();
@@ -283,6 +306,69 @@ const haMarke = () => h("span", { class: "ha-marke", title: "Hausaufgabe" },
   "HA", h("span", { class: "vh" }, " – Hausaufgabe"));
 
 // ---------------------------------------------------------------------
+//  P7b-1 (361): Themen der eigenen Stunden (Schülerkonto)
+// ---------------------------------------------------------------------
+
+const th = { ladeNr: 0 };
+const themenOffen = () => !el("themen").hidden;
+
+function themenOeffnen() {
+  kontoSchliessen();
+  if (!istSchueler()) return;
+  hausaufgabenSchliessen();
+  fehlzeitenSchliessen();
+  ladenAbbrechen();
+  el("inhalt").hidden = true;
+  el("themen").hidden = false;
+  el("aktualisieren").hidden = false;
+  el("titel").textContent = "Themen";
+  document.title = `Themen – ${appName()}`;
+  el("stand").textContent = "";
+  el("grundplan").textContent = "";
+  window.scrollTo(0, 0);
+  thLaden();
+}
+
+function thLeeren() {
+  th.ladeNr++;
+  el("thListe").replaceChildren();
+  el("thInfo").textContent = "";
+  fehlerIn("thFehler", "");
+}
+
+function themenVerlassen() {
+  thLeeren();
+  el("themen").hidden = true;
+  el("inhalt").hidden = false;
+  haLeisteRendern();
+  render();
+  if (state.plan) ladeWoche({ still: true });
+  else ladeWoche();
+}
+
+/** Nicht im Browser-Speicher (nur die Hausaufgaben sind offline lesbar, 26). */
+async function thLaden() {
+  const nr = ++th.ladeNr;
+  fehlerIn("thFehler", "");
+  el("thInfo").textContent = "Wird geladen …";
+  document.body.classList.add("laedt");
+  try {
+    const d = await senden("GET", "api/themen/ich");
+    if (nr !== th.ladeNr) return;
+    el("thInfo").textContent = `Themen deiner Stunden seit ${kbDatumKurz(d.von)} – die neuesten oben.`;
+    el("thListe").replaceChildren(...etThemenListe(d));
+  } catch (f) {
+    if (nr !== th.ladeNr) return;
+    const t = aktionsFehler(f);
+    if (t === null) return;
+    el("thInfo").textContent = "";
+    fehlerIn("thFehler", t);
+  } finally {
+    if (nr === th.ladeNr) document.body.classList.remove("laedt");
+  }
+}
+
+// ---------------------------------------------------------------------
 //  Start
 // ---------------------------------------------------------------------
 
@@ -290,6 +376,8 @@ function hausaufgabenInit() {
   el("haKnopf").addEventListener("click", hausaufgabenOeffnen);
   el("haLeiste").addEventListener("click", hausaufgabenOeffnen);
   el("haZurueck").addEventListener("click", hausaufgabenVerlassen);
+  el("thKnopf").addEventListener("click", themenOeffnen);     // P7b-1
+  el("thZurueck").addEventListener("click", themenVerlassen); // P7b-1
   el("idZu").addEventListener("click", () => dialogZu(el("inhaltDialog")));
   el("inhaltDialog").addEventListener("close", () => el("idInhalt").replaceChildren());
   hintergrundSchliesst(el("inhaltDialog"), () => dialogZu(el("inhaltDialog")));

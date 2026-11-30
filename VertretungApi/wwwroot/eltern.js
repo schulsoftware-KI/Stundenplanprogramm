@@ -1,0 +1,681 @@
+"use strict";
+// =====================================================================
+//  Stundenplan-PWA – Elternzugang (P7b-1, Entscheidungen 149–157, 346–363)
+//
+//  - Anmeldeseite: „Elternzugang einrichten“ (nur, wenn die Schule ihn anbietet – api/auth/optionen „elternZugang“):
+//    Code, Benutzername, Passwort → api/eltern/einrichten, danach gleich angemeldet.
+//  - Eltern (Rolle „Eltern“): Kopf #etKopf mit Kinder-Umschalter (ein Kind: nur der Name) und Reitern nur für die
+//    freigegebenen Bereiche: „Plan“ (der Plan der App, #inhalt, Ansicht „kind“), „Fehlzeiten“, „Hausaufgaben“,
+//    „Themen“ (#eltern). Ist der Elternzugang ausgeschaltet, steht nur der Hinweis da. Kontomenü „Kind hinzufügen“.
+//  - Klassenleitung, Stufenkoordination, Admin (und das Sekretariat mit Schalter): Dialog „Elternzugang…“ beim Schüler
+//    (Klassenbuch → Schülerdetail, Konten → Schülerkonto, Sekretariat → gefundener Schüler): verknüpfte Konten
+//    (Passwort zurücksetzen, trennen), offener Code, „Code für Eltern erzeugen“ mit Zettel zum Drucken bzw. Kopieren.
+//    Der Code steht nur in der Antwort beim Erzeugen – die App behält ihn nur, solange der Dialog offen ist.
+//
+//  Anrede für Eltern „Sie“ (352). Datenschutz: Bereiche der Eltern nicht im Browser-Speicher (nur der Plan wie beim
+//  Kind, offline lesbar); beim Abmelden geleert. Gemerkt wird nur, welches Kind zuletzt gewählt war (je Konto).
+//  Wird nach meldungen.js und VOR einstellungen.js/hilfe.js/app.js geladen; Einstieg elternInit(). Präfix et….
+// =====================================================================
+
+const ET_REITER = [["plan", "Plan"], ["fehlzeiten", "Fehlzeiten"], ["hausaufgaben", "Hausaufgaben"], ["themen", "Themen"]];
+
+const et = {
+  kinder: null,       // Antwort api/eltern/kinder
+  kindId: null,
+  reiter: null,       // plan | fehlzeiten | hausaufgaben | themen
+  ladeNr: 0,
+  daten: null,        // Antwort des Bereichs
+  sendet: false,
+  zugang: null,       // Dialog „Elternzugang…“: { id, sekretariat, d, code, passwort }
+  zugangNr: 0,
+};
+
+const istEltern = () => !!state.anmeldung && state.anmeldung.rolle === "Eltern";
+const elternOffen = () => !el("eltern").hidden;
+const etKind = () => ((et.kinder && et.kinder.kinder) || []).find((k) => k.id === et.kindId) || null;
+const etDatum = (iso) => { const d = ausIso(iso); return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}`; };
+const etTag = (iso) => { const d = ausIso(iso); return `${WOCHENTAGE[d.getDay()].slice(0, 2)} ${pad(d.getDate())}.${pad(d.getMonth() + 1)}.`; };
+const etKindText = (k) => (k ? `${k.vorname} ${k.nachname}` + (k.klasse ? ` (${k.klasse})` : "") : "");
+
+// ---------------------------------------------------------------------
+//  Eltern: Start, Kinder, Reiter
+// ---------------------------------------------------------------------
+
+/** Nach der Anmeldung (app.js, appStarten): Elternsicht statt der Auswahl des Plans. */
+async function etStarten() {
+  etLeeren();
+  state.werte = leereWerte();
+  state.modus = "kind";
+  state.montag = startMontag();
+  state.springeZuHeute = true;
+  state.nurAenderungen = false;
+  el("inhalt").hidden = true;
+  el("eltern").hidden = false;
+  el("aktualisieren").hidden = false;
+  el("titel").textContent = appName();
+  document.title = appName();
+  el("stand").textContent = "";
+  el("grundplan").textContent = "";
+  window.scrollTo(0, 0);
+  await etKinderLaden();
+}
+
+/** Alles Personenbezogene der Elternsicht entfernen (Abmelden, Neustart). */
+function etLeeren() {
+  et.ladeNr++;
+  et.kinder = null;
+  et.kindId = null;
+  et.reiter = null;
+  et.daten = null;
+  el("etKopf").hidden = true;
+  el("eltern").hidden = true;
+  el("etKind").replaceChildren();
+  el("etKindName").textContent = "";
+  el("etReiter").replaceChildren();
+  el("etBereich").replaceChildren();
+  el("etInfo").textContent = "";
+  el("etHinweis").replaceChildren();
+  el("etHinweis").hidden = true;
+  fehlerIn("etFehler", "");
+  dialogZu(el("etKindDialog"));
+}
+
+const etAktualisieren = () => etKinderLaden();
+
+const etGemerkt = () => nutzerAblage().lesen(praefix() + "eltern-kind", null);
+
+async function etKinderLaden() {
+  const nr = ++et.ladeNr;
+  document.body.classList.add("laedt");
+  fehlerIn("etFehler", "");
+  try {
+    const d = await senden("GET", "api/eltern/kinder");
+    if (nr !== et.ladeNr) return;
+    et.kinder = d;
+    const liste = d.kinder || [];
+    if (!liste.some((k) => k.id === et.kindId)) {
+      const g = etGemerkt();
+      et.kindId = liste.some((k) => k.id === g) ? g : (liste[0] ? liste[0].id : null);
+    }
+    etKopfZeigen();
+    etBereichWaehlen();
+  } catch (f) {
+    if (nr !== et.ladeNr) return;
+    const t = aktionsFehler(f);
+    if (t === null) return;
+    et.kinder = null;
+    if (f instanceof HttpFehler && f.status === 403 && f.text) {
+      // „Elternzugang anbieten“ aus: nur der Hinweis
+      etNurHinweis(`${f.text} Bitte wenden Sie sich an die Schule.`);
+      return;
+    }
+    el("etKopf").hidden = true;
+    etZeigeBereichSeite();
+    fehlerIn("etFehler", t);
+  } finally {
+    if (nr === et.ladeNr) document.body.classList.remove("laedt");
+  }
+}
+
+function etZeigeBereichSeite() {
+  ladenAbbrechen();
+  el("inhalt").hidden = true;
+  el("eltern").hidden = false;
+  el("titel").textContent = appName();
+  document.title = appName();
+  el("stand").textContent = "";
+  el("grundplan").textContent = "";
+}
+
+function etNurHinweis(text, mitKnopf = false) {
+  etZeigeBereichSeite();
+  el("etBereich").replaceChildren();
+  el("etInfo").textContent = "";
+  el("etHinweis").replaceChildren(h("p", null, text),
+    mitKnopf ? h("button", { class: "hauptknopf klein", type: "button", onclick: etKindDialogOeffnen }, "Kind hinzufügen") : null);
+  el("etHinweis").hidden = false;
+}
+
+/** Kinder-Umschalter (ab zwei Kindern) bzw. Name und die Reiter der freigegebenen Bereiche. */
+function etKopfZeigen() {
+  const liste = (et.kinder && et.kinder.kinder) || [];
+  el("etKopf").hidden = liste.length === 0;
+  const sel = el("etKind");
+  sel.replaceChildren(...liste.map((k) => h("option", { value: String(k.id), selected: k.id === et.kindId }, etKindText(k))));
+  sel.hidden = liste.length < 2;
+  const k = etKind();
+  el("etKindName").textContent = k ? etKindText(k) : "";
+  el("etKindName").hidden = liste.length !== 1;
+  const reiter = etReiterDes(k);
+  el("etReiter").hidden = reiter.length < 1;
+  el("etReiter").replaceChildren(...reiter.map(([id, text]) => h("button", {
+    type: "button", role: "tab", "aria-selected": String(id === et.reiter), "data-reiter": id,
+    onclick: () => { if (et.reiter !== id) { et.reiter = id; etReiterMarkieren(); etBereichZeigen(); } },
+  }, text)));
+}
+
+const etReiterDes = (k) => (k && k.zugang === "ok" ? ET_REITER.filter(([id]) => k.bereiche && k.bereiche[id]) : []);
+
+function etReiterMarkieren() {
+  for (const b of el("etReiter").querySelectorAll("button[data-reiter]"))
+    b.setAttribute("aria-selected", String(b.dataset.reiter === et.reiter));
+}
+
+/** Reiter festlegen (bisheriger, wenn freigegeben, sonst der erste) und zeigen. */
+function etBereichWaehlen() {
+  const liste = (et.kinder && et.kinder.kinder) || [];
+  if (!liste.length) {
+    etNurHinweis((et.kinder && et.kinder.hinweis) || "Mit Ihrem Konto ist noch kein Kind verknüpft.", true);
+    return;
+  }
+  const k = etKind();
+  const reiter = etReiterDes(k);
+  if (!reiter.length) {
+    et.reiter = null;
+    etNurHinweis(k && k.hinweis ? k.hinweis
+      : `Für ${k ? k.vorname : "dieses Kind"} hat die Schule noch keinen Bereich für Eltern freigegeben.`);
+    return;
+  }
+  if (!reiter.some(([id]) => id === et.reiter)) et.reiter = reiter[0][0];
+  etReiterMarkieren();
+  etBereichZeigen();
+}
+
+function etBereichZeigen() {
+  el("etHinweis").hidden = true;
+  fehlerIn("etFehler", "");
+  if (et.reiter === "plan") { etPlanZeigen(); return; }
+  etBereichLaden();
+}
+
+/** Plan des Kindes: der Plan der App (#inhalt) mit der Ansicht „kind“. */
+function etPlanZeigen() {
+  et.ladeNr++;
+  el("eltern").hidden = true;
+  el("etBereich").replaceChildren();
+  el("inhalt").hidden = false;
+  state.modus = "kind";
+  if (state.werte.kind !== String(et.kindId)) {
+    state.werte.kind = String(et.kindId);
+    verwerfeAntwort();
+  }
+  state.fehler = null;
+  render();
+  ladeWoche();
+}
+
+async function etBereichLaden() {
+  const k = etKind();
+  if (!k) return;
+  const reiter = et.reiter;
+  const nr = ++et.ladeNr;
+  etZeigeBereichSeite();
+  el("etBereich").replaceChildren();
+  el("etInfo").textContent = "Wird geladen …";
+  document.body.classList.add("laedt");
+  try {
+    const d = await senden("GET", `api/eltern/kind/${k.id}/${reiter}`);
+    if (nr !== et.ladeNr) return;
+    et.daten = d;
+    el("etInfo").textContent = "";
+    el("titel").textContent = `${ET_REITER.find(([id]) => id === reiter)[1]} · ${k.vorname}`;
+    document.title = `${el("titel").textContent} – ${appName()}`;
+    if (reiter === "fehlzeiten") etFehlzeitenZeigen(d);
+    else if (reiter === "hausaufgaben") etHausaufgabenZeigen(d);
+    else etThemenZeigen(d);
+  } catch (f) {
+    if (nr !== et.ladeNr) return;
+    const t = aktionsFehler(f);
+    if (t === null) return;
+    el("etInfo").textContent = "";
+    // Bereich inzwischen ausgeschaltet bzw. Kind nicht mehr verknüpft: Kinder neu laden
+    if (f instanceof HttpFehler && (f.status === 403 || f.status === 404)) { toast(t); etKinderLaden(); return; }
+    fehlerIn("etFehler", t);
+  } finally {
+    if (nr === et.ladeNr) document.body.classList.remove("laedt");
+  }
+}
+
+// ---- Darstellung der Bereiche ----
+
+const ET_STATUS = { Fehlt: "fehlt", Verspaetet: "verspätet", Beurlaubt: "beurlaubt", Schulveranstaltung: "schulische Veranstaltung" };
+const ET_BEWERTUNG = { Offen: "offen", Entschuldigt: "entschuldigt", Unentschuldigt: "unentschuldigt" };
+
+function etFehlzeitenZeigen(d) {
+  const s = d.summe || {};
+  const karte = (zahl, titel) => h("div", { class: "fz-karte" }, h("span", { class: "fz-zahl" }, String(zahl)),
+    h("span", { class: "fz-was" }, titel));
+  const eintraege = [...(d.eintraege || [])].sort((a, b) => (a.datum < b.datum ? 1 : a.datum > b.datum ? -1 : a.stunde - b.stunde));
+  const teile = [
+    h("p", { class: "kleingedruckt ohne-einzug" }, `Zeitraum ${etDatum(d.von)} – ${etDatum(d.bis)}`),
+    h("div", { class: "fz-summe et-karten" },
+      karte(s.fehlstunden || 0, "Fehlstunden"),
+      karte(s.entschuldigt || 0, "entschuldigt"),
+      karte(s.offen || 0, "offen"),
+      karte(s.unentschuldigt || 0, "unentschuldigt"),
+      karte(s.verspaetungen || 0, "Verspätungen")),
+  ];
+  if (eintraege.length) {
+    teile.push(h("h2", { class: "fz-titel" }, "Einzelne Stunden"),
+      h("ul", { class: "k-liste et-liste" }, eintraege.map((e) => h("li", null, h("div", { class: "k-zeile nur-lesen" },
+        h("span", { class: "k-oben" },
+          h("span", { class: "k-name" }, `${etTag(e.datum)} · ${e.stunde}. Std. · ${e.fach}`),
+          h("span", { class: "k-rechts" }, ET_STATUS[e.status] || e.status)),
+        h("span", { class: "k-unten" }, [
+          e.minuten ? `${e.minuten} Min.` : null,
+          e.bewertung ? (ET_BEWERTUNG[e.bewertung] || e.bewertung) : null,
+          e.grund ? (FZ_GRUND[e.grund] || e.grund) : null,
+        ].filter(Boolean).join(" · ")))))));
+  } else {
+    teile.push(h("p", { class: "such-info" }, "Keine Fehlstunden und Verspätungen in diesem Zeitraum."));
+  }
+  if ((d.entschuldigungen || []).length) {
+    teile.push(h("h2", { class: "fz-titel" }, "Entschuldigungen"),
+      h("ul", { class: "k-liste et-liste" }, d.entschuldigungen.map((x) => h("li", null, h("div", { class: "k-zeile nur-lesen" },
+        h("span", { class: "k-oben" },
+          h("span", { class: "k-name" }, x.von === x.bis ? etDatum(x.von) : `${etDatum(x.von)} – ${etDatum(x.bis)}`),
+          h("span", { class: "k-rechts" }, x.grund ? (FZ_GRUND[x.grund] || x.grund) : "")),
+        h("span", { class: "k-unten" }, `${x.stunden} ${x.stunden === 1 ? "Stunde" : "Stunden"}`))))));
+  }
+  teile.push(h("p", { class: "kleingedruckt ohne-einzug" }, "„offen“ heißt: Die Schule hat noch nicht entschieden, ob die " +
+    "Stunde entschuldigt ist. Bei Fragen wenden Sie sich bitte an die Klassenleitung bzw. Stufenkoordination."));
+  el("etBereich").replaceChildren(...teile);
+}
+
+function etHausaufgabenZeigen(d) {
+  const liste = d.aufgaben || [];
+  if (!liste.length) {
+    el("etBereich").replaceChildren(h("p", { class: "such-info" }, "Gerade ist nichts auf."));
+    return;
+  }
+  el("etBereich").replaceChildren(h("ul", { class: "ha-liste et-ha" }, liste.map((a) => h("li", { class: "ha-eintrag" },
+    h("div", { class: "ha-text" },
+      h("p", { class: "ha-kopf" }, h("strong", null, a.fach), ` · ${a.lehrer} · fällig ${etTag(a.faellig)}`,
+        h("span", { class: "et-aus" }, ` (aus der Stunde am ${etTag(a.datum)})`)),
+      h("p", { class: "ha-auftrag" }, kbTextMitLinks(a.hausaufgabe)),
+      a.thema ? h("p", { class: "ha-thema" }, "Thema: ", kbTextMitLinks(a.thema)) : null)))));
+}
+
+/** Themen nach Tagen – auch für das Schülerkonto (hausaufgaben.js, thRender). */
+function etThemenListe(d) {
+  const liste = d.themen || [];
+  if (!liste.length) return [h("p", { class: "such-info" }, "In den letzten vier Wochen ist kein Thema eingetragen.")];
+  const tage = [];
+  for (const t of liste) {
+    if (!tage.length || tage[tage.length - 1].datum !== t.datum) tage.push({ datum: t.datum, themen: [] });
+    tage[tage.length - 1].themen.push(t);
+  }
+  return tage.map((g) => h("section", { class: "th-tag" },
+    h("h2", { class: "ha-titel" }, tagLang(g.datum)),
+    h("ul", { class: "th-themen" }, g.themen.map((t) => h("li", null,
+      h("span", { class: "th-stunde" }, `${t.stunde}. Std. · ${t.fach}${t.lehrer ? ` (${t.lehrer})` : ""}`),
+      h("span", { class: "th-text" }, kbTextMitLinks(t.thema)))))));
+}
+
+function etThemenZeigen(d) {
+  el("etBereich").replaceChildren(...etThemenListe(d));
+}
+
+// ---------------------------------------------------------------------
+//  Eltern: Kind hinzufügen (Kontomenü)
+// ---------------------------------------------------------------------
+
+function etMenueAnpassen() {
+  el("etKindKnopf").hidden = !istEltern();
+}
+
+function etKindDialogOeffnen() {
+  kontoSchliessen();
+  el("etKindCode").value = "";
+  fehlerIn("etKindFehler", "");
+  el("etKindSenden").disabled = false;
+  dialogAuf(el("etKindDialog"));
+  setTimeout(() => { try { el("etKindCode").focus(); } catch { /* egal */ } }, 0);
+}
+
+async function etKindSenden(e) {
+  if (e) e.preventDefault();
+  if (et.sendet) return;
+  const code = el("etKindCode").value.trim();
+  if (!code) { fehlerIn("etKindFehler", "Bitte den Code eingeben."); return; }
+  et.sendet = true;
+  el("etKindSenden").disabled = true;
+  fehlerIn("etKindFehler", "");
+  try {
+    const a = await senden("POST", "api/eltern/kinder", { code });
+    dialogZu(el("etKindDialog"));
+    toast((a && a.meldung) || "Kind hinzugefügt.");
+    et.kindId = null;
+    await etKinderLaden();
+    const liste = (et.kinder && et.kinder.kinder) || [];
+    if (liste.length) etKindWechseln(liste[liste.length - 1].id);
+  } catch (f) {
+    const t = aktionsFehler(f);
+    if (t !== null) fehlerIn("etKindFehler", t);
+  } finally {
+    et.sendet = false;
+    el("etKindSenden").disabled = false;
+  }
+}
+
+function etKindWechseln(id) {
+  if (!Number.isInteger(id) || id === et.kindId) return;
+  et.kindId = id;
+  nutzerAblage().schreiben(praefix() + "eltern-kind", id);
+  state.werte.kind = "";
+  verwerfeAntwort();
+  etKopfZeigen();
+  etBereichWaehlen();
+}
+
+// ---------------------------------------------------------------------
+//  Anmeldeseite: Elternzugang einrichten (ohne Anmeldung)
+// ---------------------------------------------------------------------
+
+function etEinrichtenLinkAnpassen() {
+  el("etEinrichtenLink").hidden = !state.elternZugang;
+}
+
+function etEinrichtenZeigen() {
+  codeBeenden();
+  el("anmeldeForm").hidden = true;
+  el("etEinrichtenForm").hidden = false;
+  el("etEProbe").hidden = !state.probebetrieb;
+  for (const id of ["etECode", "etEName", "etEPasswort", "etEPasswort2"]) el(id).value = "";
+  fehlerIn("etEFehler", "");
+  setTimeout(() => { try { el("etECode").focus({ preventScroll: true }); } catch { /* egal */ } }, 0);
+}
+
+function etEinrichtenSchliessen() {
+  el("etEinrichtenForm").hidden = true;
+  for (const id of ["etECode", "etEPasswort", "etEPasswort2"]) el(id).value = "";
+  el("etEPasswort").type = "password";
+  el("etEZeigen").textContent = "Anzeigen";
+  el("etEZeigen").setAttribute("aria-pressed", "false");
+  fehlerIn("etEFehler", "");
+}
+
+/** Eingaben vor dem Senden prüfen (wie der Server, soweit ohne ihn möglich) – Text des ersten Fehlers oder "". */
+function etEinrichtenPruefen(code, name, pw, pw2) {
+  const roh = code.toUpperCase().replace(/[\s\-‐‑–]/g, "");
+  if (!roh) return "Bitte den Code eingeben.";
+  if (roh.length !== 12) return "Der Code hat 12 Zeichen (XXXX-XXXX-XXXX).";
+  if (!name) return "Bitte einen Benutzernamen wählen.";
+  if (name.length < 2 || name.length > 40 || !/^[A-Za-z0-9._-]+$/.test(name))
+    return "Im Benutzernamen sind nur Buchstaben a–z, Ziffern und . - _ erlaubt (2 bis 40 Zeichen).";
+  if (pw.length < 10) return "Das Passwort muss mindestens 10 Zeichen lang sein.";
+  if (pw !== pw2) return "Die beiden Passwörter sind verschieden.";
+  return "";
+}
+
+async function etEinrichtenSenden(e) {
+  if (e) e.preventDefault();
+  if (et.sendet) return;
+  const code = el("etECode").value.trim();
+  const benutzername = el("etEName").value.trim();
+  const passwort = el("etEPasswort").value;
+  const fehler = etEinrichtenPruefen(code, benutzername, passwort, el("etEPasswort2").value);
+  if (fehler) { fehlerIn("etEFehler", fehler); return; }
+  et.sendet = true;
+  const knopf = el("etESenden");
+  knopf.disabled = true;
+  knopf.textContent = "Wird eingerichtet …";
+  fehlerIn("etEFehler", "");
+  try {
+    const resp = await fetch("api/eltern/einrichten", {
+      method: "POST", cache: "no-store", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code, benutzername, passwort }),
+    });
+    let d = null;
+    try { d = await resp.json(); } catch { /* kein JSON */ }
+    if (!resp.ok) {
+      fehlerIn("etEFehler", (d && d.fehler) || `Das hat nicht geklappt (Fehler ${resp.status}).`);
+      return;
+    }
+    // Gleich anmelden (ein neues Elternkonto hat keinen zweiten Faktor)
+    const login = await fetch("api/auth/login", {
+      method: "POST", cache: "no-store", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ benutzername, passwort, angemeldetBleiben: false }),
+    });
+    let a = null;
+    try { a = await login.json(); } catch { /* kein JSON */ }
+    etEinrichtenSchliessen();
+    if (!login.ok || !a || !a.token) {
+      el("anmeldeForm").hidden = false;
+      el("benutzer").value = benutzername;
+      zeigeAnmeldeForm(((d && d.meldung) || "Ihr Elternkonto ist eingerichtet.") + " Bitte melden Sie sich an.");
+      return;
+    }
+    toast((d && d.meldung) || "Ihr Elternkonto ist eingerichtet.");
+    anmeldungFertig(a, false, passwort);
+  } catch {
+    fehlerIn("etEFehler", "Keine Verbindung zum Schulserver. Bitte die Internetverbindung prüfen und erneut versuchen.");
+  } finally {
+    et.sendet = false;
+    knopf.disabled = false;
+    knopf.textContent = "Konto einrichten";
+  }
+}
+
+// ---------------------------------------------------------------------
+//  Leitung (und Sekretariat mit Schalter): Dialog „Elternzugang…“ beim Schüler
+// ---------------------------------------------------------------------
+
+/** o: { sekretariat } – Sekretariat sieht nur die Zahl der verknüpften Konten. */
+async function etZugangOeffnen(schuelerId, o = {}) {
+  et.zugang = { id: schuelerId, sekretariat: !!o.sekretariat, d: null, code: null, passwort: null };
+  el("etDialogWer").textContent = "Wird geladen …";
+  el("etDialogInhalt").replaceChildren();
+  fehlerIn("etDialogFehler", "");
+  dialogAuf(el("etDialog"));
+  await etZugangLaden();
+}
+
+async function etZugangLaden() {
+  const z = et.zugang;
+  if (!z) return;
+  const nr = ++et.zugangNr;
+  try {
+    const d = await senden("GET", `api/eltern/schueler/${z.id}`);
+    if (nr !== et.zugangNr || et.zugang !== z) return;
+    z.d = d;
+    etZugangZeigen();
+  } catch (f) {
+    if (nr !== et.zugangNr || et.zugang !== z) return;
+    const t = aktionsFehler(f);
+    if (t === null) { dialogZu(el("etDialog")); return; }
+    el("etDialogWer").textContent = "";
+    fehlerIn("etDialogFehler", t);
+  }
+}
+
+function etZugangZeigen() {
+  const z = et.zugang;
+  const d = z && z.d;
+  if (!d) return;
+  el("etDialogWer").textContent = `${d.vorname} ${d.nachname}` + (d.klasse ? ` (${d.klasse})` : "") + ` · Sek ${d.sek}`;
+  const teile = [];
+  teile.push(h("p", { class: "et-zahl" }, `${d.verknuepft} von ${d.hoechstens} Elternkonten verknüpft`));
+
+  // Verknüpfte Konten (nicht fürs Sekretariat)
+  if (d.konten && d.konten.length) {
+    teile.push(h("ul", { class: "k-liste et-konten" }, d.konten.map((k) => {
+      const unten = [`seit ${kurzZeit(k.seit)}`, k.letzteAnmeldung ? `zuletzt ${kurzZeit(k.letzteAnmeldung)}` : "nie angemeldet"];
+      if (k.mussPasswortAendern) unten.push("Startpasswort");
+      if (k.gesperrt) unten.push("gesperrt");
+      const knoepfe = d.darfVerwalten ? [
+        h("button", { class: "textknopf klein", type: "button",
+          onclick: (ev) => bestaetigen(ev.currentTarget, "Neues Startpasswort? Nochmal tippen",
+            () => etZugangAktion("POST", `api/eltern/verknuepfung/${k.verknuepfungId}/passwort`, (a) => {
+              z.passwort = { benutzername: a.benutzername, passwort: a.passwort, meldung: a.meldung };
+            })) }, "Passwort zurücksetzen"),
+        h("button", { class: "textknopf klein gefahr", type: "button",
+          onclick: (ev) => bestaetigen(ev.currentTarget, "Wirklich trennen? Nochmal tippen",
+            () => etZugangAktion("DELETE", `api/eltern/verknuepfung/${k.verknuepfungId}`, (a) => toast(a.meldung || "Getrennt."))) },
+        "Trennen"),
+      ] : [];
+      return h("li", { class: "ml-zeile" },
+        h("div", { class: "k-zeile nur-lesen" },
+          h("span", { class: "k-oben" }, h("span", { class: "k-name" }, k.benutzername)),
+          h("span", { class: "k-unten" }, unten.join(" · "))),
+        knoepfe.length ? h("div", { class: "knopfreihe klein ml-knoepfe" }, knoepfe) : null);
+    })));
+  }
+
+  // Neues Startpasswort – nur jetzt sichtbar
+  if (z.passwort) {
+    teile.push(h("div", { class: "karte et-zettel-vorschau", role: "status" },
+      h("p", null, z.passwort.meldung),
+      h("dl", { class: "kd-daten" },
+        h("dt", null, "Benutzername"), h("dd", { class: "et-wert" }, z.passwort.benutzername),
+        h("dt", null, "Startpasswort"), h("dd", { class: "et-wert" }, z.passwort.passwort)),
+      h("div", { class: "knopfreihe klein" },
+        h("button", { class: "textknopf klein", type: "button", onclick: () => etKopieren(
+          `Benutzername: ${z.passwort.benutzername}\nStartpasswort: ${z.passwort.passwort}`) }, "Kopieren"))));
+  }
+
+  // Offener Code (ohne den Code selbst)
+  if (d.offenerCode && !z.code)
+    teile.push(h("p", { class: "kleingedruckt ohne-einzug" },
+      `Offener Code von ${d.offenerCode.erstelltVon}, ${kurzZeit(d.offenerCode.erstelltAm)} – gültig bis ` +
+      `${etDatum(etLetzterTag(d.offenerCode.gueltigBis))}. Ein neuer Code macht ihn ungültig.`));
+
+  // Neuer Code – Zettel
+  if (z.code) teile.push(etZettelVorschau(z.code));
+
+  if (d.hinweis) teile.push(h("p", { class: "kd-hinweis" }, d.hinweis));
+  if (d.darfCode)
+    teile.push(h("button", { class: z.code ? "textknopf" : "hauptknopf", type: "button",
+      onclick: (ev) => (d.offenerCode || z.code)
+        ? bestaetigen(ev.currentTarget, "Neuer Code – der bisherige gilt dann nicht mehr. Nochmal tippen", etCodeErzeugen)
+        : etCodeErzeugen(),
+    }, d.offenerCode || z.code ? "Neuen Code erzeugen …" : "Code für Eltern erzeugen"));
+  teile.push(h("p", { class: "kleingedruckt ohne-einzug" }, "Den Code nur an Sorgeberechtigte geben. Er gilt " +
+    `${d.codeTage} ${d.codeTage === 1 ? "Tag" : "Tage"} und nur einmal. Eltern richten damit auf der Anmeldeseite unter ` +
+    "„Elternzugang einrichten“ ihr Konto ein (bzw. fügen das Kind im Kontomenü hinzu)."));
+  el("etDialogInhalt").replaceChildren(...teile);
+}
+
+/** Letzter gültiger Tag aus „gültig bis“ (UTC, Beginn des Folgetages): der Tag davor in der Ortszeit des Geräts. */
+function etLetzterTag(gueltigBis) {
+  const d = new Date(new Date(gueltigBis).getTime() - 60 * 1000);
+  return isoAus(d);
+}
+
+async function etZugangAktion(methode, url, danach) {
+  fehlerIn("etDialogFehler", "");
+  try {
+    const a = await senden(methode, url);
+    if (danach) danach(a || {});
+  } catch (f) {
+    const t = aktionsFehler(f);
+    if (t === null) { dialogZu(el("etDialog")); return; }
+    fehlerIn("etDialogFehler", t);
+  }
+  await etZugangLaden();
+}
+
+async function etCodeErzeugen() {
+  const z = et.zugang;
+  if (!z) return;
+  fehlerIn("etDialogFehler", "");
+  try {
+    const c = await senden("POST", `api/eltern/schueler/${z.id}/code`);
+    if (et.zugang !== z) return;
+    z.code = c;
+    z.passwort = null;
+    // Die Meldung steht im Dialog über dem Code (ein Toast läge hinter dem Dialog).
+  } catch (f) {
+    const t = aktionsFehler(f);
+    if (t === null) { dialogZu(el("etDialog")); return; }
+    fehlerIn("etDialogFehler", t);
+  }
+  await etZugangLaden();
+}
+
+const etAdresse = () => location.origin + location.pathname.replace(/index\.html$/, "");
+
+function etZettelText(c) {
+  return [
+    c.schule || c.app,
+    `Elternzugang für ${c.vorname} ${c.nachname}${c.klasse ? ` (${c.klasse})` : ""}`,
+    `Code: ${c.code}`,
+    `gültig bis ${etDatum(c.letzterTag)} – nur einmal`,
+    `Adresse: ${etAdresse()}`,
+    "So geht es: Adresse öffnen → „Elternzugang einrichten“ → Code, Benutzername und Passwort eingeben. Ist schon ein " +
+      "Elternkonto da: anmelden → Kontomenü → „Kind hinzufügen“.",
+  ].join("\n");
+}
+
+function etZettelVorschau(c) {
+  return h("div", { class: "karte et-zettel-vorschau", role: "status" },
+    h("p", null, c.meldung || "Code erzeugt."),
+    h("p", { class: "et-code-gross", "aria-label": `Code ${c.code.split("").join(" ")}` }, c.code),
+    h("p", { class: "kleingedruckt ohne-einzug" }, `gültig bis ${etDatum(c.letzterTag)} · nur einmal`),
+    h("div", { class: "knopfreihe klein" },
+      h("button", { class: "hauptknopf klein", type: "button", onclick: () => etZettelDrucken(c) }, "Zettel drucken"),
+      h("button", { class: "textknopf klein", type: "button", onclick: () => etKopieren(etZettelText(c)) }, "Als Text kopieren")));
+}
+
+/** Zettel für Eltern drucken – wie die Zugangszettel der Konten (#druck, konten.js räumt bei „afterprint“ auf). */
+function etZettelDrucken(c) {
+  el("druck").replaceChildren(h("article", { class: "zettel" },
+    h("p", { class: "z-titel" }, `Elternzugang · ${c.schule || c.app}`),
+    h("p", { class: "z-name" }, `${c.vorname} ${c.nachname}`, c.klasse ? h("span", { class: "z-gruppe" }, ` · ${c.klasse}`) : null),
+    h("dl", null,
+      h("dt", null, "Adresse"), h("dd", null, etAdresse()),
+      h("dt", null, "Code"), h("dd", { class: "z-wert" }, c.code),
+      h("dt", null, "Gültig bis"), h("dd", null, `${etDatum(c.letzterTag)} (nur einmal)`)),
+    h("p", { class: "z-hinweis" }, "So geht es: Adresse öffnen → „Elternzugang einrichten“ → Code, einen selbst gewählten " +
+      "Benutzernamen und ein Passwort eingeben. Haben Sie schon ein Elternkonto (z. B. für ein Geschwisterkind): anmelden → " +
+      "Kontomenü → „Kind hinzufügen“. Diesen Zettel danach vernichten.")));
+  document.body.classList.add("druckt");
+  window.print();
+}
+
+async function etKopieren(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast("Kopiert.");
+  } catch {
+    toast("Kopieren ging nicht – bitte von Hand abschreiben.");
+  }
+}
+
+function etDialogZu() {
+  et.zugangNr++;
+  et.zugang = null;   // Code und Startpasswort aus dem Arbeitsspeicher
+  el("etDialogInhalt").replaceChildren();
+  el("etDialogWer").textContent = "";
+  dialogZu(el("etDialog"));
+}
+
+// ---------------------------------------------------------------------
+//  Start
+// ---------------------------------------------------------------------
+
+function elternInit() {
+  el("etKind").addEventListener("change", (e) => etKindWechseln(Number(e.target.value)));
+  el("etKindKnopf").addEventListener("click", etKindDialogOeffnen);
+  el("etKindForm").addEventListener("submit", etKindSenden);
+  el("etKindAbbrechen").addEventListener("click", () => dialogZu(el("etKindDialog")));
+  hintergrundSchliesst(el("etKindDialog"), () => dialogZu(el("etKindDialog")));
+  el("etEinrichtenLink").addEventListener("click", etEinrichtenZeigen);
+  el("etEinrichtenForm").addEventListener("submit", etEinrichtenSenden);
+  el("etEZurueck").addEventListener("click", () => {
+    etEinrichtenSchliessen();
+    el("anmeldeForm").hidden = false;
+    zeigeAnmeldeForm("");
+  });
+  el("etEZeigen").addEventListener("click", () => {
+    const f = el("etEPasswort");
+    const zeigen = f.type === "password";
+    f.type = zeigen ? "text" : "password";
+    el("etEZeigen").textContent = zeigen ? "Verbergen" : "Anzeigen";
+    el("etEZeigen").setAttribute("aria-pressed", String(zeigen));
+    f.focus();
+  });
+  el("etDialogZu").addEventListener("click", etDialogZu);
+  el("etDialog").addEventListener("close", () => { et.zugang = null; el("etDialogInhalt").replaceChildren(); });
+  hintergrundSchliesst(el("etDialog"), etDialogZu);
+}

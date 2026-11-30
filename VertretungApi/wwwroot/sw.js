@@ -6,7 +6,7 @@
 //    Anfragen mit Anmeldung (Authorization) landen nie im Cache.
 //  Neue Version = neuer Cache-Name; alte Caches werden beim Aktivieren gelöscht.
 
-const CACHE = "stundenplan-shell-v31";   // P7a (Fehlmeldungen, Sekretariat, meldungen.js)
+const CACHE = "stundenplan-shell-v32";   // P7b-1 (Elternzugang, eltern.js; Themen für Schüler)
 const SHELL = [
   "./",
   "index.html",
@@ -18,6 +18,7 @@ const SHELL = [
   "hausaufgaben.js",
   "eintraege.js",
   "meldungen.js",      // P7a
+  "eltern.js",         // P7b-1
   "einstellungen.js",
   "jahresablauf.js",   // P4a
   "archiv.js",         // P5c-1

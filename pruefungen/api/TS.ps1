@@ -1,36 +1,60 @@
 # =====================================================================
-#  TS-1: Testsammlung der API - Stufe 1 "Tor" (Rechtetabelle TS_rechte.csv, Entscheidungen 330-337)
+#  TS: Testsammlung der API (Entscheidungen 330-337)
+#    Stufe 1 "Tor" (TS-1): TS_rechte.csv - jeder Aufruf mit allen Zugaengen
+#    Stufe 2 "Objekte" (TS-2): TS_objekte.csv - fremde Klasse/Stufe, eigener/fremder Unterricht, nur eigene Daten,
+#      Gruende nur fuer Berechtigte, Export nicht mehr als die Ansicht (46), schreibende Faelle; dazu Sonderzustaende
 #  Laeuft mit Windows PowerShell 5.1 und PowerShell 7. Nur ASCII (5.1 liest .ps1 ohne BOM als ANSI).
 #
-#  Ablauf (keine laufende API noetig, die Entwicklungs-API und vertretung.db bleiben unberuehrt):
+#  Lokaler Lauf (keine laufende API noetig, die Entwicklungs-API und vertretung.db bleiben unberuehrt):
 #    1. Vorbereitung: Dateien lesen, Port 5081 frei?
 #    2. Release-Build nach C:\Vertretung\TS\app (eigener Ordner, stoert eine laufende Debug-API nicht)
 #    3. Wegwerf-API starten: Entwicklung, Port 5081, Datenbank C:\Vertretung\TS\ts.db (vorher geloescht),
 #       Anfragebegrenzung aus, Testdatum aus TS_daten.json, eigener Push-Schluessel, Log C:\Vertretung\TS\api.log
-#    4. Datenstand aus TS_daten.json ueber die Desktop-Schnittstelle (api/grundplan/push, api/plan/push),
-#       dann api/seed/pseudodaten und api/auth/seed-konten
+#    4. Datenstand aus TS_daten.json ueber die Desktop-Schnittstelle, dann seed/pseudodaten und auth/seed-konten
 #    5. Anmeldungen (admin, L1, kl05A, koQ1, s05A, sQ1)
 #    6. Vollstaendigkeit: /openapi/v1.json gegen TS_rechte.csv (neuer Aufruf ohne Zeile = FEHL)
-#    7. Tabelle abarbeiten (je Zeile und Zugang Soll gegen Ist), danach PB-1a.ps1 gegen die Wegwerf-API
-#    Am Ende: API beenden, Bericht C:\Vertretung\TS\bericht_<zeit>.csv, "TS-1: n OK, 0 FEHL".
+#    7. Tor-Tabelle, 8. PB-1a.ps1 gegen die Wegwerf-API
+#    9. Datenstand TS-2 (Konten L3, L4, s07A; Stundenblaetter, Entschuldigung) mit Sonderzustand "Startpasswort"
+#   10. Objekt-Tabelle: erst alle lesenden Zeilen, dann die schreibenden
+#   11. Sonderzustaende: gesperrtes Konto (Klassenleitung/Stufenkoordination sperren und entsperren), Faktor-Pflicht
+#    Am Ende: API beenden, Bericht C:\Vertretung\TS\bericht_<zeit>.csv, "TS: n OK, 0 FEHL".
+#
+#  Lesender Lauf gegen den Testserver (336): -Testserver <adresse>
+#    Nur GET bzw. Ablehnungen, nichts wird geaendert; hoechstens 60 Anfragen je Minute; kein admin.
+#    Tor-Tabelle ohne Anmeldung und mit falschem Schluessel fuer alle Zeilen (Endung E dort 404), dazu drei Pruefkonten
+#    (ts-lehrer, ts-klassenltg, ts-schueler; Passwoerter werden verdeckt abgefragt, nie gespeichert) fuer die lesenden
+#    Zeilen; die Objekte (Klasse, Unterricht, Schueler) ermittelt das Skript aus dem Grundplan des Servers.
 #
 #  Aufruf (Terminal 2, Ordner z63):
 #    powershell -ExecutionPolicy Bypass -File .\pruefungen\api\TS.ps1
+#    powershell -ExecutionPolicy Bypass -File .\pruefungen\api\TS.ps1 -Testserver <adresse ohne https://>
 #  Schalter:
 #    -OhneBuild     den Build aus dem letzten Lauf nehmen (schneller, nur wenn sich am Code nichts geaendert hat)
-#    -Filter text   nur Zeilen, deren "METHODE pfad" den Text enthaelt (z. B. -Filter konten); Vollstaendigkeit immer
+#    -Filter text   nur Zeilen, deren "METHODE pfad" den Text enthaelt (beide Tabellen); Vollstaendigkeit immer
 #    -Offenlassen   die Wegwerf-API danach weiterlaufen lassen (zum Nachsehen; Beenden: siehe Ausgabe)
+#    -NurTor        nur Stufe 1 (TS-1), ohne Objekte und Sonderzustaende
+#    -FremdeKlasse  Testserver: fremde Klasse (Standard 06B)
+#    -PruefLehrer, -PruefKlassenleitung, -PruefSchueler   Testserver: Namen der Pruefkonten
+#    -Ja            Testserver: ohne Rueckfrage "weiter? (j/n)"
 #  Rueckgabe: 0 = alles OK, 1 = mindestens ein FEHL oder Abbruch.
 # =====================================================================
 param(
   [switch]$OhneBuild,
   [string]$Filter = "",
-  [switch]$Offenlassen
+  [switch]$Offenlassen,
+  [switch]$NurTor,
+  [string]$Testserver = "",
+  [string]$FremdeKlasse = "06B",
+  [string]$PruefLehrer = "ts-lehrer",
+  [string]$PruefKlassenleitung = "ts-klassenltg",
+  [string]$PruefSchueler = "ts-schueler",
+  [switch]$Ja
 )
 
 $ErrorActionPreference = "Stop"
+$TsModus = ($Testserver.Trim().Length -gt 0)
 $Port = 5081
-$Adresse = "http://localhost:" + $Port
+$script:Adresse = "http://localhost:" + $Port
 $Basis = "C:\Vertretung\TS"
 $AppOrdner = Join-Path $Basis "app"
 $DbDatei = Join-Path $Basis "ts.db"
@@ -38,10 +62,14 @@ $LogDatei = Join-Path $Basis "api.log"
 $LogFehlerDatei = Join-Path $Basis "api_fehler.log"
 $PidDatei = Join-Path $Basis "api.pid"
 $CsvDatei = Join-Path $PSScriptRoot "TS_rechte.csv"
+$ObjDatei = Join-Path $PSScriptRoot "TS_objekte.csv"
 $DatenDatei = Join-Path $PSScriptRoot "TS_daten.json"
 $Pb1aDatei = Join-Path $PSScriptRoot "PB-1a.ps1"
 $Zugaenge = @("anonym", "desktop", "desktop_falsch", "admin", "lehrer", "klassenltg", "stufenkoord", "schueler_si", "schueler_sii")
 $Spalten = "methode;pfad;koerper;" + ($Zugaenge -join ";") + ";hinweis"
+$ObjZugaenge = @("admin", "lehrer", "klassenltg", "stufenkoord", "schueler_si", "schueler_sii", "lehrer3", "lehrer4")
+$ObjSpalten = "methode;pfad;koerper;" + ($ObjZugaenge -join ";") + ";ort;pruefung;hinweis"
+$TsZugaenge = @("lehrer", "klassenltg", "schueler_si")
 $KaputtKoerper = '{"ts-pruefung":'
 $FalscherSchluessel = "ts-falscher-schluessel-0000000000"
 $WTagIndex = @{ "montag" = 1; "dienstag" = 2; "mittwoch" = 3; "donnerstag" = 4; "freitag" = 5; "samstag" = 6; "sonntag" = 7 }
@@ -50,16 +78,30 @@ $StartZeit = Get-Date
 $script:ok = 0
 $script:fehl = 0
 $script:nicht = 0
+$script:uebersprungen = 0
+$script:OkJe = @{}
+$script:FehlJe = @{}
 $script:abbruch = $null
 $script:proc = $null
 $script:pb1a = $false
 $script:Tokens = @{}
+$script:Werte = @{}
+$script:ZWerte = @{}
+$script:Anfragen = 0
+$script:Ser = $null
+$script:MinAbstand = 0
+$script:Uhr = [Diagnostics.Stopwatch]::StartNew()
+$script:Letzte = [long]-100000
 $Tabelle = New-Object System.Collections.Generic.List[object]
+$script:Objekte = New-Object System.Collections.Generic.List[object]
 $script:Ops = New-Object System.Collections.Generic.List[object]
 $script:Bericht = New-Object System.Collections.Generic.List[string]
-$script:Bericht.Add("nr;methode;pfad;zugang;soll;ist;ergebnis;antwort")
+$script:Bericht.Add("nr;teil;methode;pfad;zugang;soll;ist;ergebnis;antwort")
 $Schluessel = -join ((1..40) | ForEach-Object { [char](Get-Random -Minimum 97 -Maximum 123) })
 
+if ($TsModus) {
+  try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch { }
+}
 Add-Type -AssemblyName System.Net.Http
 $handler = New-Object System.Net.Http.HttpClientHandler
 $handler.UseProxy = $false
@@ -114,8 +156,15 @@ function Kuerzen([string]$text, [int]$max) {
 }
 
 # Eine Anfrage; 4xx/5xx werfen keine Ausnahme (HttpClient). Status 0 = keine Antwort.
+# Gegen den Testserver hoechstens eine Anfrage je Sekunde (336).
 function Anfrage([string]$methode, [string]$pfad, $koerper, [hashtable]$kopf) {
-  $req = New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::new($methode), ($Adresse + "/" + $pfad))
+  if ($script:MinAbstand -gt 0) {
+    $warte = $script:Letzte + $script:MinAbstand - $script:Uhr.ElapsedMilliseconds
+    if ($warte -gt 0) { Start-Sleep -Milliseconds ([int]$warte) }
+    $script:Letzte = $script:Uhr.ElapsedMilliseconds
+  }
+  $script:Anfragen++
+  $req = New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::new($methode), ($script:Adresse + "/" + $pfad))
   if ($null -ne $kopf) { foreach ($k in $kopf.Keys) { [void]$req.Headers.TryAddWithoutValidation($k, [string]$kopf[$k]) } }
   if ($null -ne $koerper) { $req.Content = New-Object System.Net.Http.StringContent([string]$koerper, [Text.Encoding]::UTF8, "application/json") }
   try {
@@ -138,20 +187,61 @@ function Anfrage([string]$methode, [string]$pfad, $koerper, [hashtable]$kopf) {
   return [pscustomobject]@{ Status = $status; Text = $text; Laenge = $bytes.Length; Typ = $typ }
 }
 
-# Antwort als Objekt (kleine Antworten: Anmeldung, Seeds)
+# Antwort als Objekt (kleine Antworten: Anmeldung, Seeds). Listen immer mit @( ) umschliessen.
 function Objekt($r) {
   try { if ($r.Text) { return ($r.Text | ConvertFrom-Json) } } catch { }
   return $null
 }
 
-# Grosse JSON-Dokumente (OpenAPI) als Woerterbuch - unabhaengig von Gross-/Kleinschreibung der Schluessel
+# JSON als Woerterbuch/Liste (OpenAPI, Pruefungen) - unabhaengig von Gross-/Kleinschreibung der Schluessel
 function JsonLesen([string]$text) {
+  if ($PSVersionTable.PSVersion.Major -ge 7) { return , (ConvertFrom-Json -InputObject $text -AsHashtable -NoEnumerate) }
   if ($PSVersionTable.PSVersion.Major -ge 6) { return , ($text | ConvertFrom-Json -AsHashtable) }
-  Add-Type -AssemblyName System.Web.Extensions
-  $ser = New-Object System.Web.Script.Serialization.JavaScriptSerializer
-  $ser.MaxJsonLength = [int]::MaxValue
-  $ser.RecursionLimit = 10000
-  return , $ser.DeserializeObject($text)
+  if ($null -eq $script:Ser) {
+    Add-Type -AssemblyName System.Web.Extensions
+    $script:Ser = New-Object System.Web.Script.Serialization.JavaScriptSerializer
+    $script:Ser.MaxJsonLength = [int]::MaxValue
+    $script:Ser.RecursionLimit = 10000
+  }
+  return , $script:Ser.DeserializeObject($text)
+}
+
+# Feld eines Woerterbuchs, Schluessel ohne Ruecksicht auf die Schreibung; Listen bleiben Listen
+function Feld($o, [string]$name) {
+  if ($null -eq $o -or -not ($o -is [System.Collections.IDictionary])) { return $null }
+  foreach ($k in @($o.Keys)) { if ([string]$k -ieq $name) { return , $o[$k] } }
+  return $null
+}
+
+# Wert an einer Stelle "a.b" (@ = das Dokument selbst)
+function PfadWert($o, [string]$pfad) {
+  if ($pfad -eq "@") { return , $o }
+  $cur = $o
+  foreach ($t in $pfad.Split(".")) {
+    if ($null -eq $cur -or -not ($cur -is [System.Collections.IDictionary])) { return $null }
+    $cur = Feld $cur $t
+  }
+  return , $cur
+}
+
+function IstListe($v) {
+  return ($null -ne $v -and ($v -is [System.Collections.IList]) -and -not ($v -is [System.Collections.IDictionary]))
+}
+
+# Gleich (ohne Schreibung); "null" = kein Wert. Bei einer Liste: enthaelt den Wert.
+function Enthaelt($v, [string]$w) {
+  if ($w -eq "null") { return ($null -eq $v -or [string]$v -eq "") }
+  if (IstListe $v) {
+    foreach ($x in $v) { if ([string]$x -ieq $w) { return $true } }
+    return $false
+  }
+  return ([string]$v -ieq $w)
+}
+
+function Zeige($v) {
+  if ($null -eq $v) { return "null" }
+  if (IstListe $v) { return "[" + (($v | ForEach-Object { [string]$_ }) -join ",") + "]" }
+  return [string]$v
 }
 
 function KopfFuer([string]$zugang) {
@@ -161,11 +251,13 @@ function KopfFuer([string]$zugang) {
   return @{ "Authorization" = ("Bearer " + $script:Tokens[$zugang]) }
 }
 
-# Soll gegen Ist (Werte siehe LIESMICH.md)
+# Soll gegen Ist der Tor-Tabelle (Werte siehe LIESMICH.md)
 function Bewerten([string]$soll, $r) {
   $s = $r.Status
   if ($soll -eq "+") { return ($s -ge 200 -and $s -lt 500 -and $s -ne 401 -and $s -ne 403 -and $s -ne 429) }
+  if ($soll -eq "200") { return ($s -ge 200 -and $s -lt 300) }
   if ($soll -eq "401") { return ($s -eq 401) }
+  if ($soll -eq "404") { return ($s -eq 404) }
   if ($soll -eq "403") { return ($s -eq 403 -and $r.Laenge -eq 0) }
   if ($soll -eq "403A") { return ($s -eq 403 -and $r.Laenge -gt 0) }
   return $false
@@ -175,6 +267,233 @@ function IstText($r) {
   if ($r.Status -eq 0) { return "keine Antwort" }
   if ($r.Status -eq 403 -and $r.Laenge -gt 0) { return "403A" }
   return [string]$r.Status
+}
+
+# Teure Abrufe mit Eintrag im Download-Protokoll: gegen den Testserver nur die Ablehnungen pruefen
+function Teuer([string]$pfad) {
+  $p = $pfad.Split("?")[0].ToLowerInvariant()
+  return ($p -eq "api/berichte/klassenbuch" -or $p -eq "api/berichte/kursheft" -or $p -eq "api/berichte/fehlzeiten-csv")
+}
+
+# Platzhalter {name} ersetzen; WerteFuer = allgemeine Werte + die des Zugangs ({ich}, {zust}, {ich_schueler})
+function Ersetze([string]$text, [hashtable]$werte) {
+  if ([string]::IsNullOrEmpty($text)) { return $text }
+  $t = $text
+  foreach ($k in @($werte.Keys)) { $t = $t.Replace("{" + $k + "}", [string]$werte[$k]) }
+  return $t
+}
+
+function OffenerPlatzhalter([string]$text) {
+  if ([string]::IsNullOrEmpty($text)) { return "" }
+  $m = [regex]::Match($text, '\{[a-z][a-z0-9_]*\}')
+  if ($m.Success) { return $m.Value }
+  return ""
+}
+
+function WerteFuer([string]$zugang) {
+  $w = @{}
+  foreach ($k in @($script:Werte.Keys)) { $w[$k] = $script:Werte[$k] }
+  if ($script:ZWerte.ContainsKey($zugang)) {
+    $zw = $script:ZWerte[$zugang]
+    foreach ($k in @($zw.Keys)) { $w[$k] = $zw[$k] }
+  }
+  return $w
+}
+
+function Zaehlen([string]$teil, [bool]$gut) {
+  if ($gut) { $script:ok++; $script:OkJe[$teil] = 1 + [int]$script:OkJe[$teil] }
+  else { $script:fehl++; $script:FehlJe[$teil] = 1 + [int]$script:FehlJe[$teil] }
+}
+
+function Ergebnis([string]$teil, [string]$nr, [string]$methode, [string]$pfad, [string]$zugang, [string]$soll, [string]$ist, [bool]$gut, [string]$text, $r) {
+  Zaehlen $teil $gut
+  $erg = "FEHL"
+  if ($gut) { $erg = "OK" }
+  $script:Bericht.Add(($nr, $teil, $methode, $pfad, $zugang, $soll.Replace(";", ","), $ist, $erg, (Kuerzen $text 300)) -join ";")
+  return [pscustomobject]@{ Gut = $gut; Text = $text; R = $r }
+}
+
+function NichtAusgefuehrt([string]$teil, [string]$nr, [string]$methode, [string]$pfad, [string]$zugang, [string]$soll) {
+  $script:nicht++
+  $script:Bericht.Add(($nr, $teil, $methode, $pfad, $zugang, $soll, "-", "nicht ausgefuehrt", "") -join ";")
+}
+
+# Einfache Feststellung (Sonderzustaende, Abgleiche)
+function Feststellen([string]$teil, [string]$name, [bool]$gut, [string]$info) {
+  [void](Ergebnis $teil "-" "-" $name "-" "-" "-" $gut $info $null)
+  if ($gut) { Write-Host ("OK    " + $name) -ForegroundColor Green }
+  else { Write-Host ("FEHL  " + $name + " - " + $info) -ForegroundColor Red }
+}
+
+# ---------------------------------------------------------------------
+#  Pruefungen des Inhalts (TS_objekte.csv, LIESMICH.md)
+# ---------------------------------------------------------------------
+
+function CsvFelder([string]$zeile) {
+  $felder = New-Object System.Collections.Generic.List[string]
+  $sb = New-Object System.Text.StringBuilder
+  $inQ = $false
+  for ($i = 0; $i -lt $zeile.Length; $i++) {
+    $c = [string]$zeile[$i]
+    if ($inQ) {
+      if ($c -eq '"') {
+        if ($i + 1 -lt $zeile.Length -and [string]$zeile[$i + 1] -eq '"') { [void]$sb.Append('"'); $i++ } else { $inQ = $false }
+      } else { [void]$sb.Append($c) }
+    } elseif ($c -eq '"') { $inQ = $true }
+    elseif ($c -eq ';') { $felder.Add($sb.ToString()); [void]$sb.Clear() }
+    else { [void]$sb.Append($c) }
+  }
+  $felder.Add($sb.ToString())
+  return , $felder
+}
+
+# Schueler einer Fehlzeiten-CSV (Zeilen ohne Kurs): "Name|Vorname"
+function CsvNamen([string]$text) {
+  $namen = New-Object System.Collections.Generic.List[string]
+  $kopfGesehen = $false
+  foreach ($zeile in ($text.TrimStart([char]0xFEFF) -split "\r?\n")) {
+    if (-not $kopfGesehen) { if ($zeile.StartsWith("SchILD-Id")) { $kopfGesehen = $true }; continue }
+    if ($zeile.Length -eq 0) { continue }
+    $f = CsvFelder $zeile
+    if ($f.Count -ge 5 -and $f[4] -eq "") { $namen.Add($f[1] + "|" + $f[2]) }
+  }
+  return , $namen
+}
+
+function CsvWie($r, [string]$ansicht, [hashtable]$kopf) {
+  if (-not $r.Text) { return "CSV leer oder kein Text (" + $r.Typ + ")" }
+  $csv = CsvNamen $r.Text
+  $a = Anfrage "GET" $ansicht $null $kopf
+  if ($a.Status -ne 200) { return "Ansicht " + $ansicht + ": HTTP " + $a.Status }
+  $doc = JsonLesen $a.Text
+  $liste = PfadWert $doc "schueler"
+  $ans = New-Object System.Collections.Generic.List[string]
+  foreach ($e in $liste) { $ans.Add([string](Feld $e "nachname") + "|" + [string](Feld $e "vorname")) }
+  if ($ans.Count -eq 0) { return "Ansicht ohne Schueler - Pruefung ohne Wirkung" }
+  $x = (@($csv) | Sort-Object) -join ","
+  $y = (@($ans) | Sort-Object) -join ","
+  if ($x -ne $y) { return "CSV mit " + $csv.Count + " Schuelern, Ansicht mit " + $ans.Count + " - nicht dieselben" }
+  return ""
+}
+
+# Leer = alles erfuellt, sonst die erste Abweichung
+function InhaltPruefen([string[]]$pruefungen, $r, [string]$zugang, [hashtable]$werte, [hashtable]$kopf) {
+  $doc = $null
+  $docGelesen = $false
+  $docOk = $false
+  foreach ($p in $pruefungen) {
+    if ($p -ceq "kein-grund") {
+      if ($r.Text -match '(?i)"(grund|bemerkung)"\s*:') { return "Feld grund bzw. bemerkung in der Antwort" }
+      continue
+    }
+    if ($p.StartsWith("!T:")) {
+      $t = $p.Substring(3)
+      if ($r.Text.Contains($t)) { return "Text '" + $t + "' kommt vor" }
+      continue
+    }
+    if ($p.StartsWith("T:")) {
+      $t = $p.Substring(2)
+      if (-not $r.Text.Contains($t)) { return "Text '" + $t + "' fehlt" }
+      continue
+    }
+    if ($p.StartsWith("typ:")) {
+      if ($r.Typ -ine $p.Substring(4)) { return "Art " + $r.Typ + " statt " + $p.Substring(4) }
+      continue
+    }
+    if ($p.StartsWith("csv-wie:")) {
+      $m = CsvWie $r $p.Substring(8) $kopf
+      if ($m) { return $m }
+      continue
+    }
+    if (-not $docGelesen) {
+      $docGelesen = $true
+      try { $doc = JsonLesen $r.Text; $docOk = $true } catch { $docOk = $false }
+    }
+    if (-not $docOk) { return "Antwort ist kein JSON" }
+    if ($p -ceq "grund-nur-eigene") {
+      if ($zugang -eq "admin") { continue }
+      $ich = [string]$werte["ich"]
+      if (-not $ich) { return "kein eigenes Kuerzel" }
+      if (-not (IstListe $doc)) { return "Antwort ist keine Liste" }
+      foreach ($e in $doc) {
+        $ol = [string](Feld $e "originalLehrer")
+        $g = Feld $e "grund"
+        if ($ol -ine $ich -and $null -ne $g -and [string]$g -ne "") {
+          return "Grund bei fremder Stunde " + [string](Feld $e "stunde") + " (originalLehrer " + $ol + ")"
+        }
+      }
+      continue
+    }
+    $m = [regex]::Match($p, '^(json|alle|jede|anzahl):([^=]+)=(.*)$')
+    if (-not $m.Success) { return "unbekannte Pruefung " + $p }
+    $art = $m.Groups[1].Value
+    $stelle = $m.Groups[2].Value
+    $soll = $m.Groups[3].Value
+    if ($art -eq "json") {
+      $v = PfadWert $doc $stelle
+      if (-not (Enthaelt $v $soll)) { return $stelle + " = " + (Zeige $v) + " statt " + $soll }
+    } elseif ($art -eq "anzahl") {
+      $v = PfadWert $doc $stelle
+      if (-not (IstListe $v)) { return $stelle + " ist keine Liste" }
+      if ($v.Count -ne [int]$soll) { return $stelle + ": " + $v.Count + " statt " + $soll }
+    } else {
+      $i = $stelle.LastIndexOf(".")
+      if ($i -lt 1) { return "Pruefung " + $p + ": liste.feld erwartet" }
+      $listeName = $stelle.Substring(0, $i)
+      $feldName = $stelle.Substring($i + 1)
+      $v = PfadWert $doc $listeName
+      if (-not (IstListe $v)) { return $listeName + " ist keine Liste" }
+      if ($art -eq "alle" -and $v.Count -eq 0) { return $listeName + " ist leer - Pruefung ohne Wirkung" }
+      foreach ($e in $v) {
+        $f = Feld $e $feldName
+        if (-not (Enthaelt $f $soll)) { return $listeName + ": ein Element hat " + $feldName + " = " + (Zeige $f) + " statt " + $soll }
+      }
+    }
+  }
+  return ""
+}
+
+# Ein Feld einer Objekt-Zeile ausfuehren: "Status [Pruefungen]"
+function Zelle([string]$teil, [string]$nr, [string]$methode, [string]$pfadV, [string]$koerperV, [string]$zugang, [string]$feld, [string[]]$zeilenPruef, $kopf) {
+  $teile = @($feld.Trim() -split '\s+')
+  $soll = $teile[0]
+  $pruef = New-Object System.Collections.Generic.List[string]
+  # Inhaltspruefungen gelten nur bei 2xx - bei Soll 401/403/403A/404 weder aufloesen noch pruefen
+  if ($soll -eq "200") {
+    for ($i = 1; $i -lt $teile.Count; $i++) { $pruef.Add($teile[$i]) }
+    foreach ($p in $zeilenPruef) { if ($p) { $pruef.Add($p) } }
+  }
+  $werte = WerteFuer $zugang
+  $pfad = Ersetze $pfadV $werte
+  $koerper = $null
+  if ($koerperV -eq "kaputt") { $koerper = $KaputtKoerper } elseif ($koerperV) { $koerper = Ersetze $koerperV $werte }
+  $aufg = New-Object System.Collections.Generic.List[string]
+  foreach ($p in $pruef) { $aufg.Add((Ersetze $p $werte)) }
+  $offen = OffenerPlatzhalter ($pfad + " " + [string]$koerper + " " + ($aufg -join " "))
+  if ($offen) { return (Ergebnis $teil $nr $methode $pfadV $zugang $feld "-" $false ("Platzhalter " + $offen + " fuer " + $zugang + " unbekannt") $null) }
+  if ($null -eq $kopf) { $kopf = KopfFuer $zugang }
+  $r = Anfrage $methode $pfad $koerper $kopf
+  $ist = IstText $r
+  if (-not (Bewerten $soll $r)) {
+    $auszug = Kuerzen $r.Text 200
+    if (-not $auszug -and $r.Laenge -gt 0) { $auszug = "(" + $r.Laenge + " Bytes " + $r.Typ + ")" }
+    $zusatz = ""
+    if ($auszug) { $zusatz = " - " + $auszug }
+    return (Ergebnis $teil $nr $methode $pfadV $zugang $feld $ist $false ("Soll " + $soll + ", Ist " + $ist + $zusatz) $r)
+  }
+  if ($r.Status -ge 200 -and $r.Status -lt 300 -and $aufg.Count -gt 0) {
+    $m = InhaltPruefen $aufg.ToArray() $r $zugang $werte $kopf
+    if ($m) { return (Ergebnis $teil $nr $methode $pfadV $zugang $feld $ist $false ("Ist " + $ist + ", Inhalt: " + $m) $r) }
+  }
+  return (Ergebnis $teil $nr $methode $pfadV $zugang $feld $ist $true "" $r)
+}
+
+# Sonderzustand: eine Anfrage mit eigenem Kopf und Feld "Status [Pruefungen]"
+function Sonder([string]$name, [string]$methode, [string]$pfad, $koerper, $kopf, [string]$feld, [string]$zugang) {
+  $e = Zelle "Sonder" "-" $methode $pfad ([string]$koerper) $zugang $feld @() $kopf
+  if ($e.Gut) { Write-Host ("OK    " + $name) -ForegroundColor Green }
+  else { Write-Host ("FEHL  " + $name + " - " + $e.Text) -ForegroundColor Red }
+  return $e
 }
 
 # Passender Aufruf aus /openapi/v1.json: gleiche Methode, Pfad passt zur Vorlage; bei mehreren der genaueste
@@ -208,28 +527,10 @@ function LogZeigen() {
 }
 
 # ---------------------------------------------------------------------
-#  Lauf
+#  Tabellen lesen
 # ---------------------------------------------------------------------
 
-Write-Host ("TS-1: Rechtetabelle der API - Wegwerf-API " + $Adresse + " (PowerShell " + $PSVersionTable.PSVersion.ToString() + ")")
-
-try {
-  Schritt "1/7 Vorbereitung"
-  $repo = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
-  $csproj = Join-Path $repo "VertretungApi\VertretungApi.csproj"
-  foreach ($datei in @($csproj, $CsvDatei, $DatenDatei)) {
-    if (-not (Test-Path $datei)) { throw ("Datei fehlt: " + $datei) }
-  }
-  Write-Host ("Code: " + $repo)
-  if (-not (Test-Path $Basis)) { [void](New-Item -ItemType Directory -Path $Basis) }
-
-  # Datenstand
-  $Daten = Get-Content -Path $DatenDatei -Raw -Encoding UTF8 | ConvertFrom-Json
-  $Heute = Tag $Daten.heute
-  $Schuljahr = [string]$Daten.schuljahr
-  Write-Host ("Datenstand: Schuljahr " + $Schuljahr + ", Testdatum " + $Heute + ", " + @($Daten.grundplan.stunden).Count + " Stunden im Grundplan")
-
-  # Tabelle lesen und pruefen
+function TorLesen() {
   $kopf = $null
   $roh = [IO.File]::ReadAllLines($CsvDatei, [Text.Encoding]::UTF8)
   for ($i = 0; $i -lt $roh.Length; $i++) {
@@ -250,238 +551,109 @@ try {
     }
     $Tabelle.Add([pscustomobject]@{ Nr = ($i + 1); Methode = $t[0].Trim().ToUpperInvariant(); Pfad = $t[1].Trim(); Koerper = $t[2].Trim(); Werte = $werte; Hinweis = $t[12].Trim() })
   }
-  Write-Host ("Tabelle: " + $Tabelle.Count + " Zeilen x " + $Zugaenge.Count + " Zugaenge")
+}
 
-  # Port frei? Eine alte TS-API (api.pid) wird beendet, alles andere nicht.
-  $belegt = $null
-  try { $belegt = @(Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue) } catch { $belegt = $null }
-  if ($null -ne $belegt -and $belegt.Count -gt 0) {
-    $prozesse = @($belegt | ForEach-Object { [int]$_.OwningProcess } | Select-Object -Unique)
-    $alt = 0
-    if (Test-Path $PidDatei) { [void][int]::TryParse(([string](Get-Content -Path $PidDatei -Raw)).Trim(), [ref]$alt) }
-    if ($alt -gt 0 -and ($prozesse -contains $alt)) {
-      Write-Host ("Alte TS-API (Prozess " + $alt + ") wird beendet.")
-      Stop-Process -Id $alt -Force
-      Start-Sleep -Seconds 2
-    } else {
-      throw ("Port " + $Port + " ist belegt (Prozess " + ($prozesse -join ", ") + "). Bitte das Programm beenden, das ihn nutzt.")
+$PruefMuster = '^(kein-grund|grund-nur-eigene|!?T:\S+|typ:\S+|csv-wie:\S+|(json|alle|jede|anzahl):[^=\s]+=\S*)$'
+
+function ObjekteLesen() {
+  $kopf = $null
+  $roh = [IO.File]::ReadAllLines($ObjDatei, [Text.Encoding]::UTF8)
+  $n = $ObjZugaenge.Count
+  $spalten = 3 + $n + 3
+  for ($i = 0; $i -lt $roh.Length; $i++) {
+    $l = $roh[$i]
+    if ($l.Trim().Length -eq 0 -or $l.TrimStart().StartsWith("#")) { continue }
+    if ($null -eq $kopf) {
+      $kopf = $l.Trim()
+      if ($kopf -ne $ObjSpalten) { throw ("TS_objekte.csv: Kopfzeile passt nicht. Erwartet: " + $ObjSpalten) }
+      continue
     }
-  }
-
-  Schritt "2/7 Release-Build nach C:\Vertretung\TS\app"
-  if ($OhneBuild) {
-    Write-Host "uebersprungen (-OhneBuild) - es laeuft der Build aus dem letzten Lauf."
-  } else {
-    if (Test-Path $AppOrdner) { Remove-Item -Path $AppOrdner -Recurse -Force }
-    Write-Host "dotnet publish (Release) ... dauert etwa eine Minute"
-    & dotnet publish $csproj -c Release -o $AppOrdner --nologo -v q
-    if ($LASTEXITCODE -ne 0) { throw ("dotnet publish ist gescheitert (Rueckgabe " + $LASTEXITCODE + ") - Meldungen siehe oben.") }
-  }
-  $dll = Join-Path $AppOrdner "VertretungApi.dll"
-  if (-not (Test-Path $dll)) { throw ("Kein Build vorhanden: " + $dll + " fehlt (ohne -OhneBuild starten).") }
-
-  Schritt "3/7 Wegwerf-API starten (Entwicklung, Port 5081, C:\Vertretung\TS\ts.db)"
-  foreach ($datei in @($DbDatei, ($DbDatei + "-wal"), ($DbDatei + "-shm"), $LogDatei, $LogFehlerDatei)) {
-    if (Test-Path $datei) { Remove-Item -Path $datei -Force }
-  }
-  # Einstellungen aus diesem Terminal (z. B. Database__Provider, Zugriff__..., Entwicklung__Heute) gelten nicht
-  # fuer die TS-API - nur in diesem Skript-Prozess entfernt, das Terminal behaelt sie.
-  $entfernt = New-Object System.Collections.Generic.List[string]
-  foreach ($e in @(Get-ChildItem Env:)) {
-    $n = [string]$e.Name
-    if ($n -match '^[A-Za-z][A-Za-z0-9]*__' -or $n -like "ASPNETCORE_*" -or $n -eq "DOTNET_ENVIRONMENT" -or $n -eq "VERTRETUNG_EINSTELLUNGEN") {
-      [Environment]::SetEnvironmentVariable($n, $null, "Process")
-      $entfernt.Add($n)
-    }
-  }
-  if ($entfernt.Count -gt 0) { Write-Host ("Nicht uebernommen aus dem Terminal: " + ($entfernt -join ", ")) -ForegroundColor Yellow }
-  $env:ASPNETCORE_ENVIRONMENT = "Development"
-  $env:Database__Provider = "Sqlite"
-  $env:ConnectionStrings__Sqlite = "Data Source=" + $DbDatei
-  $env:Api__PushKey = $Schluessel
-  $env:Begrenzung__JeKontoJeMinute = "0"
-  $env:Begrenzung__OhneAnmeldungJeMinute = "0"
-  $env:Begrenzung__DesktopJeMinute = "0"
-  $env:Entwicklung__Heute = $Heute
-  $env:Woche__OhneLogin = "false"
-  $env:Zugriff__DesktopNurSchule = "false"
-  $env:Zugriff__AdminNurSchule = "false"
-  $env:Betrieb__Zeitzone = "Europe/Berlin"
-
-  $argumente = @(('"' + $dll + '"'), "--urls", $Adresse,
-    "--Logging:LogLevel:Default=Information",
-    "--Logging:LogLevel:Microsoft.AspNetCore=Warning",
-    "--Logging:LogLevel:Microsoft.EntityFrameworkCore=Warning",
-    "--Logging:LogLevel:Microsoft.EntityFrameworkCore.Database.Command=Warning")
-  $script:proc = Start-Process -FilePath "dotnet" -ArgumentList $argumente -WorkingDirectory $AppOrdner `
-    -RedirectStandardOutput $LogDatei -RedirectStandardError $LogFehlerDatei -NoNewWindow -PassThru
-  Set-Content -Path $PidDatei -Value $script:proc.Id -Encoding ASCII
-  $bereit = $false
-  for ($i = 0; $i -lt 180; $i++) {
-    if ($script:proc.HasExited) { break }
-    $r = Anfrage "GET" "api/gesundheit" $null @{}
-    if ($r.Status -eq 200) { $bereit = $true; break }
-    Start-Sleep -Milliseconds 500
-  }
-  if (-not $bereit) {
-    LogZeigen
-    throw "Die Wegwerf-API ist nicht bereit geworden (siehe Log oben)."
-  }
-  Write-Host ("bereit (Prozess " + $script:proc.Id + ", Log " + $LogDatei + ")")
-
-  Schritt "4/7 Datenstand aus TS_daten.json"
-  $desktop = @{ "X-Api-Key" = $Schluessel }
-  # Grundplan + Kalender wie vom Desktop (GrundplanSync.Baue)
-  $rt = New-Object System.Collections.Generic.List[string]
-  foreach ($x in @($Daten.kalender.rasterTage)) { $rt.Add((J ([string]$x))) }
-  $fz = New-Object System.Collections.Generic.List[string]
-  foreach ($f in @($Daten.kalender.freieZeiten)) {
-    $fz.Add('{"typ":' + (J ([string]$f.typ)) + ',"von":' + (J (Tag $f.von)) + ',"bis":' + (J (Tag $f.bis)) +
-      ',"bezeichnung":' + (J ([string]$f.bezeichnung)) + ',"klassen":""}')
-  }
-  $kalender = '{"start":' + (J (Tag $Daten.kalender.start)) + ',"ende":' + (J (Tag $Daten.kalender.ende)) +
-    ',"rasterTage":[' + ($rt -join ",") + '],"freieZeiten":[' + ($fz -join ",") + ']}'
-  $slots = New-Object System.Collections.Generic.List[string]
-  foreach ($s in @($Daten.grundplan.stunden)) {
-    $tagName = [string]$s.tag
-    $idx = $WTagIndex[$tagName.ToLowerInvariant()]
-    if (-not $idx) { throw ("TS_daten.json: unbekannter Tag '" + $tagName + "'") }
-    $kurs = [string]$s.kurs
-    $klasse = [string]$s.klasse
-    if ($kurs) { $typ = "Kurs"; $gruppe = $kurs; $sg = $kurs } else { $typ = "Klasse"; $gruppe = $klasse; $sg = $null }
-    $slots.Add('{"wTag":' + (J $tagName) + ',"wTagIndex":' + $idx + ',"stunde":' + (J $s.stunde) + ',"uNr":' + (J $s.unr) +
-      ',"lehrer":' + (J ([string]$s.lehrer)) + ',"fach":' + (J ([string]$s.fach)) + ',"fachraum":null,"stammraum":null' +
-      ',"lerngruppeTyp":' + (J $typ) + ',"lerngruppeKey":' + (J $gruppe) + ',"klasse":' + (J $klasse) +
-      ',"schuelergruppe":' + (J $sg) + ',"art":"Unterricht"}')
-  }
-  $grundplan = '{"schuljahr":' + (J $Schuljahr) + ',"gueltigAb":' + (J (Tag $Daten.grundplan.gueltigAb)) +
-    ',"bezeichnung":' + (J ([string]$Daten.grundplan.bezeichnung)) + ',"kalender":' + $kalender + ',"slots":[' + ($slots -join ",") + ']}'
-  $r = Anfrage "POST" "api/grundplan/push" $grundplan $desktop
-  if ($r.Status -ne 200) { throw ("Grundplan nicht angenommen: HTTP " + $r.Status + " " + (Kuerzen $r.Text 300)) }
-  Write-Host ("Grundplan: " + $slots.Count + " Stunden ab " + (Tag $Daten.grundplan.gueltigAb) + ", Kalender " + (Tag $Daten.kalender.start) + " bis " + (Tag $Daten.kalender.ende))
-
-  # Vertretungstag wie vom Desktop (OnlineSync.BaueDto)
-  $ein = New-Object System.Collections.Generic.List[string]
-  foreach ($e in @($Daten.vertretungstag.eintraege)) {
-    $ein.Add('{"stunde":' + (J $e.stunde) + ',"klassen":' + (J $e.klassen) + ',"fach":' + (J $e.fach) + ',"lehrer":' + (J $e.lehrer) +
-      ',"originalLehrer":' + (J $e.originalLehrer) + ',"raum":null,"art":' + (J $e.art) + ',"status":' + (J $e.status) +
-      ',"grund":' + (J $e.grund) + ',"bemerkung":' + (J $e.bemerkung) + ',"fachgerecht":' + (J $e.fachgerecht) +
-      ',"istAenderung":true,"uNr":' + (J $e.unr) + ',"grundUNr":' + (J $e.grundUnr) + '}')
-  }
-  $tagJson = '{"schuljahr":' + (J $Schuljahr) + ',"datum":' + (J (Tag $Daten.vertretungstag.datum)) + ',"eintraege":[' + ($ein -join ",") + ']}'
-  $r = Anfrage "POST" "api/plan/push" $tagJson $desktop
-  if ($r.Status -ne 200) { throw ("Vertretungstag nicht angenommen: HTTP " + $r.Status + " " + (Kuerzen $r.Text 300)) }
-  Write-Host ("Vertretungstag " + (Tag $Daten.vertretungstag.datum) + ": " + $ein.Count + " Eintraege")
-
-  $r = Anfrage "POST" ("api/seed/pseudodaten?schuljahr=" + [Uri]::EscapeDataString($Schuljahr)) $null $desktop
-  $o = Objekt $r
-  if ($r.Status -ne 200 -or $null -eq $o -or [string]$o.quelle -ne "grundplan") { throw ("Pseudodaten nicht angelegt: HTTP " + $r.Status + " " + (Kuerzen $r.Text 300)) }
-  Write-Host ("Pseudodaten: " + $o.schueler + " Schueler, " + $o.klassen + " Klassen, " + $o.kurse + " Kurse")
-
-  $r = Anfrage "POST" "api/auth/seed-konten" $null $desktop
-  if ($r.Status -ne 200) { throw ("Testkonten nicht angelegt: HTTP " + $r.Status + " " + (Kuerzen $r.Text 300)) }
-  foreach ($k in @(Objekt $r)) {
-    if ($k.hinweis) { throw ("Testkonto " + $k.name + ": " + $k.hinweis) }
-  }
-  Write-Host "Testkonten angelegt (seed-konten)"
-
-  Schritt "5/7 Anmeldungen"
-  $liste = New-Object System.Collections.Generic.List[string]
-  foreach ($z in $Zugaenge) {
-    $konto = $Daten.zugaenge.$z
-    if ($null -eq $konto) { continue }
-    $r = Anfrage "POST" "api/auth/login" ('{"benutzername":' + (J $konto.benutzername) + ',"passwort":' + (J $konto.passwort) + '}') @{}
-    $o = Objekt $r
-    if ($r.Status -ne 200 -or $null -eq $o -or -not $o.token) { throw ("Anmeldung " + $konto.benutzername + " gescheitert: HTTP " + $r.Status + " " + (Kuerzen $r.Text 200)) }
-    if ([string]$o.rolle -ne [string]$konto.rolle) { throw ("Konto " + $konto.benutzername + " hat die Rolle " + $o.rolle + " statt " + $konto.rolle) }
-    $script:Tokens[$z] = [string]$o.token
-    $liste.Add($z + " = " + $konto.benutzername + " (" + $o.rolle + ")")
-  }
-  Write-Host ("angemeldet: " + ($liste -join ", "))
-
-  Schritt "6/7 Vollstaendigkeit (/openapi/v1.json)"
-  $r = Anfrage "GET" "openapi/v1.json" $null @{}
-  $doc = $null
-  try {
-    if ($r.Status -eq 200 -and $r.Text) { $doc = JsonLesen $r.Text }
-    if ($null -ne $doc -and -not $doc.ContainsKey("paths")) { $doc = $null }
-  } catch { $doc = $null }
-  if ($null -eq $doc) {
-    $script:fehl++
-    Write-Host ("FEHL  /openapi/v1.json nicht lesbar (HTTP " + $r.Status + ") - Vollstaendigkeit nicht geprueft, die Tabelle laeuft trotzdem") -ForegroundColor Red
-    $script:Bericht.Add(("-", "GET", "openapi/v1.json", "-", "200", $r.Status, "FEHL", "Vollstaendigkeit nicht geprueft") -join ";")
-  }
-  $methoden = @("get", "put", "post", "delete", "patch")
-  $pfade = @()
-  if ($null -ne $doc) { $pfade = @($doc["paths"].Keys) }
-  foreach ($p in $pfade) {
-    $eintrag = $doc["paths"][$p]
-    foreach ($m in @($eintrag.Keys)) {
-      if ($methoden -notcontains ([string]$m).ToLowerInvariant()) { continue }
-      $vorlage = ([string]$p).TrimStart("/")
-      $teile = New-Object System.Collections.Generic.List[string]
-      $anzahl = 0
-      foreach ($seg in $vorlage.Split("/")) {
-        if ($seg.StartsWith("{")) { $teile.Add("[^/]+"); $anzahl++ } else { $teile.Add([regex]::Escape($seg.ToLowerInvariant())) }
+    $wo = "TS_objekte.csv Zeile " + ($i + 1)
+    $t = $l.Split([char[]]@(';'), $spalten)
+    if ($t.Length -ne $spalten) { throw ($wo + ": " + $t.Length + " statt " + $spalten + " Spalten") }
+    $methode = $t[0].Trim().ToUpperInvariant()
+    if (@("GET", "POST", "PUT", "DELETE") -notcontains $methode) { throw ($wo + ": unbekannte Methode '" + $t[0] + "'") }
+    $werte = @{}
+    for ($k = 0; $k -lt $n; $k++) {
+      $w = $t[3 + $k].Trim()
+      $teile = @($w -split '\s+')
+      if ($teile[0] -cnotmatch '^(200|401|403|403A|404|-)$') { throw ($wo + ", " + $ObjZugaenge[$k] + ": unbekannter Status '" + $teile[0] + "'") }
+      if ($teile[0] -eq "-" -and $teile.Count -gt 1) { throw ($wo + ", " + $ObjZugaenge[$k] + ": '-' ohne Pruefungen") }
+      for ($j = 1; $j -lt $teile.Count; $j++) {
+        if ($teile[$j] -cnotmatch $PruefMuster) { throw ($wo + ", " + $ObjZugaenge[$k] + ": unbekannte Pruefung '" + $teile[$j] + "'") }
       }
-      $script:Ops.Add([pscustomobject]@{ Methode = ([string]$m).ToUpperInvariant(); Vorlage = $vorlage; Muster = ("^" + ($teile -join "/") + "$"); Parameter = $anzahl; Gedeckt = $false })
+      $werte[$ObjZugaenge[$k]] = $w
     }
-  }
-  $ohneAufruf = 0
-  if ($script:Ops.Count -gt 0) { foreach ($zeile in $Tabelle) {
-    $o = AufrufZu $zeile.Methode $zeile.Pfad
-    if ($null -eq $o) {
-      $ohneAufruf++
-      $script:fehl++
-      Write-Host ("FEHL  Zeile " + $zeile.Nr + " passt zu keinem Aufruf: " + $zeile.Methode + " " + $zeile.Pfad) -ForegroundColor Red
-      $script:Bericht.Add(($zeile.Nr, $zeile.Methode, $zeile.Pfad, "-", "-", "-", "FEHL", "Zeile passt zu keinem Aufruf") -join ";")
-    } else { $o.Gedeckt = $true }
-  } }
-  $neu = 0
-  foreach ($o in $script:Ops) {
-    if (-not $o.Gedeckt) {
-      $neu++
-      $script:fehl++
-      Write-Host ("FEHL  neuer Aufruf ohne Rechtezeile: " + $o.Methode + " " + $o.Vorlage) -ForegroundColor Red
-      $script:Bericht.Add(("-", $o.Methode, $o.Vorlage, "-", "-", "-", "FEHL", "neuer Aufruf ohne Rechtezeile") -join ";")
+    $ort = $t[3 + $n].Trim()
+    if ($ort -cne "beide" -and $ort -cne "lokal") { throw ($wo + ": ort muss beide oder lokal sein") }
+    if ($ort -eq "beide" -and $methode -ne "GET") { throw ($wo + ": schreibende Zeilen nur lokal") }
+    $pr = @()
+    $pt = $t[4 + $n].Trim()
+    if ($pt) {
+      $pr = @($pt -split '\s+')
+      foreach ($p in $pr) { if ($p -cnotmatch $PruefMuster) { throw ($wo + ": unbekannte Pruefung '" + $p + "'") } }
     }
+    $script:Objekte.Add([pscustomobject]@{ Nr = ($i + 1); Methode = $methode; Pfad = $t[1].Trim(); Koerper = $t[2].Trim(); Werte = $werte; Ort = $ort; Pruefung = $pr; Hinweis = $t[5 + $n].Trim() })
   }
-  if ($script:Ops.Count -gt 0 -and $neu -eq 0 -and $ohneAufruf -eq 0) {
-    Write-Host ("OK    " + $script:Ops.Count + " Aufrufe, alle mit Rechtezeile; jede Zeile passt zu einem Aufruf") -ForegroundColor Green
-  }
+}
 
-  Schritt "7/7 Rechtetabelle"
+# ---------------------------------------------------------------------
+#  Tabellen abarbeiten
+# ---------------------------------------------------------------------
+
+function PasstFilter([string]$methode, [string]$pfad) {
+  if (-not $Filter) { return $true }
+  return (($methode + " " + $pfad) -like ("*" + $Filter + "*"))
+}
+
+# Stufe 1. Lokal: alle Zugaenge (Endung E: Wert davor). Testserver: anonym und desktop_falsch fuer alle Zeilen
+# (Endung E -> 404), die Pruefkonten nur fuer lesende Zeilen; erlaubte teure Exporte nicht.
+function TorTabelle() {
   if ($Filter) { Write-Host ("nur Zeilen mit '" + $Filter + "'") -ForegroundColor Yellow }
   foreach ($zeile in $Tabelle) {
-    if ($Filter -and -not (($zeile.Methode + " " + $zeile.Pfad) -like ("*" + $Filter + "*"))) { continue }
-    $pfad = $zeile.Pfad.Replace("{heute}", $Heute).Replace("{schuljahr}", [Uri]::EscapeDataString($Schuljahr))
-    $koerper = $null
-    if ($zeile.Koerper -eq "kaputt") { $koerper = $KaputtKoerper } elseif ($zeile.Koerper.Length -gt 0) { $koerper = $zeile.Koerper }
+    if (-not (PasstFilter $zeile.Methode $zeile.Pfad)) { continue }
     $fehler = New-Object System.Collections.Generic.List[string]
     $geprueft = 0
     foreach ($z in $Zugaenge) {
       $w = [string]$zeile.Werte[$z]
       $soll = $w
-      if ($soll.EndsWith("E")) { $soll = $soll.Substring(0, $soll.Length - 1) }   # nur Entwicklung: TS-1 laeuft in der Entwicklung
-      if ($soll -eq "-") {
-        $script:nicht++
-        $script:Bericht.Add(($zeile.Nr, $zeile.Methode, $zeile.Pfad, $z, $w, "-", "nicht ausgefuehrt", "") -join ";")
+      if ($TsModus) {
+        if ($z -eq "anonym" -or $z -eq "desktop_falsch") {
+          if ($w.EndsWith("E")) { $soll = "404" }
+          if ($soll -eq "-") { continue }
+        } elseif ($TsZugaenge -contains $z) {
+          if ($zeile.Methode -ne "GET" -or $w.EndsWith("E") -or $w -eq "-") { continue }
+          if ($w -eq "+" -and (Teuer $zeile.Pfad)) { $script:uebersprungen++; continue }
+        } else { continue }
+      } else {
+        if ($soll.EndsWith("E")) { $soll = $soll.Substring(0, $soll.Length - 1) }
+        if ($soll -eq "-") { NichtAusgefuehrt "Tor" $zeile.Nr $zeile.Methode $zeile.Pfad $z $w; continue }
+      }
+      $werte = WerteFuer $z
+      $pfad = Ersetze $zeile.Pfad $werte
+      $offen = OffenerPlatzhalter $pfad
+      $geprueft++
+      if ($offen) {
+        [void](Ergebnis "Tor" $zeile.Nr $zeile.Methode $zeile.Pfad $z $w "-" $false ("Platzhalter " + $offen + " unbekannt") $null)
+        $fehler.Add("      " + $z + ": Platzhalter " + $offen + " unbekannt")
         continue
       }
+      $koerper = $null
+      if ($zeile.Koerper -eq "kaputt") { $koerper = $KaputtKoerper } elseif ($zeile.Koerper.Length -gt 0) { $koerper = $zeile.Koerper }
       $r = Anfrage $zeile.Methode $pfad $koerper (KopfFuer $z)
       $ist = IstText $r
-      $geprueft++
       if (Bewerten $soll $r) {
-        $script:ok++
-        $script:Bericht.Add(($zeile.Nr, $zeile.Methode, $zeile.Pfad, $z, $w, $ist, "OK", "") -join ";")
+        [void](Ergebnis "Tor" $zeile.Nr $zeile.Methode $zeile.Pfad $z $w $ist $true "" $r)
       } else {
-        $script:fehl++
         $auszug = Kuerzen $r.Text 200
         if (-not $auszug -and $r.Laenge -gt 0) { $auszug = "(" + $r.Laenge + " Bytes " + $r.Typ + ")" }
-        $fehler.Add("      " + $z + ": Soll " + $w + ", Ist " + $ist + $(if ($auszug) { " - " + $auszug } else { "" }))
-        $script:Bericht.Add(($zeile.Nr, $zeile.Methode, $zeile.Pfad, $z, $w, $ist, "FEHL", $auszug) -join ";")
+        [void](Ergebnis "Tor" $zeile.Nr $zeile.Methode $zeile.Pfad $z $w $ist $false $auszug $r)
+        $zusatz = ""
+        if ($auszug) { $zusatz = " - " + $auszug }
+        $fehler.Add("      " + $z + ": Soll " + $soll + ", Ist " + $ist + $zusatz)
       }
     }
+    if ($geprueft -eq 0) { continue }
     $kennung = $zeile.Methode.PadRight(7) + $zeile.Pfad
     if ($fehler.Count -eq 0) {
       Write-Host ("OK    " + $kennung + "  (" + $geprueft + ")") -ForegroundColor Green
@@ -490,32 +662,680 @@ try {
       foreach ($f in $fehler) { Write-Host $f -ForegroundColor Red }
     }
   }
+}
 
-  Schritt "PB-1a gegen die Wegwerf-API"
-  $script:pb1a = $false
-  try {
-    $global:LASTEXITCODE = 0
-    & $Pb1aDatei -Erwartet Entwicklung -Adresse $Adresse -PushKey $Schluessel
-    $script:pb1a = ($LASTEXITCODE -eq 0)
-  } catch {
-    Write-Host ("PB-1a abgebrochen: " + (Innerste $_.Exception)) -ForegroundColor Red
+# Stufe 2: lesende bzw. schreibende Zeilen der Objekt-Tabelle
+function ObjektTabelle([bool]$schreibend) {
+  foreach ($zeile in $script:Objekte) {
+    if (($zeile.Methode -ne "GET") -ne $schreibend) { continue }
+    if ($TsModus -and $zeile.Ort -ne "beide") { continue }
+    if (-not (PasstFilter $zeile.Methode $zeile.Pfad)) { continue }
+    $fehler = New-Object System.Collections.Generic.List[string]
+    $geprueft = 0
+    foreach ($z in $ObjZugaenge) {
+      if ($TsModus -and $TsZugaenge -notcontains $z) { continue }
+      $feld = [string]$zeile.Werte[$z]
+      $soll = @($feld -split '\s+')[0]
+      if ($soll -eq "-") {
+        if (-not $TsModus) { NichtAusgefuehrt "Objekte" $zeile.Nr $zeile.Methode $zeile.Pfad $z $feld }
+        continue
+      }
+      if ($TsModus -and $soll -eq "200" -and (Teuer $zeile.Pfad)) { $script:uebersprungen++; continue }
+      $e = Zelle "Objekte" $zeile.Nr $zeile.Methode $zeile.Pfad $zeile.Koerper $z $feld $zeile.Pruefung $null
+      $geprueft++
+      if (-not $e.Gut) { $fehler.Add("      " + $z + ": " + $e.Text) }
+    }
+    if ($geprueft -eq 0) { continue }
+    $kennung = $zeile.Methode.PadRight(7) + $zeile.Pfad
+    if ($fehler.Count -eq 0) {
+      Write-Host ("OK    " + $kennung + "  (" + $geprueft + ")") -ForegroundColor Green
+    } else {
+      Write-Host ("FEHL  " + $kennung + "  (Zeile " + $zeile.Nr + ")") -ForegroundColor Red
+      foreach ($f in $fehler) { Write-Host $f -ForegroundColor Red }
+    }
   }
-  if (-not $script:pb1a) { $script:fehl++ }
+}
+
+# ---------------------------------------------------------------------
+#  Anmeldungen und Werte je Zugang
+# ---------------------------------------------------------------------
+
+function Anmelden([string]$name, [string]$passwort) {
+  return (Anfrage "POST" "api/auth/login" ('{"benutzername":' + (J $name) + ',"passwort":' + (J $passwort) + '}') @{})
+}
+
+# {ich} = Kuerzel, {zust} = Zustaendigkeit (Klassenleitung/Stufenkoordination), {ich_schueler} = eigene Schueler-Id
+function ZugangsWerte([string[]]$liste) {
+  foreach ($z in $liste) {
+    $kopf = KopfFuer $z
+    $zw = @{}
+    $r = Anfrage "GET" "api/auth/me" $null $kopf
+    $o = Objekt $r
+    if ($r.Status -ne 200 -or $null -eq $o) { throw ("api/auth/me fuer " + $z + ": HTTP " + $r.Status) }
+    $zw["rolle"] = [string]$o.rolle
+    $zw["passwortpflicht"] = [string]$o.mussPasswortAendern
+    $zw["faktor"] = [string]$o.faktorEinrichten
+    if ($o.lehrerKuerzel) { $zw["ich"] = [string]$o.lehrerKuerzel }
+    if ($o.rolle -eq "Klassenlehrer" -or $o.rolle -eq "Stufenkoordination") {
+      $r2 = Anfrage "GET" "api/konten/rechte" $null $kopf
+      $o2 = Objekt $r2
+      if ($r2.Status -ne 200 -or $null -eq $o2) { throw ("api/konten/rechte fuer " + $z + ": HTTP " + $r2.Status) }
+      $zs = @($o2.zustaendig)
+      if ($zs.Count -ge 1 -and $zs[0]) { $zw["zust"] = [string]$zs[0] }
+      if ($zs.Count -gt 1) { Write-Host ("Hinweis: " + $z + " ist fuer mehrere zustaendig (" + ($zs -join ", ") + ") - TS nimmt " + $zs[0]) -ForegroundColor Yellow }
+    }
+    if ($o.rolle -eq "Schueler") {
+      $r3 = Anfrage "GET" "api/woche/ich" $null $kopf
+      $o3 = Objekt $r3
+      if ($r3.Status -ne 200 -or $null -eq $o3 -or $null -eq $o3.schueler) { throw ("api/woche/ich fuer " + $z + ": HTTP " + $r3.Status) }
+      $zw["ich_schueler"] = [string]$o3.schueler.id
+      $zw["gruppen"] = (@($o3.schueler.lerngruppen) -join ",")
+    }
+    $script:ZWerte[$z] = $zw
+  }
+}
+
+# GET als JSON (Woerterbuch/Liste); Fehler -> Abbruch
+function HoleJson([string]$pfad, [string]$zugang) {
+  $r = Anfrage "GET" $pfad $null (KopfFuer $zugang)
+  if ($r.Status -ne 200) { throw ("GET " + $pfad + " (" + $zugang + "): HTTP " + $r.Status + " " + (Kuerzen $r.Text 200)) }
+  return , (JsonLesen $r.Text)
+}
+
+# Letzte zurueckliegende Stunde eines Wochenplans mit Klassenbuch und Status Normal, die zu den Bedingungen passt
+function StundeWaehlen($plan, [string]$vor, [string]$nurLehrer, [string]$nichtLehrer, [string]$mitKlasse, [string]$ohneKlasse) {
+  $treffer = $null
+  $tage = Feld $plan "tage"
+  foreach ($tg in $tage) {
+    $d = Tag (Feld $tg "datum")
+    if ([string]::CompareOrdinal($d, $vor) -ge 0) { continue }
+    $stunden = Feld $tg "stunden"
+    foreach ($st in $stunden) {
+      if ((Feld $st "klassenbuch") -ne $true) { continue }
+      if ([string](Feld $st "status") -ne "Normal") { continue }
+      $gl = [string](Feld $st "grundLehrer")
+      $le = [string](Feld $st "lehrer")
+      $kl = Feld $st "klassen"
+      if ($nurLehrer -and ($gl -ine $nurLehrer -or $le -ine $nurLehrer)) { continue }
+      if ($nichtLehrer -and ($gl -ieq $nichtLehrer -or $le -ieq $nichtLehrer)) { continue }
+      if ($mitKlasse -and -not (Enthaelt $kl $mitKlasse)) { continue }
+      if ($ohneKlasse -and (Enthaelt $kl $ohneKlasse)) { continue }
+      $treffer = [pscustomobject]@{ Datum = $d; Stunde = [string](Feld $st "stunde"); UNr = [string](Feld $st "grundUNr"); Lehrer = $gl; Fach = [string](Feld $st "fach"); Klassen = (Zeige $kl) }
+    }
+  }
+  return $treffer
+}
+
+function UnterrichtSetzen([string]$endung, $st) {
+  $script:Werte["datum" + $endung] = $st.Datum
+  $script:Werte["stunde" + $endung] = $st.Stunde
+  $script:Werte["unr" + $endung] = $st.UNr
+  $script:Werte["lehrer" + $endung] = $st.Lehrer
+}
+
+function UnterrichtText($st) {
+  return ("UNr " + $st.UNr + " " + $st.Fach + " " + $st.Lehrer + " " + $st.Klassen + ", " + $st.Datum + " " + $st.Stunde + ". Std.")
+}
+
+# ---------------------------------------------------------------------
+#  Lokaler Lauf: Datenstand TS-2 und Sonderzustaende
+# ---------------------------------------------------------------------
+
+function NeuesPasswort() {
+  return ("Ts2-" + (-join ((1..20) | ForEach-Object { [char](Get-Random -Minimum 97 -Maximum 123) })) + "-7")
+}
+
+function KlassenSchueler($gruppen, [string]$klasse) {
+  $g = @($gruppen | Where-Object { [string]$_.bezeichnung -ieq $klasse -and [string]$_.typ -eq "Klasse" })
+  if ($g.Count -ne 1) { throw ("Klasse " + $klasse + " nicht eindeutig gefunden (" + $g.Count + ")") }
+  $r = Anfrage "GET" ("api/lerngruppen/" + $g[0].id + "/schueler") $null (KopfFuer "admin")
+  $o = Objekt $r
+  if ($r.Status -ne 200 -or $null -eq $o) { throw ("Teilnehmer der " + $klasse + ": HTTP " + $r.Status) }
+  return @($o.schueler | ForEach-Object { [string]$_.id })
+}
+
+function Ts2Datenstand() {
+  $admin = KopfFuer "admin"
+  # Schueler-Platzhalter
+  $r = Anfrage "GET" "api/lerngruppen?typ=Klasse" $null $admin
+  if ($r.Status -ne 200) { throw ("api/lerngruppen: HTTP " + $r.Status) }
+  $gruppen = @(Objekt $r)
+  $eigene = @(KlassenSchueler $gruppen $script:Werte["klasse"])
+  $fremde = @(KlassenSchueler $gruppen $script:Werte["klasse_fremd"])
+  $script:Werte["schueler"] = $script:ZWerte["schueler_si"]["ich_schueler"]
+  $script:Werte["schueler_stufe"] = $script:ZWerte["schueler_sii"]["ich_schueler"]
+  if ($eigene -notcontains $script:Werte["schueler"]) { throw ("s05A gehoert nicht zur " + $script:Werte["klasse"]) }
+  $andere = @($eigene | Where-Object { $_ -ne $script:Werte["schueler"] })
+  if ($andere.Count -lt 1 -or $fremde.Count -lt 1) { throw "zu wenige Schueler in den Klassen" }
+  $script:Werte["schueler2"] = $andere[0]
+  $script:Werte["schueler_fremd"] = $fremde[0]
+  Write-Host ("Schueler: " + $script:Werte["klasse"] + " Id " + $script:Werte["schueler"] + " (s05A) und " + $script:Werte["schueler2"] + ", " +
+    $script:Werte["klasse_fremd"] + " Id " + $script:Werte["schueler_fremd"] + ", Stufe Id " + $script:Werte["schueler_stufe"] + " (sQ1)")
+
+  # Konten anlegen (admin). Erste Lehrkraft: Sonderzustand "Startpasswort", dann eigenes Passwort.
+  $ersteLehrkraft = $true
+  foreach ($k in @($Daten.ts2.konten)) {
+    $sid = "null"
+    if ([string]$k.schueler) { $sid = [string]$script:Werte[[string]$k.schueler] }
+    $kz = "null"
+    if ([string]$k.kuerzel) { $kz = J ([string]$k.kuerzel) }
+    $body = '{"rolle":' + (J ([string]$k.rolle)) + ',"benutzername":' + (J ([string]$k.benutzername)) + ',"lehrerKuerzel":' + $kz +
+      ',"schuelerId":' + $sid + ',"zustaendig":null}'
+    $r = Anfrage "POST" "api/konten" $body $admin
+    $o = Objekt $r
+    if ($r.Status -ne 200 -or $null -eq $o -or -not $o.startPasswort) { throw ("Konto " + $k.benutzername + " nicht angelegt: HTTP " + $r.Status + " " + (Kuerzen $r.Text 200)) }
+    $start = [string]$o.startPasswort
+    Write-Host ("Konto " + $k.benutzername + " (" + $k.rolle + ") angelegt, Id " + $o.konto.id)
+    if (-not [string]$k.zugang) { continue }
+    $r = Anmelden ([string]$k.benutzername) $start
+    $o = Objekt $r
+    if ($r.Status -ne 200 -or $null -eq $o -or -not $o.token) { throw ("Anmeldung " + $k.benutzername + " mit Startpasswort: HTTP " + $r.Status) }
+    $k0 = @{ "Authorization" = ("Bearer " + [string]$o.token) }
+    if ($ersteLehrkraft) {
+      $ersteLehrkraft = $false
+      Write-Host ("Sonderzustand Startpasswort (" + $k.benutzername + "):")
+      [void](Sonder "Startpasswort: api/auth/me erlaubt" "GET" "api/auth/me" $null $k0 "200 json:mussPasswortAendern=true" "")
+      [void](Sonder "Startpasswort: eigener Plan gesperrt" "GET" "api/woche/ich?datum={heute}" $null $k0 "403A T:passwortAendern" "")
+      [void](Sonder "Startpasswort: Vertretungen gesperrt" "GET" ("api/plan/lehrer/" + $k.kuerzel + "?datum={heute}") $null $k0 "403A T:passwortAendern" "")
+      [void](Sonder "Startpasswort: Admin-Bereich gesperrt (Mittelschicht vor dem Tor)" "GET" "api/einstellungen" $null $k0 "403A T:passwortAendern" "")
+    }
+    $neu = NeuesPasswort
+    $r = Anfrage "POST" "api/auth/passwort" ('{"altesPasswort":' + (J $start) + ',"neuesPasswort":' + (J $neu) + '}') $k0
+    $o = Objekt $r
+    if ($r.Status -ne 200 -or $null -eq $o -or -not $o.token) { throw ("Passwort von " + $k.benutzername + " nicht geaendert: HTTP " + $r.Status + " " + (Kuerzen $r.Text 200)) }
+    $script:Tokens[[string]$k.zugang] = [string]$o.token
+  }
+  ZugangsWerte @("lehrer3", "lehrer4")
+  if ($script:ZWerte["lehrer3"]["passwortpflicht"] -ne "False") { Feststellen "Sonder" "Startpasswort: nach dem Aendern frei" $false "mussPasswortAendern noch gesetzt" }
+  else { Feststellen "Sonder" "Startpasswort: nach dem Aendern frei" $true "" }
+
+  # Konto-Ids der Schuelerkonten
+  $r = Anfrage "GET" "api/konten?rolle=Schueler&limit=1000" $null $admin
+  $o = Objekt $r
+  if ($r.Status -ne 200 -or $null -eq $o) { throw ("api/konten: HTTP " + $r.Status) }
+  foreach ($paar in @(@("konto", $Daten.zugaenge.schueler_si.benutzername), @("konto_stufe", $Daten.zugaenge.schueler_sii.benutzername), @("konto_fremd", "s07A"))) {
+    $treffer = @($o.konten | Where-Object { [string]$_.benutzername -ieq [string]$paar[1] })
+    if ($treffer.Count -ne 1) { throw ("Konto " + $paar[1] + " nicht gefunden") }
+    $script:Werte[$paar[0]] = [string]$treffer[0].id
+  }
+
+  # Stundenblaetter (admin): wer fehlt, Thema, Hausaufgabe
+  foreach ($b in @($Daten.ts2.stundenblaetter)) {
+    $ein = New-Object System.Collections.Generic.List[string]
+    foreach ($s in @($b.fehlt)) { $ein.Add('{"schuelerId":' + [string]$script:Werte[[string]$s] + ',"status":"Fehlt","minuten":null}') }
+    $body = '{"datum":' + (J (Tag $b.datum)) + ',"stunde":' + (J $b.stunde) + ',"grundUNr":' + (J $b.unr) + ',"grundLehrer":' + (J ([string]$b.lehrer)) +
+      ',"version":0,"eintraege":[' + ($ein -join ",") + '],"anwesenheitErfassen":true,"folgestundeUebernehmen":false' +
+      ',"inhalt":{"thema":' + (J ([string]$b.thema)) + ',"hausaufgabe":' + (J ([string]$b.hausaufgabe)) + ',"faellig":' + (J (Tag $b.faellig)) + '}}'
+    $r = Anfrage "PUT" "api/klassenbuch/stunde" $body $admin
+    if ($r.Status -ne 200) { throw ("Stundenblatt UNr " + $b.unr + " nicht gespeichert: HTTP " + $r.Status + " " + (Kuerzen $r.Text 200)) }
+  }
+  Write-Host ("Stundenblaetter: " + @($Daten.ts2.stundenblaetter).Count + " (Fehlzeiten, Thema, Hausaufgabe)")
+
+  $e = $Daten.ts2.entschuldigung
+  $body = '{"von":' + (J (Tag $e.von)) + ',"bis":' + (J (Tag $e.bis)) + ',"grund":' + (J ([string]$e.grund)) + '}'
+  $r = Anfrage "POST" ("api/fehlzeiten/schueler/" + $script:Werte[[string]$e.schueler] + "/entschuldigung") $body $admin
+  if ($r.Status -ne 200) { throw ("Entschuldigung nicht eingetragen: HTTP " + $r.Status + " " + (Kuerzen $r.Text 200)) }
+
+  # Ids der Fehlstunden am Testdatum
+  foreach ($paar in @(@("fz", "schueler"), @("fz_fremd", "schueler_fremd"), @("fz_stufe", "schueler_stufe"))) {
+    $r = Anfrage "GET" ("api/fehlzeiten/schueler/" + $script:Werte[$paar[1]]) $null $admin
+    if ($r.Status -ne 200) { throw ("Fehlzeiten " + $paar[1] + ": HTTP " + $r.Status) }
+    $doc = JsonLesen $r.Text
+    $id = $null
+    foreach ($x in (Feld $doc "eintraege")) { if ((Tag (Feld $x "datum")) -eq $script:Werte["heute"]) { $id = [string](Feld $x "id") } }
+    if (-not $id) { throw ("keine Fehlstunde am " + $script:Werte["heute"] + " fuer " + $paar[1]) }
+    $script:Werte[$paar[0]] = $id
+  }
+  Write-Host ("Konten-Ids: s05A " + $script:Werte["konto"] + ", sQ1 " + $script:Werte["konto_stufe"] + ", s07A " + $script:Werte["konto_fremd"] +
+    "; Fehlstunden-Ids " + $script:Werte["fz"] + ", " + $script:Werte["fz_fremd"] + ", " + $script:Werte["fz_stufe"])
+}
+
+function Sonderzustaende() {
+  $kl = KopfFuer "klassenltg"
+  $sk = KopfFuer "stufenkoord"
+  $alt = KopfFuer "schueler_si"
+  $s1 = $Daten.zugaenge.schueler_si
+  $gut = '{"benutzername":' + (J ([string]$s1.benutzername)) + ',"passwort":' + (J ([string]$s1.passwort)) + '}'
+  $falsch = '{"benutzername":' + (J ([string]$s1.benutzername)) + ',"passwort":"ts-falsch-0000"}'
+  Write-Host "Gesperrtes Konto (B6: Klassenleitung/Stufenkoordination sperren Schuelerkonten ihrer Zustaendigkeit):"
+  [void](Sonder "KL sperrt das Schuelerkonto der eigenen Klasse" "POST" "api/konten/{konto}/sperren" $null $kl "200 json:gesperrt=true" "klassenltg")
+  [void](Sonder "gesperrt: das alte Token gilt nicht mehr" "GET" "api/auth/me" $null $alt "401" "")
+  [void](Sonder "gesperrt: Anmeldung mit falschem Passwort -> 401 (verraet nichts)" "POST" "api/auth/login" $falsch @{} "401" "")
+  [void](Sonder "gesperrt: Anmeldung mit richtigem Passwort -> 403 mit Hinweis" "POST" "api/auth/login" $gut @{} "403A" "")
+  [void](Sonder "KL entsperrt" "POST" "api/konten/{konto}/entsperren" $null $kl "200 json:gesperrt=false" "klassenltg")
+  [void](Sonder "entsperrt: Anmeldung wieder moeglich" "POST" "api/auth/login" $gut @{} "200 T:token" "")
+  [void](Sonder "SK sperrt das Schuelerkonto der eigenen Stufe" "POST" "api/konten/{konto_stufe}/sperren" $null $sk "200 json:gesperrt=true" "stufenkoord")
+  [void](Sonder "SK entsperrt" "POST" "api/konten/{konto_stufe}/entsperren" $null $sk "200 json:gesperrt=false" "stufenkoord")
+
+  Write-Host "Faktor-Pflicht fuer Lehrkraefte (Einstellung, nur Wegwerf-Datenbank):"
+  $admin = KopfFuer "admin"
+  $l4 = KopfFuer "lehrer4"
+  $an = '{"aenderungen":[{"schluessel":"Anmeldung.FaktorPflichtLehrkraefte","wert":"true"}]}'
+  $aus = '{"aenderungen":[{"schluessel":"Anmeldung.FaktorPflichtLehrkraefte","wert":"false"}]}'
+  [void](Sonder "admin schaltet die Faktor-Pflicht fuer Lehrkraefte an" "PUT" "api/einstellungen" $an $admin "200" "admin")
+  [void](Sonder "Faktor-Pflicht: api/auth/me meldet einrichten" "GET" "api/auth/me" $null $l4 "200 json:faktorEinrichten=einrichten" "")
+  [void](Sonder "Faktor-Pflicht: eigener Plan gesperrt" "GET" "api/woche/ich?datum={heute}" $null $l4 "403A T:faktorEinrichten" "")
+  [void](Sonder "Faktor-Pflicht: Einrichtung erlaubt" "GET" "api/auth/zweiter-faktor" $null $l4 "200" "")
+  [void](Sonder "admin schaltet die Faktor-Pflicht wieder aus" "PUT" "api/einstellungen" $aus $admin "200" "admin")
+  [void](Sonder "ohne Faktor-Pflicht: eigener Plan wieder frei" "GET" "api/woche/ich?datum={heute}" $null $l4 "200" "")
+}
+
+# ---------------------------------------------------------------------
+#  Lesender Lauf gegen den Testserver: Anmeldung und Objekte
+# ---------------------------------------------------------------------
+
+function TsAnmelden([string]$zugang, [string]$name, [string]$rolle) {
+  $sec = Read-Host -AsSecureString ("Passwort von " + $name)
+  $body = '{"benutzername":' + (J $name) + ',"passwort":' + (J ([Net.NetworkCredential]::new("", $sec).Password)) + '}'
+  $sec = $null
+  $r = Anfrage "POST" "api/auth/login" $body @{}
+  $body = $null
+  $o = Objekt $r
+  if ($r.Status -eq 401) { throw ("Anmeldung " + $name + ": Benutzername oder Passwort falsch. Abbruch (kein zweiter Versuch wegen der Login-Bremse).") }
+  if ($r.Status -ne 200 -or $null -eq $o) { throw ("Anmeldung " + $name + ": HTTP " + $r.Status + " " + (Kuerzen $r.Text 200)) }
+  if ($o.codeNoetig) { throw ("Konto " + $name + " hat einen zweiten Faktor - Pruefkonten bitte ohne zweiten Faktor.") }
+  if (-not $o.token) { throw ("Anmeldung " + $name + ": kein Token") }
+  if ([string]$o.rolle -ne $rolle) { throw ("Konto " + $name + " hat die Rolle " + $o.rolle + " statt " + $rolle) }
+  $script:Tokens[$zugang] = [string]$o.token
+}
+
+function TsObjekte() {
+  $K = [string]$script:ZWerte["lehrer"]["ich"]
+  if (-not $K) { throw ($PruefLehrer + " hat kein Kuerzel.") }
+  if ([string]$script:ZWerte["klassenltg"]["ich"] -ine $K) { throw ($PruefKlassenleitung + " braucht dasselbe Kuerzel wie " + $PruefLehrer + " (" + $K + ").") }
+  $C = [string]$script:ZWerte["klassenltg"]["zust"]
+  if (-not $C) { throw ($PruefKlassenleitung + " hat keine Zustaendigkeit.") }
+  $C2 = $FremdeKlasse.Trim().ToUpperInvariant()
+  if ($C2 -ieq $C) { throw "Die fremde Klasse ist die Klasse der Klassenleitung - anderen Wert fuer -FremdeKlasse waehlen." }
+  foreach ($z in $TsZugaenge) {
+    if ($script:ZWerte[$z]["passwortpflicht"] -ne "False") { throw ("Konto von " + $z + " hat noch das Startpasswort - bitte zuerst im Browser ein eigenes Passwort festlegen.") }
+    if ($script:ZWerte[$z]["faktor"]) { throw ("Konto von " + $z + " muss einen zweiten Faktor einrichten (Faktor-Pflicht) - Pruefkonten bitte ohne.") }
+  }
+  $zr = HoleJson "api/fehlzeiten/zeitraeume" "lehrer"
+  $heute = Tag (Feld $zr "heute")
+  if (-not $heute) { $heute = (Get-Date).ToString("yyyy-MM-dd") }
+  $sj = [string](Feld $zr "schuljahr")
+  $script:Werte["heute"] = $heute
+  $script:Werte["schuljahr"] = [Uri]::EscapeDataString($sj)
+  $ab = ([datetime]::ParseExact($heute, "yyyy-MM-dd", [Globalization.CultureInfo]::InvariantCulture)).AddDays(-14).ToString("yyyy-MM-dd")
+  $script:Werte["klasse"] = $C
+  $script:Werte["klasse_fremd"] = $C2
+
+  $wl = HoleJson ("api/woche/lehrer/" + [Uri]::EscapeDataString($K) + "?datum=" + $ab + "&wochen=3") "lehrer"
+  $eigen = StundeWaehlen $wl $heute $K "" $C ""
+  if ($null -eq $eigen) { throw ("Keine zurueckliegende Stunde von " + $K + " in " + $C + " mit Klassenbuch (letzte 14 Tage).") }
+  UnterrichtSetzen "" $eigen
+  $wk = HoleJson ("api/woche/klasse/" + [Uri]::EscapeDataString($C) + "?datum=" + $ab + "&wochen=3") "lehrer"
+  $andere = StundeWaehlen $wk $heute "" $K $C ""
+  if ($null -eq $andere) { throw ("Keine zurueckliegende Stunde einer anderen Lehrkraft in " + $C + ".") }
+  UnterrichtSetzen "_kl" $andere
+  $wf = HoleJson ("api/woche/klasse/" + [Uri]::EscapeDataString($C2) + "?datum=" + $ab + "&wochen=3") "lehrer"
+  foreach ($tg in (Feld $wf "tage")) {
+    foreach ($st in (Feld $tg "stunden")) {
+      if ([string](Feld $st "grundLehrer") -ieq $K -or [string](Feld $st "lehrer") -ieq $K) { throw ($K + " unterrichtet auch in " + $C2 + " - andere fremde Klasse mit -FremdeKlasse waehlen.") }
+    }
+  }
+  $fremd = StundeWaehlen $wf $heute "" $K "" $C
+  if ($null -eq $fremd) { throw ("Keine zurueckliegende Stunde in " + $C2 + " (ohne " + $C + ").") }
+  UnterrichtSetzen "_fremd" $fremd
+
+  $aus = HoleJson ("api/woche/auswahl?datum=" + $heute) "lehrer"
+  $kurs = ""
+  foreach ($g in (Feld $aus "kurse")) { if (-not $kurs) { $kurs = [string](Feld $g "schluessel") } }
+  if (-not $kurs) { foreach ($g in (Feld $aus "gruppen")) { if (-not $kurs) { $kurs = [string](Feld $g "schluessel") } } }
+  if (-not $kurs) { throw "Kein Kurs bzw. keine Gruppe im Grundplan des Servers." }
+  $script:Werte["kurs"] = $kurs
+
+  $lgs = HoleJson "api/lerngruppen?typ=Klasse" "lehrer"
+  $lgId = ""
+  foreach ($g in $lgs) { if ([string](Feld $g "bezeichnung") -ieq $C2) { $lgId = [string](Feld $g "id") } }
+  if (-not $lgId) { throw ("Klasse " + $C2 + " nicht gefunden.") }
+  $tn = HoleJson ("api/lerngruppen/" + $lgId + "/schueler") "lehrer"
+  $sf = ""
+  foreach ($s in (Feld $tn "schueler")) { if (-not $sf) { $sf = [string](Feld $s "id") } }
+  if (-not $sf) { throw ("Klasse " + $C2 + " ohne Schueler.") }
+  $script:Werte["schueler_fremd"] = $sf
+  $script:Werte["schueler"] = $script:ZWerte["schueler_si"]["ich_schueler"]
+
+  $kn = HoleJson "api/konten?rolle=Schueler" "klassenltg"
+  $kid = ""
+  foreach ($x in (Feld $kn "konten")) { if ([string](Feld $x "benutzername") -ieq $PruefSchueler) { $kid = [string](Feld $x "id") } }
+  if (-not $kid) { throw ($PruefKlassenleitung + " sieht das Konto " + $PruefSchueler + " nicht - gehoert der Schueler zur " + $C + "?") }
+  $script:Werte["konto"] = $kid
+
+  Write-Host "Objekte auf dem Testserver:"
+  Write-Host ("  Pruefkonten: " + $PruefLehrer + " = Lehrkraft " + $K + " | " + $PruefKlassenleitung + " = Klassenleitung " + $C + " (Kuerzel " + $K + ") | " +
+    $PruefSchueler + " = Schueler-Id " + $script:Werte["schueler"] + " (" + $script:ZWerte["schueler_si"]["gruppen"] + ")")
+  Write-Host ("  heute " + $heute + ", Schuljahr " + $sj)
+  Write-Host ("  eigener Unterricht:      " + (UnterrichtText $eigen))
+  Write-Host ("  andere Lehrkraft in " + $C + ": " + (UnterrichtText $andere))
+  Write-Host ("  fremde Klasse " + $C2 + ":      " + (UnterrichtText $fremd))
+  Write-Host ("  Kurs " + $kurs + ", fremder Schueler Id " + $sf + " (" + $C2 + "), Konto " + $PruefSchueler + " Id " + $kid)
+  $gruppenText = "," + $script:ZWerte["schueler_si"]["gruppen"] + ","
+  if ($gruppenText.ToUpperInvariant().IndexOf("," + $C.ToUpperInvariant() + ",") -lt 0) {
+    Write-Host ("  Hinweis: " + $PruefSchueler + " gehoert nicht zur " + $C + ".") -ForegroundColor Yellow
+  }
+}
+
+# ---------------------------------------------------------------------
+#  Lauf
+# ---------------------------------------------------------------------
+
+try {
+  if (-not (Test-Path $Basis)) { [void](New-Item -ItemType Directory -Path $Basis) }
+  foreach ($datei in @($CsvDatei, $ObjDatei, $DatenDatei)) {
+    if (-not (Test-Path $datei)) { throw ("Datei fehlt: " + $datei) }
+  }
+  $Daten = Get-Content -Path $DatenDatei -Raw -Encoding UTF8 | ConvertFrom-Json
+
+  if ($TsModus) {
+    # =================== lesender Lauf gegen den Testserver ===================
+    $h = $Testserver.Trim().TrimEnd("/")
+    if ($h -match '^http://') { throw "Der Testserver nur mit https." }
+    if ($h -notmatch '^https://') { $h = "https://" + $h }
+    $script:Adresse = $h
+    $script:MinAbstand = 1000
+    Write-Host ("TS gegen den Testserver " + $script:Adresse + " - nur lesend, hoechstens 60 Anfragen je Minute (PowerShell " + $PSVersionTable.PSVersion.ToString() + ")")
+
+    Schritt "1/5 Server pruefen"
+    TorLesen
+    ObjekteLesen
+    $r = Anfrage "GET" "api/gesundheit" $null @{}
+    if ($r.Status -ne 200) { throw ("api/gesundheit: HTTP " + $r.Status + " " + (Kuerzen $r.Text 200)) }
+    $o = Objekt (Anfrage "GET" "api/auth/optionen" $null @{})
+    if ($null -eq $o -or $o.probebetrieb -ne $true) { throw "Der Server meldet keinen Probebetrieb - TS laeuft nur gegen den Testserver mit Pseudodaten." }
+    Write-Host ("Lebenszeichen ok, Probebetrieb, Schule: " + $o.schule.name)
+    Feststellen "Server" "OpenAPI im Probebetrieb nicht erreichbar (404)" ((Anfrage "GET" "openapi/v1.json" $null @{}).Status -eq 404) "openapi/v1.json antwortet"
+
+    Schritt "2/5 Anmeldung der Pruefkonten (Passwort wird verdeckt abgefragt, nicht gespeichert)"
+    TsAnmelden "lehrer" $PruefLehrer "Lehrer"
+    TsAnmelden "klassenltg" $PruefKlassenleitung "Klassenlehrer"
+    TsAnmelden "schueler_si" $PruefSchueler "Schueler"
+    ZugangsWerte $TsZugaenge
+    Write-Host "angemeldet."
+
+    Schritt "3/5 Objekte aus dem Grundplan des Servers"
+    TsObjekte
+    if (-not $Ja) {
+      $antwort = Read-Host "weiter? (j/n)"
+      if ($antwort -notmatch '^[jJyY]') { throw "vom Nutzer abgebrochen" }
+    }
+
+    Schritt "4/5 Tor-Tabelle (anonym, falscher Schluessel, Pruefkonten - lesend)"
+    TorTabelle
+
+    Schritt "5/5 Objekt-Tabelle (lesend, Zeilen 'beide')"
+    ObjektTabelle $false
+  } else {
+    # =================== lokaler Lauf mit Wegwerf-API ===================
+    Write-Host ("TS: Testsammlung der API - Wegwerf-API " + $script:Adresse + " (PowerShell " + $PSVersionTable.PSVersion.ToString() + ")")
+
+    Schritt "1/11 Vorbereitung"
+    $repo = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
+    $csproj = Join-Path $repo "VertretungApi\VertretungApi.csproj"
+    if (-not (Test-Path $csproj)) { throw ("Datei fehlt: " + $csproj) }
+    Write-Host ("Code: " + $repo)
+    $Heute = Tag $Daten.heute
+    $Schuljahr = [string]$Daten.schuljahr
+    $script:Werte["heute"] = $Heute
+    $script:Werte["schuljahr"] = [Uri]::EscapeDataString($Schuljahr)
+    foreach ($p in $Daten.objekte.PSObject.Properties) { if ($p.Name -ne "hinweis") { $script:Werte[$p.Name] = Tag $p.Value } }
+    Write-Host ("Datenstand: Schuljahr " + $Schuljahr + ", Testdatum " + $Heute + ", " + @($Daten.grundplan.stunden).Count + " Stunden im Grundplan")
+    TorLesen
+    ObjekteLesen
+    Write-Host ("Tabellen: " + $Tabelle.Count + " Zeilen x " + $Zugaenge.Count + " Zugaenge (Tor), " + $script:Objekte.Count + " Zeilen x " + $ObjZugaenge.Count + " Zugaenge (Objekte)")
+
+    # Port frei? Eine alte TS-API (api.pid) wird beendet, alles andere nicht.
+    $belegt = $null
+    try { $belegt = @(Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue) } catch { $belegt = $null }
+    if ($null -ne $belegt -and $belegt.Count -gt 0) {
+      $prozesse = @($belegt | ForEach-Object { [int]$_.OwningProcess } | Select-Object -Unique)
+      $alt = 0
+      if (Test-Path $PidDatei) { [void][int]::TryParse(([string](Get-Content -Path $PidDatei -Raw)).Trim(), [ref]$alt) }
+      if ($alt -gt 0 -and ($prozesse -contains $alt)) {
+        Write-Host ("Alte TS-API (Prozess " + $alt + ") wird beendet.")
+        Stop-Process -Id $alt -Force
+        Start-Sleep -Seconds 2
+      } else {
+        throw ("Port " + $Port + " ist belegt (Prozess " + ($prozesse -join ", ") + "). Bitte das Programm beenden, das ihn nutzt.")
+      }
+    }
+
+    Schritt "2/11 Release-Build nach C:\Vertretung\TS\app"
+    if ($OhneBuild) {
+      Write-Host "uebersprungen (-OhneBuild) - es laeuft der Build aus dem letzten Lauf."
+    } else {
+      if (Test-Path $AppOrdner) { Remove-Item -Path $AppOrdner -Recurse -Force }
+      Write-Host "dotnet publish (Release) ... dauert etwa eine Minute"
+      & dotnet publish $csproj -c Release -o $AppOrdner --nologo -v q
+      if ($LASTEXITCODE -ne 0) { throw ("dotnet publish ist gescheitert (Rueckgabe " + $LASTEXITCODE + ") - Meldungen siehe oben.") }
+    }
+    $dll = Join-Path $AppOrdner "VertretungApi.dll"
+    if (-not (Test-Path $dll)) { throw ("Kein Build vorhanden: " + $dll + " fehlt (ohne -OhneBuild starten).") }
+
+    Schritt "3/11 Wegwerf-API starten (Entwicklung, Port 5081, C:\Vertretung\TS\ts.db)"
+    foreach ($datei in @($DbDatei, ($DbDatei + "-wal"), ($DbDatei + "-shm"), $LogDatei, $LogFehlerDatei)) {
+      if (Test-Path $datei) { Remove-Item -Path $datei -Force }
+    }
+    # Einstellungen aus diesem Terminal (z. B. Database__Provider, Zugriff__..., Entwicklung__Heute) gelten nicht
+    # fuer die TS-API - nur in diesem Skript-Prozess entfernt, das Terminal behaelt sie.
+    $entfernt = New-Object System.Collections.Generic.List[string]
+    foreach ($e in @(Get-ChildItem Env:)) {
+      $n = [string]$e.Name
+      if ($n -match '^[A-Za-z][A-Za-z0-9]*__' -or $n -like "ASPNETCORE_*" -or $n -eq "DOTNET_ENVIRONMENT" -or $n -eq "VERTRETUNG_EINSTELLUNGEN") {
+        [Environment]::SetEnvironmentVariable($n, $null, "Process")
+        $entfernt.Add($n)
+      }
+    }
+    if ($entfernt.Count -gt 0) { Write-Host ("Nicht uebernommen aus dem Terminal: " + ($entfernt -join ", ")) -ForegroundColor Yellow }
+    $env:ASPNETCORE_ENVIRONMENT = "Development"
+    $env:Database__Provider = "Sqlite"
+    $env:ConnectionStrings__Sqlite = "Data Source=" + $DbDatei
+    $env:Api__PushKey = $Schluessel
+    $env:Begrenzung__JeKontoJeMinute = "0"
+    $env:Begrenzung__OhneAnmeldungJeMinute = "0"
+    $env:Begrenzung__DesktopJeMinute = "0"
+    $env:Entwicklung__Heute = $Heute
+    $env:Woche__OhneLogin = "false"
+    $env:Zugriff__DesktopNurSchule = "false"
+    $env:Zugriff__AdminNurSchule = "false"
+    $env:Betrieb__Zeitzone = "Europe/Berlin"
+
+    $argumente = @(('"' + $dll + '"'), "--urls", $script:Adresse,
+      "--Logging:LogLevel:Default=Information",
+      "--Logging:LogLevel:Microsoft.AspNetCore=Warning",
+      "--Logging:LogLevel:Microsoft.EntityFrameworkCore=Warning",
+      "--Logging:LogLevel:Microsoft.EntityFrameworkCore.Database.Command=Warning")
+    $script:proc = Start-Process -FilePath "dotnet" -ArgumentList $argumente -WorkingDirectory $AppOrdner `
+      -RedirectStandardOutput $LogDatei -RedirectStandardError $LogFehlerDatei -NoNewWindow -PassThru
+    Set-Content -Path $PidDatei -Value $script:proc.Id -Encoding ASCII
+    $bereit = $false
+    for ($i = 0; $i -lt 180; $i++) {
+      if ($script:proc.HasExited) { break }
+      $r = Anfrage "GET" "api/gesundheit" $null @{}
+      if ($r.Status -eq 200) { $bereit = $true; break }
+      Start-Sleep -Milliseconds 500
+    }
+    if (-not $bereit) {
+      LogZeigen
+      throw "Die Wegwerf-API ist nicht bereit geworden (siehe Log oben)."
+    }
+    Write-Host ("bereit (Prozess " + $script:proc.Id + ", Log " + $LogDatei + ")")
+
+    Schritt "4/11 Datenstand aus TS_daten.json"
+    $desktop = @{ "X-Api-Key" = $Schluessel }
+    # Grundplan + Kalender wie vom Desktop (GrundplanSync.Baue)
+    $rt = New-Object System.Collections.Generic.List[string]
+    foreach ($x in @($Daten.kalender.rasterTage)) { $rt.Add((J ([string]$x))) }
+    $fz = New-Object System.Collections.Generic.List[string]
+    foreach ($f in @($Daten.kalender.freieZeiten)) {
+      $fz.Add('{"typ":' + (J ([string]$f.typ)) + ',"von":' + (J (Tag $f.von)) + ',"bis":' + (J (Tag $f.bis)) +
+        ',"bezeichnung":' + (J ([string]$f.bezeichnung)) + ',"klassen":""}')
+    }
+    $kalender = '{"start":' + (J (Tag $Daten.kalender.start)) + ',"ende":' + (J (Tag $Daten.kalender.ende)) +
+      ',"rasterTage":[' + ($rt -join ",") + '],"freieZeiten":[' + ($fz -join ",") + ']}'
+    $slots = New-Object System.Collections.Generic.List[string]
+    foreach ($s in @($Daten.grundplan.stunden)) {
+      $tagName = [string]$s.tag
+      $idx = $WTagIndex[$tagName.ToLowerInvariant()]
+      if (-not $idx) { throw ("TS_daten.json: unbekannter Tag '" + $tagName + "'") }
+      $kurs = [string]$s.kurs
+      $klasse = [string]$s.klasse
+      if ($kurs) { $typ = "Kurs"; $gruppe = $kurs; $sg = $kurs } else { $typ = "Klasse"; $gruppe = $klasse; $sg = $null }
+      $slots.Add('{"wTag":' + (J $tagName) + ',"wTagIndex":' + $idx + ',"stunde":' + (J $s.stunde) + ',"uNr":' + (J $s.unr) +
+        ',"lehrer":' + (J ([string]$s.lehrer)) + ',"fach":' + (J ([string]$s.fach)) + ',"fachraum":null,"stammraum":null' +
+        ',"lerngruppeTyp":' + (J $typ) + ',"lerngruppeKey":' + (J $gruppe) + ',"klasse":' + (J $klasse) +
+        ',"schuelergruppe":' + (J $sg) + ',"art":"Unterricht"}')
+    }
+    $grundplan = '{"schuljahr":' + (J $Schuljahr) + ',"gueltigAb":' + (J (Tag $Daten.grundplan.gueltigAb)) +
+      ',"bezeichnung":' + (J ([string]$Daten.grundplan.bezeichnung)) + ',"kalender":' + $kalender + ',"slots":[' + ($slots -join ",") + ']}'
+    $r = Anfrage "POST" "api/grundplan/push" $grundplan $desktop
+    if ($r.Status -ne 200) { throw ("Grundplan nicht angenommen: HTTP " + $r.Status + " " + (Kuerzen $r.Text 300)) }
+    Write-Host ("Grundplan: " + $slots.Count + " Stunden ab " + (Tag $Daten.grundplan.gueltigAb) + ", Kalender " + (Tag $Daten.kalender.start) + " bis " + (Tag $Daten.kalender.ende))
+
+    # Vertretungstag wie vom Desktop (OnlineSync.BaueDto)
+    $ein = New-Object System.Collections.Generic.List[string]
+    foreach ($e in @($Daten.vertretungstag.eintraege)) {
+      $ein.Add('{"stunde":' + (J $e.stunde) + ',"klassen":' + (J $e.klassen) + ',"fach":' + (J $e.fach) + ',"lehrer":' + (J $e.lehrer) +
+        ',"originalLehrer":' + (J $e.originalLehrer) + ',"raum":null,"art":' + (J $e.art) + ',"status":' + (J $e.status) +
+        ',"grund":' + (J $e.grund) + ',"bemerkung":' + (J $e.bemerkung) + ',"fachgerecht":' + (J $e.fachgerecht) +
+        ',"istAenderung":true,"uNr":' + (J $e.unr) + ',"grundUNr":' + (J $e.grundUnr) + '}')
+    }
+    $tagJson = '{"schuljahr":' + (J $Schuljahr) + ',"datum":' + (J (Tag $Daten.vertretungstag.datum)) + ',"eintraege":[' + ($ein -join ",") + ']}'
+    $r = Anfrage "POST" "api/plan/push" $tagJson $desktop
+    if ($r.Status -ne 200) { throw ("Vertretungstag nicht angenommen: HTTP " + $r.Status + " " + (Kuerzen $r.Text 300)) }
+    Write-Host ("Vertretungstag " + (Tag $Daten.vertretungstag.datum) + ": " + $ein.Count + " Eintraege")
+
+    $r = Anfrage "POST" ("api/seed/pseudodaten?schuljahr=" + [Uri]::EscapeDataString($Schuljahr)) $null $desktop
+    $o = Objekt $r
+    if ($r.Status -ne 200 -or $null -eq $o -or [string]$o.quelle -ne "grundplan") { throw ("Pseudodaten nicht angelegt: HTTP " + $r.Status + " " + (Kuerzen $r.Text 300)) }
+    Write-Host ("Pseudodaten: " + $o.schueler + " Schueler, " + $o.klassen + " Klassen, " + $o.kurse + " Kurse")
+
+    $r = Anfrage "POST" "api/auth/seed-konten" $null $desktop
+    if ($r.Status -ne 200) { throw ("Testkonten nicht angelegt: HTTP " + $r.Status + " " + (Kuerzen $r.Text 300)) }
+    foreach ($k in @(Objekt $r)) {
+      if ($k.hinweis) { throw ("Testkonto " + $k.name + ": " + $k.hinweis) }
+    }
+    Write-Host "Testkonten angelegt (seed-konten)"
+
+    Schritt "5/11 Anmeldungen"
+    $liste = New-Object System.Collections.Generic.List[string]
+    $angemeldet = New-Object System.Collections.Generic.List[string]
+    foreach ($z in $Zugaenge) {
+      $konto = $Daten.zugaenge.$z
+      if ($null -eq $konto) { continue }
+      $r = Anmelden ([string]$konto.benutzername) ([string]$konto.passwort)
+      $o = Objekt $r
+      if ($r.Status -ne 200 -or $null -eq $o -or -not $o.token) { throw ("Anmeldung " + $konto.benutzername + " gescheitert: HTTP " + $r.Status + " " + (Kuerzen $r.Text 200)) }
+      if ([string]$o.rolle -ne [string]$konto.rolle) { throw ("Konto " + $konto.benutzername + " hat die Rolle " + $o.rolle + " statt " + $konto.rolle) }
+      $script:Tokens[$z] = [string]$o.token
+      $liste.Add($z + " = " + $konto.benutzername + " (" + $o.rolle + ")")
+      $angemeldet.Add($z)
+    }
+    Write-Host ("angemeldet: " + ($liste -join ", "))
+    ZugangsWerte $angemeldet.ToArray()
+
+    Schritt "6/11 Vollstaendigkeit (/openapi/v1.json)"
+    $r = Anfrage "GET" "openapi/v1.json" $null @{}
+    $doc = $null
+    try {
+      if ($r.Status -eq 200 -and $r.Text) { $doc = JsonLesen $r.Text }
+      if ($null -ne $doc -and -not $doc.ContainsKey("paths")) { $doc = $null }
+    } catch { $doc = $null }
+    if ($null -eq $doc) {
+      Feststellen "Tor" "/openapi/v1.json lesbar (Vollstaendigkeit)" $false ("HTTP " + $r.Status + " - Vollstaendigkeit nicht geprueft, die Tabellen laufen trotzdem")
+    }
+    $methoden = @("get", "put", "post", "delete", "patch")
+    $pfade = @()
+    if ($null -ne $doc) { $pfade = @($doc["paths"].Keys) }
+    foreach ($p in $pfade) {
+      $eintrag = $doc["paths"][$p]
+      foreach ($m in @($eintrag.Keys)) {
+        if ($methoden -notcontains ([string]$m).ToLowerInvariant()) { continue }
+        $vorlage = ([string]$p).TrimStart("/")
+        $teile = New-Object System.Collections.Generic.List[string]
+        $anzahl = 0
+        foreach ($seg in $vorlage.Split("/")) {
+          if ($seg.StartsWith("{")) { $teile.Add("[^/]+"); $anzahl++ } else { $teile.Add([regex]::Escape($seg.ToLowerInvariant())) }
+        }
+        $script:Ops.Add([pscustomobject]@{ Methode = ([string]$m).ToUpperInvariant(); Vorlage = $vorlage; Muster = ("^" + ($teile -join "/") + "$"); Parameter = $anzahl; Gedeckt = $false })
+      }
+    }
+    $ohneAufruf = 0
+    if ($script:Ops.Count -gt 0) {
+      foreach ($zeile in $Tabelle) {
+        $o = AufrufZu $zeile.Methode $zeile.Pfad
+        if ($null -eq $o) {
+          $ohneAufruf++
+          Feststellen "Tor" ("TS_rechte.csv Zeile " + $zeile.Nr + " passt zu keinem Aufruf: " + $zeile.Methode + " " + $zeile.Pfad) $false "Pfad pruefen"
+        } else { $o.Gedeckt = $true }
+      }
+      foreach ($zeile in $script:Objekte) {
+        if ($null -eq (AufrufZu $zeile.Methode $zeile.Pfad)) {
+          $ohneAufruf++
+          Feststellen "Objekte" ("TS_objekte.csv Zeile " + $zeile.Nr + " passt zu keinem Aufruf: " + $zeile.Methode + " " + $zeile.Pfad) $false "Pfad pruefen"
+        }
+      }
+    }
+    $neu = 0
+    foreach ($o in $script:Ops) {
+      if (-not $o.Gedeckt) {
+        $neu++
+        Feststellen "Tor" ("neuer Aufruf ohne Rechtezeile: " + $o.Methode + " " + $o.Vorlage) $false "Zeile in TS_rechte.csv ergaenzen"
+      }
+    }
+    if ($script:Ops.Count -gt 0 -and $neu -eq 0 -and $ohneAufruf -eq 0) {
+      Write-Host ("OK    " + $script:Ops.Count + " Aufrufe, alle mit Rechtezeile; jede Zeile beider Tabellen passt zu einem Aufruf") -ForegroundColor Green
+    }
+
+    Schritt "7/11 Tor-Tabelle (TS_rechte.csv)"
+    TorTabelle
+
+    Schritt "8/11 PB-1a gegen die Wegwerf-API"
+    $script:pb1a = $false
+    try {
+      $global:LASTEXITCODE = 0
+      & $Pb1aDatei -Erwartet Entwicklung -Adresse $script:Adresse -PushKey $Schluessel
+      $script:pb1a = ($LASTEXITCODE -eq 0)
+    } catch {
+      Write-Host ("PB-1a abgebrochen: " + (Innerste $_.Exception)) -ForegroundColor Red
+    }
+    Zaehlen "PB-1a" $script:pb1a
+    if ($NurTor) {
+      Write-Host ""
+      Write-Host "-NurTor: Objekt-Tabelle und Sonderzustaende uebersprungen." -ForegroundColor Yellow
+    } else {
+      Schritt "9/11 Datenstand TS-2 (Konten, Stundenblaetter, Entschuldigung) und Startpasswort"
+      Ts2Datenstand
+
+      Schritt "10/11 Objekt-Tabelle (TS_objekte.csv): erst lesend, dann schreibend"
+      if ($Filter) { Write-Host ("nur Zeilen mit '" + $Filter + "'") -ForegroundColor Yellow }
+      ObjektTabelle $false
+      Write-Host "-- schreibende Zeilen --"
+      ObjektTabelle $true
+
+      Schritt "11/11 Sonderzustaende"
+      Sonderzustaende
+    }
+  }
 } catch {
   $script:abbruch = Innerste $_.Exception
   Write-Host ""
   Write-Host ("ABBRUCH: " + $script:abbruch) -ForegroundColor Red
   if ($null -ne $script:proc -and $script:proc.HasExited) { LogZeigen }
 } finally {
-  if ($Offenlassen -and $null -ne $script:proc -and -not $script:proc.HasExited) {
-    Set-Content -Path (Join-Path $Basis "pushkey.txt") -Value $Schluessel -Encoding ASCII
-    Write-Host ""
-    Write-Host ("Die Wegwerf-API laeuft weiter: " + $Adresse + " (Prozess " + $script:proc.Id + "), Push-Schluessel in " + (Join-Path $Basis "pushkey.txt")) -ForegroundColor Yellow
-    Write-Host ("Beenden: Stop-Process -Id " + $script:proc.Id) -ForegroundColor Yellow
-  } else {
-    ApiBeenden
-    if (Test-Path (Join-Path $Basis "pushkey.txt")) { Remove-Item -Path (Join-Path $Basis "pushkey.txt") -Force -ErrorAction SilentlyContinue }
+  if (-not $TsModus) {
+    if ($Offenlassen -and $null -ne $script:proc -and -not $script:proc.HasExited) {
+      Set-Content -Path (Join-Path $Basis "pushkey.txt") -Value $Schluessel -Encoding ASCII
+      Write-Host ""
+      Write-Host ("Die Wegwerf-API laeuft weiter: " + $script:Adresse + " (Prozess " + $script:proc.Id + "), Push-Schluessel in " + (Join-Path $Basis "pushkey.txt")) -ForegroundColor Yellow
+      Write-Host ("Beenden: Stop-Process -Id " + $script:proc.Id) -ForegroundColor Yellow
+    } else {
+      ApiBeenden
+      if (Test-Path (Join-Path $Basis "pushkey.txt")) { Remove-Item -Path (Join-Path $Basis "pushkey.txt") -Force -ErrorAction SilentlyContinue }
+    }
   }
+  $script:Tokens = @{}
   $client.Dispose()
 }
 
@@ -523,18 +1343,32 @@ try {
 #  Bericht und Ergebnis
 # ---------------------------------------------------------------------
 $dauer = (Get-Date) - $StartZeit
-$berichtDatei = Join-Path $Basis ("bericht_" + $StartZeit.ToString("yyyy-MM-dd_HHmm") + ".csv")
+$name = "bericht_"
+if ($TsModus) { $name = "bericht_testserver_" }
+$berichtDatei = Join-Path $Basis ($name + $StartZeit.ToString("yyyy-MM-dd_HHmm") + ".csv")
 if (Test-Path $Basis) {
-  if ($script:abbruch) { $script:Bericht.Add(("-", "-", "-", "-", "-", "-", "ABBRUCH", (Kuerzen $script:abbruch 300)) -join ";") }
+  if ($script:abbruch) { $script:Bericht.Add(("-", "-", "-", "-", "-", "-", "-", "ABBRUCH", (Kuerzen $script:abbruch 300)) -join ";") }
   [IO.File]::WriteAllLines($berichtDatei, $script:Bericht.ToArray(), (New-Object System.Text.UTF8Encoding($false)))
 }
+$teile = New-Object System.Collections.Generic.List[string]
+foreach ($t in @("Server", "Tor", "PB-1a", "Objekte", "Sonder")) {
+  $a = [int]$script:OkJe[$t]
+  $b = [int]$script:FehlJe[$t]
+  if ($a + $b -eq 0) { continue }
+  $teile.Add($t + " " + $a + "/" + $b)
+}
+$zusatz = "OK/FEHL je Teil: " + ($teile -join ", ") + "; " + $script:nicht + " nicht ausgefuehrt"
+if ($script:uebersprungen -gt 0) { $zusatz += ", " + $script:uebersprungen + " erlaubte Exporte uebersprungen" }
+$zusatz += "; " + $script:Anfragen + " Anfragen"
 Write-Host ""
 $farbe = "Green"
 if ($script:fehl -gt 0 -or $script:abbruch) { $farbe = "Red" }
+$kennung = "TS"
+if ($TsModus) { $kennung = "TS Testserver" }
 if ($script:abbruch) {
-  Write-Host ("TS-1: ABGEBROCHEN nach " + $script:ok + " OK, " + $script:fehl + " FEHL") -ForegroundColor $farbe
+  Write-Host ($kennung + ": ABGEBROCHEN nach " + $script:ok + " OK, " + $script:fehl + " FEHL (" + $zusatz + ")") -ForegroundColor $farbe
 } else {
-  Write-Host ("TS-1: " + $script:ok + " OK, " + $script:fehl + " FEHL (" + $script:nicht + " nicht ausgefuehrt; " + $Tabelle.Count + " Zeilen, " + $script:Ops.Count + " Aufrufe; PB-1a " + $(if ($script:pb1a) { "OK" } else { "FEHL" }) + ")") -ForegroundColor $farbe
+  Write-Host ($kennung + ": " + $script:ok + " OK, " + $script:fehl + " FEHL (" + $zusatz + ")") -ForegroundColor $farbe
 }
 Write-Host ("Bericht: " + $berichtDatei + " - Dauer " + [math]::Floor($dauer.TotalMinutes) + ":" + $dauer.Seconds.ToString("00") + " min")
 if ($script:fehl -gt 0 -or $script:abbruch) { exit 1 }

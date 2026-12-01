@@ -22,6 +22,10 @@ namespace VertretungApi.Controllers;
 //    POST   api/meldungen/{id}/gesehen            Kenntnis (Leitung zuständig, Admin)
 //    POST   api/meldungen/{id}/entschuldigen      „Als Entschuldigung übernehmen…“ (Leitung zuständig, Admin; Sekretariat nur
 //                                                 mit dem Schalter „gilt als Entschuldigung“, eigene vom selben Tag)
+//  P7b-2 (Nutzer 01.12.2026) – volljährige Schüler (Schalter „Volljährige melden sich selbst krank“, Karte „Schüler“):
+//    GET    api/meldungen/ich                     eigene Meldungen (letzte 30 Tage und künftige) mit Grenzen
+//    POST   api/meldungen/ich                     Krankmeldung { vonDatum, vonStunde?, bisDatum } (ab heute, im Voraus)
+//    DELETE api/meldungen/ich/{id}                eigene Meldung am selben Tag zurücknehmen
 //  Ist „Sekretariat.An“ aus, antwortet jeder Aufruf des Sekretariats mit 403 und Text. Das Sekretariat erreicht außer diesen
 //  Aufrufen nur api/auth und api/gesundheit (Mittelschicht in Program.cs). Rechte im Einzelnen: Services/MeldungService.cs.
 //  Leseprotokoll (P6b): Suche, Liste einer Klasse, „Heute eingetragen“ (Listenansichten, Gruppe = Klassen).
@@ -147,6 +151,43 @@ public class MeldungenController : ControllerBase
         var u = await NutzerAsync();
         if (u == null) return Unauthorized();
         return Antwort(await MeldungService.UebernehmenAsync(_db, _einst, u, id));
+    }
+
+    // -----------------------------------------------------------------
+    //  P7b-2: volljährige Schüler melden sich selbst krank
+    // -----------------------------------------------------------------
+
+    [Authorize(Roles = Rollen.Schueler)]
+    [HttpGet("ich")]
+    public async Task<IActionResult> Ich()
+    {
+        if (Rollen.BenutzerId(User) is not int kontoId) return Unauthorized();
+        var (s, w, fehler) = await ElternService.SelbstAsync(_db, _einst, kontoId);
+        if (fehler != null) return Fehler(fehler);
+        return Ok(await MeldungService.AppListeAsync(_db, w!, s!, User.Identity?.Name ?? "", MeldungQuelle.Schueler, false));
+    }
+
+    [Authorize(Roles = Rollen.Schueler)]
+    [HttpPost("ich")]
+    public async Task<IActionResult> IchMelden([FromBody] MeldungAppNeuDto? dto)
+    {
+        if (Rollen.BenutzerId(User) is not int kontoId) return Unauthorized();
+        var (s, w, fehler) = await ElternService.SelbstAsync(_db, _einst, kontoId);
+        if (fehler != null) return Fehler(fehler);
+        var (e, antwort) = await MeldungService.EintragenAppAsync(_db, _einst, w!, User.Identity?.Name ?? "",
+            MeldungQuelle.Schueler, s!, dto, false);
+        return e.Status == 200 && antwort != null ? Ok(antwort) : Fehler(e);
+    }
+
+    [Authorize(Roles = Rollen.Schueler)]
+    [HttpDelete("ich/{id:int}")]
+    public async Task<IActionResult> IchZuruecknehmen(int id)
+    {
+        if (Rollen.BenutzerId(User) is not int kontoId) return Unauthorized();
+        var (s, _, fehler) = await ElternService.SelbstAsync(_db, _einst, kontoId);
+        if (fehler != null) return Fehler(fehler);
+        return Antwort(await MeldungService.ZuruecknehmenAppAsync(_db, _einst, User.Identity?.Name ?? "", MeldungQuelle.Schueler,
+            s!.Id, id));
     }
 
     // -----------------------------------------------------------------

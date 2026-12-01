@@ -17,6 +17,8 @@
 //  - Reiter „Einträge" (KL/SK/Admin): alle Einträge der Klasse/Stufe mit
 //    Filter nach Kategorie. „Meine Kurse": Fehlzeiten | Themen | Einträge.
 //  - Schüler sehen keine Einträge. Keine Automatik, nur Zähler.
+//  - P7b-2 (362, 363): Gibt die Schule Kategorien für Eltern frei, zeigt das Formular für Schülereinträge (Stundenblatt,
+//    „Eintrag ohne Stunde“) „Für die Eltern sichtbar“ (aus „fuerEltern“ der API).
 //
 //  Datenschutz: Einträge nur im Arbeitsspeicher – nie im Browser-Speicher;
 //  beim Verlassen geleert. Hinweis im Formular: sachlich, keine
@@ -84,6 +86,9 @@ function keFormBauen(box, opts) {
   const id = (x) => `ke${nr}-${x}`;
   const e = opts.eintrag || null;
   const kats = opts.art === "Klasse" ? KE_KLASSE : KE_SCHUELER;
+  // P7b-2 (363): Kategorien, die Eltern sehen (nur Schülereinträge) – Hinweis unter den Kategorien
+  const fuerEltern = new Set(opts.art === "Schueler" ? opts.fuerEltern || [] : []);
+  const elternHinweis = fuerEltern.size ? h("p", { class: "ke-eltern", role: "note" }) : null;
   let kategorie = e ? e.kategorie : null;
   const zusatz = new Set();
   let laeuft = false;
@@ -151,6 +156,12 @@ function keFormBauen(box, opts) {
 
   function aktualisieren() {
     for (const b of chips.querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.k === kategorie));
+    if (elternHinweis) {
+      elternHinweis.textContent = !kategorie
+        ? `Für die Eltern sichtbar: ${[...fuerEltern].map((k) => keKat(k).text).join(", ")}.`
+        : fuerEltern.has(kategorie) ? "Für die Eltern sichtbar." : "Für die Eltern nicht sichtbar.";
+      elternHinweis.classList.toggle("aus", !!kategorie && !fuerEltern.has(kategorie));
+    }
     pflicht.textContent = !kategorie ? "" : keKat(kategorie).pflicht ? " (nötig)" : " (freiwillig)";
     const n = text.value.length;
     zaehler.textContent = n > KE_MAX_TEXT - 100 ? `${n}/${KE_MAX_TEXT}` : "";
@@ -217,6 +228,7 @@ function keFormBauen(box, opts) {
   box.replaceChildren(h("div", { class: "ke-form" },
     h("p", { id: id("kat"), class: "feld ke-feld" }, "Kategorie"),
     chips,
+    elternHinweis,
     datum ? [h("label", { class: "feld ke-feld", for: id("datum") }, "Datum"), datum] : null,
     h("div", { class: "ke-textkopf" },
       h("label", { class: "feld ke-feld", for: id("text") }, "Text", pflicht),
@@ -413,6 +425,7 @@ function keStatusFormAuf() {
     art: "Schueler",
     schueler: [{ id: t.id, name: `${t.vorname} ${t.nachname}` }],
     weitere: andere,
+    fuerEltern: d.fuerEltern,   // P7b-2 (363)
     speichern: (w) => senden("POST", "api/eintraege/stunde", {
       ...keStundeSchluessel(), art: "Schueler", schuelerIds: w.schuelerIds, kategorie: w.kategorie, text: w.text,
     }),
@@ -714,6 +727,7 @@ function keOhneStundeOeffnen(o, d, knopf) {
     form: {
       art: "Schueler",
       datum: true,
+      fuerEltern: d.fuerEltern,   // P7b-2 (363)
       speichern: (w) => senden("POST", `api/eintraege/schueler/${o.id}`, { datum: w.datum, kategorie: w.kategorie, text: w.text }),
       fertig: (antwort) => {
         toast((antwort && antwort.meldung) || "Eintrag gespeichert.");

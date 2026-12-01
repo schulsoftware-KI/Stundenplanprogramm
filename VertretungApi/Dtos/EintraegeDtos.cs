@@ -37,7 +37,8 @@ public record KeStundeDto(
     string? Sperrgrund,                    // warum nicht (z. B. künftige Stunde)
     IReadOnlyList<int> SchuelerErlaubt,    // für diese Schüler darf die Person Schülereinträge anlegen
     IReadOnlyList<KeEintragDto> Eintraege, // nur, was die Person lesen darf
-    string? Meldung);                      // nur in der Antwort auf das Anlegen
+    string? Meldung,                       // nur in der Antwort auf das Anlegen
+    IReadOnlyList<string>? FuerEltern = null);   // P7b-2 (363): Kategorien, die Eltern sehen (Hinweis im Formular)
 
 /// <summary>Neuer Eintrag in einer Stunde. Art Schueler: je Schüler-Id ein eigener Datensatz.</summary>
 public record KeNeuStundeDto(
@@ -72,4 +73,5 @@ public record KeListeDto(
     IReadOnlyList<KeEintragDto> Eintraege,
     bool Gekuerzt,                         // mehr als angezeigt
     IReadOnlyList<KeEintragDto>? Weitere,  // Unterricht: Klasseneinträge der Klasse(n) aus anderen Stunden
-    IReadOnlyList<string>? WeitereKlassen);
+    IReadOnlyList<string>? WeitereKlassen,
+    IReadOnlyList<string>? FuerEltern = null);   // P7b-2 (363): Schülerdetail – Kategorien, die Eltern sehen

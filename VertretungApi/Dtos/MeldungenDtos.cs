@@ -81,3 +81,36 @@ public record MeldungHeuteDto(DateOnly Heute, IReadOnlyList<MeldungDto> Meldunge
 
 /// <summary>Antwort auf das Eintragen.</summary>
 public record MeldungAntwortDto(int Id, string Meldung, int Stunden, bool Entschuldigt);
+
+// =====================================================================
+//  P7b-2 (153, 350): Krankmeldung in der App – Eltern (api/eltern/kind/{id}/meldungen) bzw. volljährige Schüler
+//  (api/meldungen/ich). Ganzer Tag bzw. ab einer Stunde am ersten Tag; ab heute bis „im Voraus“.
+// =====================================================================
+
+/// <summary>Neue Krankmeldung in der App.</summary>
+public record MeldungAppNeuDto(DateOnly VonDatum, int? VonStunde, DateOnly BisDatum);
+
+/// <summary>Eine Meldung in der Sicht der Eltern bzw. des volljährigen Kindes – ohne Konten der Schule.</summary>
+public record MeldungAppDto(
+    int Id,
+    DateOnly VonDatum,
+    int? VonStunde,
+    DateOnly BisDatum,
+    int? BisStunde,
+    string Zeitraum,                       // „Mo 30.11. ab 3. Std.“
+    string Weg,                            // „App (Eltern)“, „Sekretariat (Eltern, telefonisch)“, „Schule (nach Hause geschickt)“ …
+    bool Eigene,                           // mit diesem Konto gemeldet
+    string Stand,                          // eingegangen | gesehen | entschuldigt
+    DateTime ErfasstAm,                    // UTC
+    bool DarfZuruecknehmen);               // eigene, am selben Tag
+
+/// <summary>Krankmeldung in der App: Grenzen und die Meldungen des Kindes (letzte 30 Tage und künftige).</summary>
+public record MeldungAppListeDto(
+    DateOnly Heute,
+    DateOnly Frueh,                        // frühestes „von“ (heute)
+    DateOnly Spaet,                        // spätestes „bis“ (im Voraus laut Einstellung)
+    int MaxStunde,
+    bool GiltAlsEntschuldigung,
+    string Regel,                          // Text über dem Formular
+    IReadOnlyList<MeldungAppDto> Meldungen);
+

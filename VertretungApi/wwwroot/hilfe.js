@@ -30,6 +30,10 @@
 //  „du“-Themen für alle nicht (nurNichtEltern). Neu „Elternzugang (Codes)“ (Leitung), „Themen“ (Schüler), Einstellungen
 //  „Schüler“/„Eltern“ (Admin), Sekretariat „Code für Eltern“.
 //
+//  P7b-2: Eltern „Ihr Kind krank melden“ und „Einträge zu Ihrem Kind“ (Sie-Form); Schüler „Krank melden“ und „Meine
+//  Eltern“ (nur mit state.schuelerSicht – nurSchueler: "krankmeldung" | "volljaehrig"); „Für die Eltern sichtbar“ bei den
+//  Einträgen; Meldungen der Eltern bei der Leitung; Einstellungen und Fristen ergänzt.
+//
 //  Wird nach meldungen.js und VOR app.js geladen; Einstieg hilfeInit().
 //  Alle Namen mit Präfix „hi…" (klassische Skripte teilen sich einen
 //  Namensraum).
@@ -86,6 +90,7 @@ const HI_GRUPPEN = [
  * ohneAnmeldung: true = auch vor der Anmeldung lesbar. nichtSekretariat: true = nicht fürs Sekretariat (P7a).
  * P7b-1: Eltern sehen von der Gruppe „alle“ nur Themen mit auchEltern: true (sonst „du“); nurElternZugang: true = nur, wenn
  * die Schule den Elternzugang anbietet. nur: "sekEltern" = Sekretariat darf Codes für Eltern ausgeben.
+ * P7b-2: nurSchueler: "krankmeldung" | "volljaehrig" = nur, wenn api/auth/me das fürs Schülerkonto meldet.
  */
 const HI_THEMEN = [
   // ---- Für alle ----
@@ -247,6 +252,29 @@ const HI_THEMEN = [
     ],
   },
   {
+    // P7b-2 (Nutzer 01.12.2026)
+    id: "krankSelbst", gruppe: "schueler", titel: "Krank melden", nurSchueler: "krankmeldung",
+    inhalt: [
+      "Kontomenü → **„Krank melden“** (für Volljährige, wenn die Schule es freigibt): **„Ich fehle ab“** und **„bis " +
+        "einschließlich“** wählen, bei Bedarf **„Am ersten Tag“** ab einer späteren Stunde – dann **„Krankmeldung senden“**.",
+      "Die Meldung erreicht deine Stufenkoordination bzw. Klassenleitung; im Klassenbuch stehst du als „abgemeldet“. Ob " +
+        "sie zugleich als Entschuldigung gilt, steht über dem Formular – sonst entschuldigst du dich wie bisher.",
+      "**Zurücknehmen** geht nur am selben Tag bei deinen eigenen Meldungen.",
+    ],
+  },
+  {
+    // P7b-2 (154)
+    id: "elternIch", gruppe: "schueler", titel: "Meine Eltern", nurSchueler: "volljaehrig",
+    inhalt: [
+      "Ab deiner Volljährigkeit sehen deine Eltern über ihr Elternkonto nichts mehr von dir – außer du erlaubst es.",
+      "Kontomenü → **„Meine Eltern …“**: Dort stehen die verknüpften Elternkonten. Mit **„Meine Eltern dürfen weiter " +
+        "sehen“** und **„Speichern“** erlaubst du es; ausschalten geht jederzeit und wirkt sofort.",
+      "Ist noch kein Elternkonto verknüpft, erlaubst du es dort ebenso – erst dann kann die Klassenleitung bzw. " +
+        "Stufenkoordination einen Code für deine Eltern erzeugen.",
+      "Was Eltern überhaupt sehen können, legt die Schule fest.",
+    ],
+  },
+  {
     id: "meineFehlzeiten", gruppe: "schueler", titel: "Meine Fehlzeiten",
     inhalt: [
       "Hier stehen deine Fehlstunden und Verspätungen mit Status. Oben wählst du den Zeitraum: 1. oder 2. Halbjahr, " +
@@ -278,18 +306,21 @@ const HI_THEMEN = [
   {
     id: "eltern", gruppe: "eltern", titel: "Elternzugang nutzen",
     inhalt: [
-      "Oben wählen Sie – bei mehreren Kindern – das **Kind** und darunter den **Bereich**: Plan, Fehlzeiten, Hausaufgaben " +
-        "bzw. Themen. Sie sehen nur, was die Schule für Eltern freigegeben hat, und nie mehr, als Ihr Kind selbst in der " +
-        "App sieht.",
+      "Oben wählen Sie – bei mehreren Kindern – das **Kind** und darunter den **Bereich**: Plan, Fehlzeiten, Hausaufgaben, " +
+        "Themen, Einträge bzw. Krank melden. Sie sehen nur, was die Schule für Eltern freigegeben hat – Plan, Fehlzeiten, " +
+        "Hausaufgaben und Themen nie mehr, als Ihr Kind selbst in der App sieht.",
       { liste: [
         "**Plan:** Stunden, Vertretungen, Entfall und Klausuren der Woche – siehe „Plan Ihres Kindes“.",
         "**Fehlzeiten:** Fehlstunden und Verspätungen mit Stand. „offen“ heißt: Die Schule hat noch nicht entschieden, " +
           "ob die Stunde entschuldigt ist. Entschuldigungen geben Sie wie bisher bei der Schule ab.",
         "**Hausaufgaben:** was aufgegeben ist, nach Fälligkeit.",
         "**Themen:** die Themen der Stunden aus den letzten vier Wochen.",
+        "**Einträge:** Einträge der Lehrkräfte über Ihr Kind – siehe „Einträge zu Ihrem Kind“.",
+        "**Krank melden:** Krankmeldung für Ihr Kind und der Stand Ihrer Meldungen – siehe „Ihr Kind krank melden“.",
       ] },
       "Steht da nur „Der Elternzugang ist in den Einstellungen ausgeschaltet“, bietet die Schule ihn gerade nicht an.",
-      "Ist Ihr Kind volljährig, endet der Elternzugang zu ihm.",
+      "Ist Ihr Kind volljährig, ruht der Elternzugang zu ihm – außer Ihr Kind erlaubt in seinem Schülerkonto, dass Sie " +
+        "weiter sehen.",
     ],
   },
   {
@@ -307,6 +338,34 @@ const HI_THEMEN = [
       ] },
       "Der alte Wert ist rot durchgestrichen, der neue steht daneben. „???“ heißt: Die Vertretung ist noch nicht geplant.",
       "Steht „HA“ an einer Stunde, tippen Sie sie an – dann sehen Sie Thema und Hausaufgabe (wenn die Schule das freigibt).",
+    ],
+  },
+  {
+    // P7b-2 (153, 350)
+    id: "elternKrank", gruppe: "eltern", titel: "Ihr Kind krank melden",
+    inhalt: [
+      "Reiter **„Krank melden“** (nur, wenn die Schule ihn freigibt): **„Fehlt ab“** und **„bis einschließlich“** wählen – " +
+        "frühestens heute, höchstens so weit im Voraus, wie über dem Formular steht. Bei **„Am ersten Tag“** können Sie " +
+        "angeben, dass Ihr Kind erst ab einer späteren Stunde fehlt. Dann **„Krankmeldung senden“**.",
+      "Die Meldung erreicht die Klassenleitung bzw. Stufenkoordination; im Klassenbuch steht Ihr Kind als „abgemeldet“. " +
+        "Einen Grund oder eine Diagnose geben Sie nicht an.",
+      "Ob die Meldung zugleich als **Entschuldigung** gilt, steht über dem Formular. Sonst reichen Sie die Entschuldigung " +
+        "wie bisher ein.",
+      "Darunter stehen die Meldungen der letzten 30 Tage – auch solche über das Sekretariat – mit Stand: **eingegangen**, " +
+        "**gesehen** (von der Schule) bzw. **als Entschuldigung eingetragen**.",
+      "**Zurücknehmen** geht nur am selben Tag und nur bei Meldungen, die Sie selbst gesendet haben. Später wenden Sie sich " +
+        "bitte an die Schule. Bei längerer Krankheit senden Sie später einfach eine neue Meldung.",
+    ],
+  },
+  {
+    // P7b-2 (362)
+    id: "elternEintraege", gruppe: "eltern", titel: "Einträge zu Ihrem Kind",
+    inhalt: [
+      "Reiter **„Einträge“** (nur, wenn die Schule ihn freigibt): Einträge der Lehrkräfte über Ihr Kind – z. B. Lob, " +
+        "Hinweis oder „Hausaufgabe vergessen“ – mit Datum, Stunde, Fach und Text, die neuesten oben.",
+      "Sie sehen nur die Kategorien, die die Schule freigegeben hat, und nur Einträge, die seit der Freigabe geschrieben " +
+        "wurden. Einträge über die ganze Klasse und über andere Kinder sehen Sie nicht.",
+      "Fragen zu einem Eintrag klären Sie bitte mit der Lehrkraft bzw. der Klassenleitung.",
     ],
   },
   {
@@ -406,6 +465,8 @@ const HI_THEMEN = [
       "Schreib sachlich: keine Gesundheitsdaten, keine Vermutungen.",
       "Schülereinträge sehen nur du, die Klassenleitung bzw. Stufenkoordination und der Admin. Schüler sehen keine " +
         "Einträge.",
+      "Steht im Formular **„Für die Eltern sichtbar“**, hat die Schule diese Kategorie für Eltern freigegeben: Die Eltern " +
+        "des Kindes sehen den Eintrag mit Datum, Fach und Text (nicht, wer ihn geschrieben hat).",
       "Ändern und löschen kann nur, wer den Eintrag geschrieben hat (und der Admin). Gelöscht ist wirklich weg.",
     ],
   },
@@ -481,7 +542,8 @@ const HI_THEMEN = [
     id: "meldungen", gruppe: "leitung", titel: "Meldungen (Krankmeldungen)",
     inhalt: [
       "Unter Klassenbuch → **„Meldungen“** stehen die Fehlmeldungen deiner Klasse bzw. Stufe – vom Sekretariat oder von " +
-        "dir eingetragen. Neue stehen oben; die Zahl am Reiter zählt die neuen der letzten Wochen.",
+        "dir eingetragen, über die App von Eltern („Elternkonto …“) bzw. von Volljährigen selbst. Neue stehen oben; die " +
+        "Zahl am Reiter zählt die neuen der letzten Wochen.",
       { liste: [
         "**Gesehen:** zur Kenntnis genommen – die Meldung ist nicht mehr neu.",
         "**Als Entschuldigung übernehmen…:** trägt für die Tage der Meldung eine Entschuldigung ein (Grund Krankheit) – wie " +
@@ -511,7 +573,10 @@ const HI_THEMEN = [
         "**Passwort zurücksetzen**: neues Startpasswort für ein verknüpftes Elternkonto (nur einmal sichtbar).",
         "**Trennen**: Das Konto sieht dieses Kind nicht mehr (z. B. bei geändertem Sorgerecht). Das Konto selbst bleibt.",
       ] },
-      "Was Eltern sehen (Plan, Fehlzeiten, Hausaufgaben, Themen), schaltet der Admin in den Einstellungen je Sek I und Sek II.",
+      "Was Eltern sehen (Plan, Fehlzeiten, Hausaufgaben, Themen, Einträge, Krank melden), schaltet der Admin in den " +
+        "Einstellungen je Sek I und Sek II.",
+      "Ab **„volljährig ab“** ruht der Elternzugang – außer die Schülerin bzw. der Schüler erlaubt ihn im Schülerkonto " +
+        "(„Meine Eltern …“). Beides steht im Dialog.",
     ],
   },
   {
@@ -660,7 +725,8 @@ const HI_THEMEN = [
         "**Abwesenheitsgründe:** Grund und Bemerkung zur Abwesenheit der Lehrkräfte in veröffentlichten Vertretungen – " +
           "die Vertretung selbst bleibt. Die Vertretungsdatei im Desktop behält ihre Gründe.",
         "**Konten abgegangener Schüler:** das gesperrte Konto nach einem Abgang laut SchILD. Schülerdaten und " +
-          "Klassenbuch bleiben; ein wieder entsperrtes Konto bleibt auch.",
+          "Klassenbuch bleiben; ein wieder entsperrtes Konto bleibt auch. Ebenso Elternkonten ohne Kind an der Schule, " +
+          "wenn Abgang, Verknüpfung, Anlegen und letzte Anmeldung alle länger zurückliegen.",
         "**Protokolle:** auch die der SchILD-Importe – der jeweils letzte Import je Schuljahr und Abschnitt bleibt, " +
           "weil der nächste Import ihn braucht.",
       ] },
@@ -696,11 +762,16 @@ const HI_THEMEN = [
       // P7b-1 (361)
       { zwischen: "Schüler und Eltern" },
       "**Schüler:** Hausaufgaben und Themen in der App je Sek I und Sek II (Standard an – wie bisher). Hausaufgaben " +
-        "erscheinen außerdem nur, wenn die Lehrkraft sie für den Unterricht sichtbar geschaltet hat.",
+        "erscheinen außerdem nur, wenn die Lehrkraft sie für den Unterricht sichtbar geschaltet hat. **„Volljährige melden " +
+        "sich selbst krank“** (Standard aus).",
       "**Eltern:** „Elternzugang anbieten“ (Standard aus), dann je Bereich und Sek I/Sek II, was Eltern sehen (Standard " +
         "aus) – Hausaufgaben und Themen nur, wenn auch das Kind sie sieht. Dazu: Elternkonten je Kind (2), wie lange ein " +
         "Code gilt (14 Tage) und ob auch das Sekretariat Codes ausgibt. Erst nach Abstimmung mit dem bzw. der " +
         "Datenschutzbeauftragten einschalten.",
+      "**Einträge zum Kind** je Sek I/Sek II und je Kategorie: Eltern sehen nur, was nach dem Einschalten geschrieben wird; " +
+        "Lehrkräfte sehen im Formular „Für die Eltern sichtbar“. **Eltern melden ihr Kind krank** je Sek I/Sek II, ob die " +
+        "Meldung **als Entschuldigung gilt** (nur ganze Tage) und wie weit **im Voraus**. Im Echtbetrieb lassen sich die " +
+        "Bereiche der Sek II erst einschalten, wenn „volljährig ab“ aus der Schülerverwaltung für alle bekannt ist.",
       "Was vor dem Start des Servers feststehen muss (Datenbank, Schlüssel, Adresse), steht weiter in der " +
         "Einstellungsdatei des Servers. Die Karte **„Zugriff“** zeigt davon nur zum Lesen: Schuladressen, ob Desktop und " +
         "Admin nur aus dem Schulnetz dürfen, die Anfragebegrenzung und wie die Adresse deines Geräts eingeordnet wird.",
@@ -961,6 +1032,7 @@ function hiRollen() {
 function hiErlaubt(t, r = hiRollen()) {
   if (!t) return false;
   if (t.nurElternZugang && !state.elternZugang) return false;         // P7b-1
+  if (t.nurSchueler && !(state.schuelerSicht && state.schuelerSicht[t.nurSchueler])) return false;   // P7b-2
   if (!r.angemeldet) return !!t.ohneAnmeldung;
   if (r.eltern) return t.gruppe === "eltern" || (t.gruppe === "alle" && !!t.auchEltern);   // P7b-1 (352): „Sie“
   if (t.nichtAdmin && r.admin) return false;
@@ -1011,6 +1083,8 @@ function hiKontext() {
   if (hiSichtbar("pflicht")) return { themen: ["konto", "anmelden"] };
   if (hiSichtbar("faktorPflicht")) return { themen: ["zweiterFaktor", "konto"] };   // P6a
   if (r.eltern) return { themen: hiSichtbar("inhalt") ? ["elternPlan", "eltern", "elternKonto"]   // P7b-1
+    : et.reiter === "krankmeldung" ? ["elternKrank", "eltern", "elternKonto"]                       // P7b-2
+    : et.reiter === "eintraege" ? ["elternEintraege", "eltern", "elternKonto"]
     : ["eltern", "elternPlan", "elternKonto"] };
   if (hiSichtbar("einstellungen")) return { themen: ["einstellungen", "zugriffe", "konten", "zweiterFaktor", "downloads"] };   // P3, P6a, P6b
   if (hiSichtbar("jahresablauf")) return { themen: ["jahresablauf", "rueckweg", "jahresarchiv", "einstellungen", "schildImporte"] };   // P4a/P4b, P5c-1
@@ -1055,6 +1129,7 @@ function hiKontext() {
   }
   if (hiSichtbar("hausaufgaben")) return { themen: ["hausaufgaben"], karte: r.schueler ? "hausaufgaben" : null };
   if (hiSichtbar("themen")) return { themen: ["themen", "hausaufgaben"] };   // P7b-1
+  if (hiSichtbar("krank")) return { themen: ["krankSelbst", "elternIch", "meineFehlzeiten"] };   // P7b-2
   if (hiSichtbar("sekretariat")) return { themen: ["sekretariat", "konto", "zweiterFaktor"] };   // P7a
   if (hiSichtbar("inhalt")) {
     const verwandt = r.schueler ? ["hausaufgaben", "meineFehlzeiten", "startbildschirm"]

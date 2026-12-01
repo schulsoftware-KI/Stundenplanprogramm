@@ -242,7 +242,9 @@ function mlZeile(m, o) {
     h("span", { class: "k-unten" }, wer),
     h("span", { class: "k-unten ml-wer" }, o.mitUhr
       ? `eingetragen ${mlUhr(m.erfasstAm)}` + (m.entschuldigungAutomatisch ? " · als Entschuldigung eingetragen" : "")
-      : `eingetragen von ${m.erfasstVon}, ${kurzZeit(m.erfasstAm)}` +
+      : (m.quelle === "Eltern" ? `über die App (Elternkonto „${m.erfasstVon}“), ${kurzZeit(m.erfasstAm)}`   // P7b-2
+        : m.quelle === "Schueler" ? `über die App (selbst), ${kurzZeit(m.erfasstAm)}`
+        : `eingetragen von ${m.erfasstVon}, ${kurzZeit(m.erfasstAm)}`) +
         (m.status === "gesehen" && m.kenntnisVon ? ` · gesehen von ${m.kenntnisVon}` : "")),
   ];
   if (o.mitAbgleich && Number.isInteger(m.stunden)) {

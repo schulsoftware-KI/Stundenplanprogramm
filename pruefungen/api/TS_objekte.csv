@@ -16,7 +16,7 @@
 # Platzhalter: Objekte aus TS_daten.json ("objekte"), dazu {schueler} {schueler2} {schueler_fremd} {schueler_stufe} {konto}
 #   {konto_fremd} {konto_stufe} {fz} {fz_fremd} {fz_stufe} {meldung} {meldung_fremd} {meldung_stufe} {schueler_q} (aus dem Lauf)
 #   und je Zugang {ich} (Kuerzel) {zust} {ich_schueler}. P7b-1: {kind} {kind_stufe} {kind_fremd} {verkn} {verkn_stufe}
-#   {konto_eltern} (Abschnitt G).
+#   {konto_eltern} (Abschnitt G). P7b-2: {meldung_kind} (Abschnitt H).
 # ort: beide = auch im lesenden Lauf gegen den Testserver (nur GET; Zugaenge lehrer, klassenltg, schueler_si, sekretariat, eltern)
 #   | lokal.
 # Lesende Zeilen laufen zuerst, schreibende (PUT/POST/DELETE) danach in dieser Reihenfolge - nur lokal.
@@ -171,6 +171,24 @@ GET;api/eltern/schueler/{schueler_stufe};;200 json:verknuepft=1;403;403A;200 jso
 GET;api/konten/{konto_eltern};;200 json:rolle=Eltern T:"kinder":";403;403A;403A;403;403;403;403;403;403;lokal;;Elternkonto: nur Admin (KL/SK sehen nur Schuelerkonten)
 GET;api/konten?rolle=Eltern;;200 alle:konten.rolle=Eltern;403;200 anzahl:konten=0;200 anzahl:konten=0;403;403;403;403;403;403;lokal;;
 GET;api/konten?rolle=Personal&limit=1000;;200 !T:"rolle":"Eltern";-;-;-;-;-;-;-;-;-;lokal;;Filter Personal ohne Elternkonten
+# --- H. P7b-2: Krankmeldung durch Eltern, Eintraege zum Kind, Volljaehrigkeit. TS.ps1 schaltet in Schritt 5 dazu ein:
+#     Krankmeldung Sek I (Sek II aus), Eintraege Sek I (Sek II aus) nur mit der Kategorie Hinweis. In Schritt 9 schreibt L1 in
+#     der Stunde {unr} fuer {kind} einen Hinweis (TS-Eintrag-Hinweis) und ein Lob (TS-Eintrag-Lob), fuer {schueler2} eine
+#     Ermahnung (TS-Eintrag-andere) und einen Klasseneintrag (TS-Klasseneintrag); koQ1 (L2) in UNr 201 fuer {kind_stufe} einen
+#     Hinweis (TS-Eintrag-Q1); admin meldet {kind} fuer morgen krank ({meldung_kind}). Volljaehrig (sVoll): Sonderzustaende.
+GET;api/eltern/kinder;;-;-;-;-;-;-;-;-;-;200 T:"eintraege":true T:"eintraege":false T:"krankmeldung":true T:"krankmeldung":false;lokal;;Bereiche: Sek I mit Eintraegen und Krankmeldung, Sek II ohne
+GET;api/eltern/kind/{kind}/eintraege;;403;403;403;403;403;403;403;403;403;200 T:TS-Eintrag-Hinweis !T:TS-Eintrag-Lob !T:TS-Eintrag-andere !T:TS-Klasseneintrag !T:TS-Eintrag-Q1 !T:"verfasstVon" !T:"lehrer" !T:"geaendert";lokal;;nur Schuelereintraege des Kindes in freigegebenen Kategorien - ohne Verfasser und Verlauf (362)
+GET;api/eltern/kind/{kind_stufe}/eintraege;;403;403;403;403;403;403;403;403;403;403A;lokal;;Eintraege Sek II fuer Eltern aus
+GET;api/eltern/kind/{kind_fremd}/eintraege;;403;403;403;403;403;403;403;403;403;404;beide;;fremdes Kind wie ein unbekanntes
+GET;api/eltern/kind/{kind}/meldungen;;403;403;403;403;403;403;403;403;403;200 T:"id":{meldung},"vonDatum" T:"id":{meldung_kind},"vonDatum" T:"frueh":"{heute}" T:"spaet":"2026-12-07" T:Sekretariat !T:Krankheit !T:"erfasstVon" !T:"kenntnisVon";lokal;;Meldungen des Kindes mit Weg und Stand - ohne Art und ohne Konten der Schule
+GET;api/eltern/kind/{kind_stufe}/meldungen;;403;403;403;403;403;403;403;403;403;403A;lokal;;Krankmeldung Sek II fuer Eltern aus
+GET;api/eltern/kind/{kind_fremd}/meldungen;;403;403;403;403;403;403;403;403;403;404;beide;;fremdes Kind
+GET;api/eltern/ich;;403;403;403;403;200 json:volljaehrig=false json:darfAendern=false T:"benutzername":"eltern";200 json:volljaehrig=false json:darfAendern=false T:"benutzername":"eltern";403;403;403;403;lokal;;Meine Eltern: minderjaehrig - verknuepfte Konten sichtbar, keine Zustimmung noetig
+GET;api/eltern/ich;;-;-;-;-;200;-;-;-;-;403;beide;;dasselbe ohne Inhalt (Testserver)
+GET;api/meldungen/ich;;403;403;403;403;403A;403A;403;403;403;403;beide;;selbst krank melden: Schalter aus (Standard) bzw. minderjaehrig
+GET;api/auth/me;;-;-;-;-;200 json:schueler.volljaehrig=false json:schueler.krankmeldung=false json:schueler.elternzugang=false;200 json:schueler.volljaehrig=false json:schueler.krankmeldung=false json:schueler.elternzugang=false;-;-;-;-;lokal;;Schuelerkonto: nicht volljaehrig (sQ1 bewusst minderjaehrig)
+GET;api/eintraege/stunde?datum={datum}&stunde={stunde}&unr={unr}&lehrer={lehrer};;200 T:"fuerEltern":["Hinweis"];200 T:"fuerEltern":["Hinweis"];200 T:"fuerEltern":["Hinweis"];-;-;-;-;-;-;-;lokal;;Hinweis im Formular: Kategorie Hinweis fuer Eltern sichtbar (363)
+GET;api/eintraege/schueler/{kind_stufe};;200 T:"fuerEltern":[];-;-;200 T:"fuerEltern":[];-;-;-;-;-;-;lokal;;Sek II: Eintraege fuer Eltern aus - kein Hinweis
 # --- G. Elternzugang schreibend (nur lokal, am Ende) ---
 POST;api/eltern/schueler/{schueler_fremd}/code;;-;403;403A;403A;403;403;403;403;403A;403;lokal;;Code fuer ein Kind der fremden Klasse: nur Admin bzw. Leitung des Kindes
 POST;api/eltern/schueler/{schueler}/code;;-;403;-;403A;403;403;403;403;403A;403;lokal;;SK nicht fuer die Klasse - Sekretariat nur mit Schalter
@@ -182,3 +200,12 @@ POST;api/eltern/verknuepfung/{verkn_stufe}/passwort;;-;403;403A;-;403;403;403;40
 POST;api/konten;{"rolle":"Eltern","benutzername":"ts-eltern-x","lehrerKuerzel":null,"schuelerId":null,"zustaendig":null};400;403;403;403;403;403;403;403;403;403;lokal;;Elternkonten entstehen nur ueber einen Code (Admin 400)
 PUT;api/konten/{konto_eltern};{"rolle":"Lehrer","benutzername":"eltern","lehrerKuerzel":"L9","schuelerId":null,"zustaendig":null};400;403;403;403;403;403;403;403;403;403;lokal;;ein Elternkonto laesst sich nicht umwandeln
 PUT;api/konten/{konto};{"rolle":"Eltern","benutzername":"s05A","lehrerKuerzel":null,"schuelerId":null,"zustaendig":null};400;-;-;-;-;-;-;-;-;-;lokal;;ein Schuelerkonto nicht in ein Elternkonto
+# --- H. P7b-2 schreibend (nur lokal, am Ende): Eltern melden {kind} krank ---
+POST;api/eltern/kind/{kind}/meldungen;{"vonDatum":"{heute}","vonStunde":3,"bisDatum":"{heute}"};403;403;403;403;403;403;403;403;403;200 json:entschuldigt=false;lokal;;Eltern melden das Kind ab der 3. Stunde krank - keine Entschuldigung (Schalter aus)
+POST;api/eltern/kind/{kind}/meldungen;{"vonDatum":"{heute}","vonStunde":3,"bisDatum":"{heute}"};-;-;-;-;-;-;-;-;-;409;lokal;;dieselbe Meldung gibt es schon
+POST;api/eltern/kind/{kind}/meldungen;{"vonDatum":"2026-11-27","vonStunde":null,"bisDatum":"{heute}"};-;-;-;-;-;-;-;-;-;400;lokal;;frueher als heute nicht
+POST;api/eltern/kind/{kind}/meldungen;{"vonDatum":"{heute}","vonStunde":null,"bisDatum":"2026-12-14"};-;-;-;-;-;-;-;-;-;400;lokal;;hoechstens 5 Schultage im Voraus (Standard)
+POST;api/eltern/kind/{kind_stufe}/meldungen;{"vonDatum":"{heute}","vonStunde":null,"bisDatum":"{heute}"};-;-;-;-;-;-;-;-;-;403A;lokal;;Krankmeldung Sek II aus
+POST;api/eltern/kind/{kind_fremd}/meldungen;{"vonDatum":"{heute}","vonStunde":null,"bisDatum":"{heute}"};-;-;-;-;-;-;-;-;-;404;lokal;;fremdes Kind
+DELETE;api/eltern/kind/{kind}/meldungen/{meldung_kind};;403;403;403;403;403;403;403;403;403;403A;lokal;;Meldung der Schule nicht zuruecknehmen (nur eigene)
+DELETE;api/eltern/kind/{kind_fremd}/meldungen/{meldung_fremd};;-;-;-;-;-;-;-;-;-;404;lokal;;Meldung eines fremden Kindes

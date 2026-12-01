@@ -8,6 +8,9 @@
 #    P7b-1: Zugang "eltern" (Konto eltern, Rolle Eltern, verknuepft mit den Kindern von s05A und sQ1) in beiden Tabellen;
 #      Elternzugang in Abschnitt G der Objekt-Tabelle und in den Sonderzustaenden (Code, Einrichten, Grenze, Kind hinzufuegen,
 #      Passwort, Trennen, Schalter der Gruppen Eltern und Schueler, Leseprotokoll, Login-Bremse fuer Codes).
+#    P7b-2: Krankmeldung durch Eltern und Eintraege zum Kind (Abschnitt H der Objekt-Tabelle); in den Sonderzustaenden "gilt als
+#      Entschuldigung" mit Ruecknahme, "sichtbar ab dem Einschalten", das volljaehrige Testkonto sVoll (selbst krank melden,
+#      Zustimmung "Meine Eltern duerfen weiter sehen"), Leseprotokoll und Auskunft (PDF) eines Elternkontos.
 #  Laeuft mit Windows PowerShell 5.1 und PowerShell 7. Nur ASCII (5.1 liest .ps1 ohne BOM als ANSI).
 #
 #  Lokaler Lauf (keine laufende API noetig, die Entwicklungs-API und vertretung.db bleiben unberuehrt):
@@ -17,11 +20,12 @@
 #       Anfragebegrenzung aus, Testdatum aus TS_daten.json, eigener Push-Schluessel, Log C:\Vertretung\TS\api.log
 #    4. Datenstand aus TS_daten.json ueber die Desktop-Schnittstelle, dann seed/pseudodaten und auth/seed-konten
 #    5. Anmeldungen (admin, L1, kl05A, koQ1, s05A, sQ1, sek, eltern); admin schaltet das Sekretariat ein (Faktor-Pflicht
-#       dafuer aus) und den Elternzugang (Plan Sek I/II, Fehlzeiten Sek I, Hausaufgaben Sek I/II, Themen Sek I)
+#       dafuer aus) und den Elternzugang (Plan Sek I/II, Fehlzeiten Sek I, Hausaufgaben Sek I/II, Themen Sek I; P7b-2:
+#       Krankmeldung Sek I, Eintraege Sek I mit der Kategorie Hinweis)
 #    6. Vollstaendigkeit: /openapi/v1.json gegen TS_rechte.csv (neuer Aufruf ohne Zeile = FEHL)
 #    7. Tor-Tabelle, 8. PB-1a.ps1 gegen die Wegwerf-API
 #    9. Datenstand TS-2 (Konten L3, L4, s07A; Stundenblaetter, Entschuldigung; P7a: drei Fehlmeldungen; P7b-1: Kinder und
-#       Verknuepfungen von eltern) mit Sonderzustand "Startpasswort"
+#       Verknuepfungen von eltern; P7b-2: Eintraege, Meldung fuer morgen, Anmeldung sVoll) mit Sonderzustand "Startpasswort"
 #   10. Objekt-Tabelle: erst alle lesenden Zeilen, dann die schreibenden
 #   11. Sonderzustaende: gesperrtes Konto (Klassenleitung/Stufenkoordination sperren und entsperren), Faktor-Pflicht,
 #       Sekretariat (aus, Faktor-Pflicht, "gilt als Entschuldigung" mit Ruecknahme), Elternzugang (P7b-1)
@@ -964,6 +968,44 @@ function Ts2Datenstand() {
   }
   Write-Host ("Elternzugang: eltern (Konto-Id " + $script:Werte["konto_eltern"] + ") mit Schueler-Id " + $script:Werte["kind"] + " (05A, Verknuepfung " +
     $script:Werte["verkn"] + ") und " + $script:Werte["kind_stufe"] + " (Q1, Verknuepfung " + $script:Werte["verkn_stufe"] + ")")
+
+  # P7b-2: Eintraege zum Kind - nach dem Einschalten in Schritt 5 geschrieben: L1 in {unr} fuer {kind} Hinweis (fuer Eltern frei)
+  # und Lob (nicht frei), fuer {schueler2} eine Ermahnung, ein Klasseneintrag; koQ1 (Kuerzel L2) in UNr 201 (DL1_Q1_L2, Montag
+  # 1. Stunde, siehe TS_daten.json) fuer {kind_stufe} einen Hinweis (Sek II fuer Eltern aus)
+  $st = '"datum":' + (J $script:Werte["datum"]) + ',"stunde":' + $script:Werte["stunde"] + ',"grundUNr":' + $script:Werte["unr"] +
+    ',"grundLehrer":' + (J $script:Werte["lehrer"])
+  $st201 = '"datum":' + (J $h) + ',"stunde":1,"grundUNr":201,"grundLehrer":"L2"'
+  $eintraege = @(
+    @("lehrer", $st, "Schueler", $script:Werte["kind"], "Hinweis", "TS-Eintrag-Hinweis"),
+    @("lehrer", $st, "Schueler", $script:Werte["kind"], "Lob", "TS-Eintrag-Lob"),
+    @("lehrer", $st, "Schueler", $script:Werte["schueler2"], "Ermahnung", "TS-Eintrag-andere"),
+    @("lehrer", $st, "Klasse", "", "Hinweis", "TS-Klasseneintrag"),
+    @("stufenkoord", $st201, "Schueler", $script:Werte["kind_stufe"], "Hinweis", "TS-Eintrag-Q1"))
+  foreach ($e in $eintraege) {
+    $ids = "[]"
+    if ($e[3]) { $ids = "[" + $e[3] + "]" }
+    $body = '{' + $e[1] + ',"art":' + (J $e[2]) + ',"schuelerIds":' + $ids + ',"kategorie":' + (J $e[4]) + ',"text":' + (J $e[5]) + '}'
+    $r = Anfrage "POST" "api/eintraege/stunde" $body (KopfFuer $e[0])
+    if ($r.Status -ne 200) { throw ("Eintrag " + $e[5] + " nicht angelegt: HTTP " + $r.Status + " " + (Kuerzen $r.Text 200)) }
+  }
+  # P7b-2: admin meldet {kind} fuer morgen krank ({meldung_kind} - Eltern duerfen sie nicht zuruecknehmen)
+  $morgen = ([datetime]::ParseExact($h, "yyyy-MM-dd", [Globalization.CultureInfo]::InvariantCulture)).AddDays(1).ToString("yyyy-MM-dd")
+  $r = Anfrage "POST" "api/meldungen" (MeldungKoerper ([string]$script:Werte["kind"]) $morgen $morgen "Telefonisch") (KopfFuer "admin")
+  $o = Objekt $r
+  if ($r.Status -ne 200 -or $null -eq $o -or -not $o.id) { throw ("Meldung (admin, morgen) nicht eingetragen: HTTP " + $r.Status + " " + (Kuerzen $r.Text 200)) }
+  $script:Werte["meldung_kind"] = [string]$o.id
+  # P7b-2: volljaehriger Schueler sVoll (seed-konten: erster volljaehriger Pseudo-Schueler) - nur fuer die Sonderzustaende
+  $sv = $Daten.zugaenge.schueler_voll
+  $r = Anmelden ([string]$sv.benutzername) ([string]$sv.passwort)
+  $o = Objekt $r
+  if ($r.Status -ne 200 -or $null -eq $o -or -not $o.token) { throw ("Anmeldung " + $sv.benutzername + ": HTTP " + $r.Status + " " + (Kuerzen $r.Text 200)) }
+  $script:Tokens["schueler_voll"] = [string]$o.token
+  $doc = HoleJson "api/woche/ich" "schueler_voll"
+  $script:Werte["kind_voll"] = [string](PfadWert $doc "schueler.id")
+  $me = HoleJson "api/auth/me" "schueler_voll"
+  if ([string](PfadWert $me "schueler.volljaehrig") -ne "True") { throw ($sv.benutzername + " ist nicht volljaehrig - seed/pseudodaten pruefen") }
+  Write-Host ("P7b-2: " + $eintraege.Count + " Eintraege, Meldung fuer morgen (Id " + $script:Werte["meldung_kind"] + "), " + $sv.benutzername +
+    " volljaehrig (Schueler-Id " + $script:Werte["kind_voll"] + ")")
 }
 
 function Sonderzustaende() {
@@ -1028,7 +1070,138 @@ function Sonderzustaende() {
   [void](Sonder "Meldung ab der 3. Stunde -> keine Entschuldigung (nur ganze Tage)" "POST" "api/meldungen" $ab3 $sek "200 json:entschuldigt=false" "")
   [void](Sonder "admin: Meldung gilt wieder nicht als Entschuldigung" "PUT" "api/einstellungen" (EinstellungKoerper @(,@("Sekretariat.GiltAlsEntschuldigung", "false"))) $admin "200" "admin")
 
+  ElternP7b2Sonder
   ElternSonderzustaende
+}
+
+# P7b-2 (153, 154, 350, 362, 363; Nutzer 01.12.2026): Krankmeldung der Eltern mit "gilt als Entschuldigung" und Ruecknahme,
+# Eintraege zum Kind "sichtbar ab dem Einschalten", volljaehrige Schueler (sVoll): selbst krank melden, Zustimmung "Meine Eltern
+# duerfen weiter sehen"; Leseprotokoll, Auskunft (PDF). Laeuft vor ElternSonderzustaende - deren Login-Bremse fuer Codes am Ende
+# sperrt "Kind hinzufuegen" fuer diese Adresse. Am Ende stehen die Schalter wie in Schritt 5, eltern hat wieder zwei Kinder.
+function ElternP7b2Sonder() {
+  $admin = KopfFuer "admin"
+  $kl = KopfFuer "klassenltg"
+  $sk = KopfFuer "stufenkoord"
+  $l1 = KopfFuer "lehrer"
+  $el = KopfFuer "eltern"
+  $sv = KopfFuer "schueler_voll"
+  $h = $script:Werte["heute"]
+  Write-Host "P7b-2: Krankmeldung der Eltern, Eintraege zum Kind, Volljaehrige (nur Wegwerf-Datenbank):"
+  # sQ1 neu anmelden (das Token von Schritt 5 gilt seit "SK sperrt das Schuelerkonto" nicht mehr)
+  $s2 = $Daten.zugaenge.schueler_sii
+  $r = Anmelden ([string]$s2.benutzername) ([string]$s2.passwort)
+  $o = Objekt $r
+  if ($r.Status -ne 200 -or $null -eq $o -or -not $o.token) { Feststellen "Sonder" "P7b-2: Anmeldung sQ1" $false ("HTTP " + $r.Status); return }
+  $sq = @{ "Authorization" = ("Bearer " + [string]$o.token) }
+
+  # Krankmeldung der Eltern: gilt als Entschuldigung (nur ganze Tage), die Ruecknahme nimmt sie mit (350)
+  Schalten "admin: Krankmeldung in der App gilt als Entschuldigung" "Eltern.GiltAlsEntschuldigung" "true"
+  $kh = '{"vonDatum":' + (J $h) + ',"vonStunde":null,"bisDatum":' + (J $h) + '}'
+  $e = Sonder "Eltern melden das Kind fuer heute krank -> Entschuldigung entsteht" "POST" "api/eltern/kind/{kind}/meldungen" $kh $el "200 json:entschuldigt=true" ""
+  $o = $null
+  if ($e.Gut) { $o = Objekt $e.R }
+  if ($null -ne $o -and $o.id) {
+    $script:Werte["meldung_eltern"] = [string]$o.id
+    [void](Sonder "Entschuldigung mit Vermerk aus Meldung (Eltern, App)" "GET" "api/fehlzeiten/schueler/{kind}" $null $admin "200 T:App)" "admin")
+    [void](Sonder "KL sieht die Meldung der Eltern (Quelle Eltern, Weg App)" "GET" "api/meldungen/klasse/{klasse}" $null $kl '200 T:"id":{meldung_eltern},"schuelerId" T:"quelle":"Eltern" T:"weg":"App"' "klassenltg")
+    [void](Sonder "Stundenblatt: abgemeldet (Eltern, App) ohne Art" "GET" "api/klassenbuch/stunde?datum={datum}&stunde={stunde}&unr={unr}&lehrer={lehrer}" $null $l1 "200 T:App) !T:Krankheit" "lehrer")
+    [void](Sonder "Eltern sehen die Meldung als eigene, entschuldigt, zuruecknehmbar" "GET" "api/eltern/kind/{kind}/meldungen" $null $el '200 T:"id":{meldung_eltern},"vonDatum" T:"eigene":true T:"stand":"entschuldigt" T:"darfZuruecknehmen":true' "")
+    [void](Sonder "Eltern nehmen die Meldung zurueck" "DELETE" "api/eltern/kind/{kind}/meldungen/{meldung_eltern}" $null $el "200" "")
+    [void](Sonder "Ruecknahme loescht die automatische Entschuldigung mit" "GET" "api/fehlzeiten/schueler/{kind}" $null $admin "200 !T:App)" "admin")
+    [void](Sonder "zurueckgenommen: noch einmal -> 404" "DELETE" "api/eltern/kind/{kind}/meldungen/{meldung_eltern}" $null $el "404" "")
+  } else {
+    Feststellen "Sonder" "Krankmeldung der Eltern: weitere Pruefungen" $false "keine Meldungs-Id - siehe oben"
+  }
+  Schalten "admin: gilt wieder nicht als Entschuldigung" "Eltern.GiltAlsEntschuldigung" "false"
+  Schalten "admin: Krankmeldung Sek I fuer Eltern aus" "Eltern.KrankmeldungSekI" "false"
+  [void](Sonder "Krankmeldung aus: Meldungen des Kindes -> 403 mit Hinweis" "GET" "api/eltern/kind/{kind}/meldungen" $null $el "403A" "")
+  [void](Sonder "Krankmeldung aus: Bereich fehlt bei den Kindern" "GET" "api/eltern/kinder" $null $el '200 !T:"krankmeldung":true' "")
+  Schalten "admin: Krankmeldung Sek I fuer Eltern wieder an" "Eltern.KrankmeldungSekI" "true"
+
+  # Eintraege zum Kind (362): sichtbar nur, was nach dem Einschalten geschrieben wurde; Hinweis im Formular (363)
+  [void](Sonder "Eltern sehen den Hinweis zum Kind" "GET" "api/eltern/kind/{kind}/eintraege" $null $el "200 T:TS-Eintrag-Hinweis" "")
+  Schalten "admin: Kategorie Hinweis fuer Eltern aus" "Eltern.Eintrag.Hinweis" "false"
+  [void](Sonder "keine Kategorie frei: Bereich Eintraege aus (403 mit Hinweis)" "GET" "api/eltern/kind/{kind}/eintraege" $null $el "403A" "")
+  [void](Sonder "Formular: kein Hinweis fuer Eltern" "GET" "api/eintraege/stunde?datum={datum}&stunde={stunde}&unr={unr}&lehrer={lehrer}" $null $l1 '200 T:"fuerEltern":[]' "lehrer")
+  Schalten "admin: Kategorie Hinweis wieder an (neuer Zeitpunkt)" "Eltern.Eintrag.Hinweis" "true"
+  [void](Sonder "wieder an: der alte Hinweis bleibt verborgen" "GET" "api/eltern/kind/{kind}/eintraege" $null $el "200 !T:TS-Eintrag-Hinweis" "")
+  $st = '"datum":' + (J $script:Werte["datum"]) + ',"stunde":' + $script:Werte["stunde"] + ',"grundUNr":' + $script:Werte["unr"] +
+    ',"grundLehrer":' + (J $script:Werte["lehrer"])
+  $neuH = '{' + $st + ',"art":"Schueler","schuelerIds":[' + $script:Werte["kind"] + '],"kategorie":"Hinweis","text":"TS-Eintrag-neu"}'
+  $neuK = '{' + $st + ',"art":"Klasse","schuelerIds":[],"kategorie":"Hinweis","text":"TS-Klasse-neu"}'
+  [void](Sonder "L1 schreibt einen neuen Hinweis zum Kind (Formular: fuer Eltern sichtbar)" "POST" "api/eintraege/stunde" $neuH $l1 '200 T:"fuerEltern":["Hinweis"]' "lehrer")
+  [void](Sonder "L1 schreibt einen Klasseneintrag" "POST" "api/eintraege/stunde" $neuK $l1 "200" "lehrer")
+  [void](Sonder "Eltern sehen den neuen Hinweis - nicht den Klasseneintrag" "GET" "api/eltern/kind/{kind}/eintraege" $null $el "200 T:TS-Eintrag-neu !T:TS-Klasse-neu !T:TS-Eintrag-Hinweis" "")
+  $dsb = '{"aenderungen":[{"schluessel":"Eltern.Eintrag.Hinweis","wert":"true","abgestimmtAm":' + (J $h) + ',"abgestimmtMit":"TS"}]}'
+  [void](Sonder "admin traegt nur die Abstimmung ein" "PUT" "api/einstellungen" $dsb $admin "200" "admin")
+  [void](Sonder "nur Abstimmung: der Zeitpunkt bleibt, der neue Hinweis bleibt sichtbar" "GET" "api/eltern/kind/{kind}/eintraege" $null $el "200 T:TS-Eintrag-neu" "")
+  Schalten "admin: Eintraege Sek I fuer Eltern aus" "Eltern.EintraegeSekI" "false"
+  [void](Sonder "Sek I aus: 403 mit Hinweis" "GET" "api/eltern/kind/{kind}/eintraege" $null $el "403A" "")
+  Schalten "admin: Eintraege Sek I wieder an (neuer Zeitpunkt)" "Eltern.EintraegeSekI" "true"
+  [void](Sonder "Sek I wieder an: auch der neue Hinweis ist verborgen" "GET" "api/eltern/kind/{kind}/eintraege" $null $el "200 !T:TS-Eintrag-neu" "")
+
+  # Leseprotokoll (P6b): Eintraege und Meldungen eines Kindes durch Eltern
+  Schalten "admin: Leseprotokoll an" "Datenschutz.Leseprotokoll" "true"
+  [void](Sonder "Eltern sehen die Eintraege des Kindes" "GET" "api/eltern/kind/{kind}/eintraege" $null $el "200" "")
+  [void](Sonder "Eltern sehen die Meldungen des Kindes" "GET" "api/eltern/kind/{kind}/meldungen" $null $el "200" "")
+  [void](Sonder "Leseprotokoll: Eintraege zum Kind, Rolle Eltern" "GET" "api/zugriffe/ansichten?ansicht=EintraegeEltern&konto=eltern" $null $admin '200 T:"rolle":"Eltern" T:"schuelerId":{kind},' "admin")
+  [void](Sonder "Leseprotokoll: Krankmeldungen des Kindes, Rolle Eltern" "GET" "api/zugriffe/ansichten?ansicht=MeldungenKind&konto=eltern" $null $admin '200 T:"rolle":"Eltern" T:"schuelerId":{kind},' "admin")
+  Schalten "admin: Leseprotokoll wieder aus" "Datenschutz.Leseprotokoll" "false"
+
+  # Volljaehrige melden sich selbst krank (Schalter der Karte Schueler, Standard aus); sQ1 ist minderjaehrig
+  [void](Sonder "sVoll: api/auth/me meldet volljaehrig, ohne Krankmeldung, ohne Eltern" "GET" "api/auth/me" $null $sv "200 json:schueler.volljaehrig=true json:schueler.krankmeldung=false json:schueler.eltern=0 json:schueler.elternzugang=true" "")
+  [void](Sonder "Schalter aus: selbst krank melden -> 403 mit Hinweis" "GET" "api/meldungen/ich" $null $sv "403A" "")
+  Schalten "admin: Volljaehrige melden sich selbst krank - an" "Schueler.KrankmeldungVolljaehrig" "true"
+  [void](Sonder "an: api/auth/me meldet krankmeldung" "GET" "api/auth/me" $null $sv "200 json:schueler.krankmeldung=true" "")
+  [void](Sonder "an: sQ1 (minderjaehrig) weiter 403 mit Hinweis" "GET" "api/meldungen/ich" $null $sq "403A" "")
+  [void](Sonder "an: eigene Meldungen mit Grenzen" "GET" "api/meldungen/ich" $null $sv '200 T:"frueh":"{heute}" T:"spaet":"2026-12-07"' "")
+  $e = Sonder "sVoll meldet sich fuer heute krank" "POST" "api/meldungen/ich" $kh $sv "200 json:entschuldigt=false" ""
+  $o = $null
+  if ($e.Gut) { $o = Objekt $e.R }
+  if ($null -ne $o -and $o.id) {
+    $script:Werte["meldung_selbst"] = [string]$o.id
+    [void](Sonder "dieselbe Meldung noch einmal -> 409" "POST" "api/meldungen/ich" $kh $sv "409" "")
+    [void](Sonder "SK sieht die Meldung (Quelle Schueler, Weg App)" "GET" "api/meldungen/klasse/{stufe}" $null $sk '200 T:"id":{meldung_selbst},"schuelerId" T:"quelle":"Schueler" T:"weg":"App"' "stufenkoord")
+    [void](Sonder "Meldung eines anderen Schuelers -> 404" "DELETE" "api/meldungen/ich/{meldung_stufe}" $null $sv "404" "")
+    [void](Sonder "sVoll nimmt die eigene Meldung zurueck" "DELETE" "api/meldungen/ich/{meldung_selbst}" $null $sv "200" "")
+    [void](Sonder "zurueckgenommen: noch einmal -> 404" "DELETE" "api/meldungen/ich/{meldung_selbst}" $null $sv "404" "")
+  } else {
+    Feststellen "Sonder" "Krankmeldung selbst: weitere Pruefungen" $false "keine Meldungs-Id - siehe oben"
+  }
+  [void](Sonder "zu weit im Voraus -> 400" "POST" "api/meldungen/ich" ('{"vonDatum":' + (J $h) + ',"vonStunde":null,"bisDatum":"2026-12-14"}') $sv "400" "")
+  Schalten "admin: Volljaehrige melden sich selbst krank - wieder aus" "Schueler.KrankmeldungVolljaehrig" "false"
+
+  # Zustimmung (154): ohne Zustimmung kein Code, mit Zustimmung sehen Eltern das volljaehrige Kind, Widerruf wirkt sofort
+  [void](Sonder "sVoll: Meine Eltern - volljaehrig, noch kein Elternkonto" "GET" "api/eltern/ich" $null $sv "200 json:volljaehrig=true json:darfAendern=true json:elternWeiterSehen=false anzahl:konten=0 T:erlaube" "")
+  [void](Sonder "SK: Elternzugang... volljaehrig ohne Zustimmung, kein Code" "GET" "api/eltern/schueler/{kind_voll}" $null $sk "200 json:volljaehrig=true json:elternWeiterSehen=false json:darfCode=false" "stufenkoord")
+  [void](Sonder "kein Code fuer ein volljaehriges Kind ohne Zustimmung -> 409" "POST" "api/eltern/schueler/{kind_voll}/code" $null $sk "409" "stufenkoord")
+  [void](Sonder "sQ1 (minderjaehrig) kann nicht zustimmen -> 403 mit Hinweis" "POST" "api/eltern/ich/zustimmung" '{"an":true}' $sq "403A" "")
+  [void](Sonder "sVoll stimmt zu" "POST" "api/eltern/ich/zustimmung" '{"an":true}' $sv "200" "")
+  [void](Sonder "Kontenprotokoll: Zustimmung" "GET" "api/konten/protokoll" $null $admin "200 T:Zustimmung" "admin")
+  $c = CodeAus (Sonder "mit Zustimmung: SK erzeugt einen Code" "POST" "api/eltern/schueler/{kind_voll}/code" $null $sk '200 T:"code":"' "stufenkoord")
+  if ($c) {
+    [void](Sonder "eltern verknuepft das volljaehrige Kind" "POST" "api/eltern/kinder" ('{"code":' + (J $c) + '}') $el "200" "")
+    [void](Sonder "eltern sieht den Plan des volljaehrigen Kindes (Zustimmung)" "GET" "api/eltern/kind/{kind_voll}/woche?datum={heute}" $null $el "200 json:schueler.id={kind_voll}" "")
+    [void](Sonder "sVoll: ein verknuepftes Elternkonto" "GET" "api/eltern/ich" $null $sv '200 anzahl:konten=1 json:elternWeiterSehen=true T:"benutzername":"eltern"' "")
+    [void](Sonder "sVoll: api/auth/me meldet eltern=1" "GET" "api/auth/me" $null $sv "200 json:schueler.eltern=1" "")
+    [void](Sonder "sVoll widerruft die Zustimmung" "POST" "api/eltern/ich/zustimmung" '{"an":false}' $sv "200" "")
+    [void](Sonder "widerrufen: Plan des Kindes -> 404" "GET" "api/eltern/kind/{kind_voll}/woche?datum={heute}" $null $el "404" "")
+    [void](Sonder "widerrufen: Kind mit ruhendem Zugang" "GET" "api/eltern/kinder" $null $el '200 T:"id":{kind_voll}, T:"zugang":"volljaehrig"' "")
+    [void](Sonder "widerrufen: SK sieht den Stand" "GET" "api/eltern/schueler/{kind_voll}" $null $sk "200 json:verknuepft=1 json:elternWeiterSehen=false" "stufenkoord")
+    # aufraeumen: die Verknuepfung wieder trennen (eltern hat danach wieder genau zwei Kinder)
+    $doc = HoleJson ("api/eltern/schueler/" + $script:Werte["kind_voll"]) "admin"
+    $v = ""
+    foreach ($x in (Feld $doc "konten")) { if ([string](Feld $x "benutzername") -eq "eltern") { $v = [string](Feld $x "verknuepfungId") } }
+    $script:Werte["verkn_voll"] = $v
+    if ($v) { [void](Sonder "admin trennt die Verknuepfung wieder" "DELETE" "api/eltern/verknuepfung/{verkn_voll}" $null $admin "200" "admin") }
+    else { Feststellen "Sonder" "Verknuepfung eltern - volljaehriges Kind gefunden" $false "siehe oben" }
+  } else {
+    Feststellen "Sonder" "Code fuer das volljaehrige Kind" $false "siehe oben"
+  }
+
+  # Auskunft (Art. 15): Elternkonto mit eigener Auskunft, beim Kind der Abschnitt Elternzugang
+  [void](Sonder "Auskunft eines Elternkontos (PDF)" "GET" "api/auskunft/konto/{konto_eltern}" $null $admin "200 typ:application/pdf" "admin")
+  [void](Sonder "Auskunft des Kindes mit Elternzugang (PDF)" "GET" "api/auskunft/schueler/{kind}" $null $admin "200 typ:application/pdf" "admin")
 }
 
 # P7b-1: Koerper fuer api/eltern/einrichten
@@ -1607,10 +1780,12 @@ try {
     # P7b-1: Elternzugang an (Standard aus); Bereiche so, dass Sek I und Sek II verschieden sind (Abschnitt G der Objekt-Tabelle)
     $elternEin = @(@("Eltern.An", "true"), @("Eltern.PlanSekI", "true"), @("Eltern.PlanSekII", "true"),
       @("Eltern.FehlzeitenSekI", "true"), @("Eltern.FehlzeitenSekII", "false"), @("Eltern.HausaufgabenSekI", "true"),
-      @("Eltern.HausaufgabenSekII", "true"), @("Eltern.ThemenSekI", "true"), @("Eltern.ThemenSekII", "false"))
+      @("Eltern.HausaufgabenSekII", "true"), @("Eltern.ThemenSekI", "true"), @("Eltern.ThemenSekII", "false"),
+      @("Eltern.KrankmeldungSekI", "true"), @("Eltern.KrankmeldungSekII", "false"), @("Eltern.EintraegeSekI", "true"),
+      @("Eltern.EintraegeSekII", "false"), @("Eltern.Eintrag.Hinweis", "true"))
     $r = Anfrage "PUT" "api/einstellungen" (EinstellungKoerper $elternEin) (KopfFuer "admin")
     if ($r.Status -ne 200) { throw ("Elternzugang nicht eingeschaltet: HTTP " + $r.Status + " " + (Kuerzen $r.Text 200)) }
-    Write-Host "Elternzugang eingeschaltet (Plan Sek I und II, Fehlzeiten Sek I, Hausaufgaben Sek I und II, Themen Sek I)"
+    Write-Host "Elternzugang eingeschaltet (Plan Sek I und II, Fehlzeiten Sek I, Hausaufgaben Sek I und II, Themen Sek I, Krankmeldung Sek I, Eintraege Sek I: Hinweis)"
 
     Schritt "6/11 Vollstaendigkeit (/openapi/v1.json)"
     $r = Anfrage "GET" "openapi/v1.json" $null @{}

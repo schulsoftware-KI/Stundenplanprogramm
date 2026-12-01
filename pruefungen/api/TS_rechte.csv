@@ -5,6 +5,8 @@
 # Platzhalter im Pfad (seit TS-2): {heute} {schuljahr} und die Objekte aus TS_daten.json, Abschnitt "objekte":
 #   {klasse} {lehrer} {unr} {stunde} {datum} {kurs} (lokal 05A, L1, 101, 1, 30.11., DL1_Q1_L2 - im lesenden Lauf gegen den
 #   Testserver ermittelt TS.ps1 sie dort, siehe LIESMICH.md). Kein Semikolon im Koerper. Nur ASCII.
+# P7b-2: Krankmeldung und Eintraege zum Kind (api/eltern/kind/{id}/meldungen|eintraege), Meine Eltern (api/eltern/ich, Schueler),
+#   selbst krank melden (api/meldungen/ich, Schueler - Schalter Standard aus).
 # P7a: Spalte sekretariat (Konto sek). P7b-1: Spalte eltern (Konto eltern, verknuepft mit den Kindern von s05A und sQ1) -
 #   Eltern erreichen nur api/eltern, api/auth und api/gesundheit (sonst 403 ohne Text durch die Mittelschicht).
 methode;pfad;koerper;anonym;desktop;desktop_falsch;admin;lehrer;klassenltg;stufenkoord;schueler_si;schueler_sii;sekretariat;eltern;hinweis
@@ -52,10 +54,16 @@ GET;api/eltern/kind/999999/woche;;401;401;401;403;403;403;403;403;403;403;+;P7b-
 GET;api/eltern/kind/999999/fehlzeiten;;401;401;401;403;403;403;403;403;403;403;+;P7b-1 - Fehlzeiten eines Kindes: nur Eltern - unbekannt -> 404
 GET;api/eltern/kind/999999/hausaufgaben;;401;401;401;403;403;403;403;403;403;403;+;P7b-1 - Hausaufgaben eines Kindes: nur Eltern - unbekannt -> 404
 GET;api/eltern/kind/999999/themen;;401;401;401;403;403;403;403;403;403;403;+;P7b-1 - Themen eines Kindes: nur Eltern - unbekannt -> 404
+GET;api/eltern/kind/999999/meldungen;;401;401;401;403;403;403;403;403;403;403;+;P7b-2 - Krankmeldungen eines Kindes: nur Eltern - unbekannt -> 404
+POST;api/eltern/kind/999999/meldungen;kaputt;401;401;401;403;403;403;403;403;403;403;+;P7b-2 - Kind krank melden: nur Eltern - unlesbarer Koerper -> 400
+DELETE;api/eltern/kind/999999/meldungen/999999;;401;401;401;403;403;403;403;403;403;403;+;P7b-2 - eigene Krankmeldung zuruecknehmen: nur Eltern - unbekannt -> 404
+GET;api/eltern/kind/999999/eintraege;;401;401;401;403;403;403;403;403;403;403;+;P7b-2 - Eintraege zum Kind: nur Eltern - unbekannt -> 404
 GET;api/eltern/schueler/999999;;401;401;401;+;403;+;+;403;403;403A;403;P7b-1 - Elternzugang beim Schueler: Admin, KL/SK - Sekretariat nur mit Schalter (Standard aus) - unbekannt -> 404
 POST;api/eltern/schueler/999999/code;;401;401;401;+;403;+;+;403;403;403A;403;P7b-1 - Code fuer Eltern erzeugen: wie oben
 DELETE;api/eltern/verknuepfung/999999;;401;401;401;+;403;+;+;403;403;403;403;P7b-1 - Verknuepfung trennen: Admin, KL/SK - unbekannt -> 404
 POST;api/eltern/verknuepfung/999999/passwort;;401;401;401;+;403;+;+;403;403;403;403;P7b-1 - Passwort eines Elternkontos zuruecksetzen: Admin, KL/SK - unbekannt -> 404
+GET;api/eltern/ich;;401;401;401;403;403;403;403;+;+;403;403;P7b-2 - Meine Eltern (verknuepfte Elternkonten, Zustimmung): nur Schueler
+POST;api/eltern/ich/zustimmung;kaputt;401;401;401;403;403;403;403;+;+;403;403;P7b-2 - Zustimmung des Volljaehrigen: nur Schueler - unlesbarer Koerper -> 400
 GET;api/fehlzeiten/zeitraeume;;401;401;401;+;+;+;+;+;+;403;403;jedes Konto (auch Schueler)
 GET;api/fehlzeiten/rechte;;401;401;401;+;+;+;+;403;403;403;403;Personal
 GET;api/fehlzeiten/nicht-erfasst?ansicht=ich;;401;401;401;403A;+;+;+;403;403;403;403;eigene Stunden - Admin ohne Kuerzel
@@ -121,6 +129,9 @@ DELETE;api/meldungen/999999;;401;401;401;+;403;+;+;403;403;+;403;P7a - zurueckne
 GET;api/meldungen/klasse/{klasse};;401;401;401;+;403;+;403A;403;403;403;403;P7a - Liste Meldungen: Admin bzw. KL/SK zustaendig
 POST;api/meldungen/999999/gesehen;;401;401;401;+;403;+;+;403;403;403;403;P7a - gesehen: KL/SK, Admin - unbekannt -> 404
 POST;api/meldungen/999999/entschuldigen;;401;401;401;+;403;+;+;403;403;403A;403;P7a - als Entschuldigung uebernehmen: KL/SK, Admin; Sekretariat nur mit Schalter (Standard aus)
+GET;api/meldungen/ich;;401;401;401;403;403;403;403;403A;403A;403;403;P7b-2 - selbst krank melden: nur Schueler - Schalter aus (Standard) bzw. minderjaehrig -> 403A
+POST;api/meldungen/ich;kaputt;401;401;401;403;403;403;403;+;+;403;403;P7b-2 - selbst krank melden: nur Schueler - unlesbarer Koerper -> 400
+DELETE;api/meldungen/ich/999999;;401;401;401;403;403;403;403;403A;403A;403;403;P7b-2 - eigene Meldung zuruecknehmen: nur Schueler - Schalter aus -> 403A
 POST;api/plan/push;kaputt;401;+;401;401;401;401;401;401;401;401;401;Desktop-Schnittstelle - Schluessel vor dem Koerper
 GET;api/plan/tage;;401;401;401;+;403;403;403;403;403;403;403;nur Admin
 GET;api/plan/tag?datum={heute};;401;401;401;+;403;403;403;403;403;403;403;nur Admin

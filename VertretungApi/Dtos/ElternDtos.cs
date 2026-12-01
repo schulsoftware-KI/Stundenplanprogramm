@@ -54,7 +54,12 @@ public record ElternSchuelerDto(
     bool DarfVerwalten,                    // trennen, Passwort zurücksetzen (Leitung des Kindes, Admin)
     bool ElternAn,
     int CodeTage,
-    string? Hinweis);                      // warum kein Code möglich ist (ausgeschaltet, Grenze, volljährig …)
+    string? Hinweis,                       // warum kein Code möglich ist (ausgeschaltet, Grenze, volljährig …)
+    DateOnly? VolljaehrigAb = null,        // P7b-2 (154): nicht für das Sekretariat
+    bool Volljaehrig = false,
+    bool ElternWeiterSehen = false,        // Zustimmung des volljährigen Kindes
+    DateTime? ZustimmungAm = null,         // UTC
+    bool AlterUnbekannt = false);          // 351: echter Sek-II-Schüler ohne „volljährig ab“
 
 /// <summary>Neuer Code (POST api/eltern/schueler/{id}/code) – nur in dieser Antwort; für den Zettel.</summary>
 public record ElternCodeNeuDto(
@@ -71,3 +76,28 @@ public record ElternCodeNeuDto(
 
 /// <summary>Neues Startpasswort eines Elternkontos (POST api/eltern/verknuepfung/{id}/passwort) – nur einmal sichtbar.</summary>
 public record ElternStartPasswortDto(string Benutzername, string Passwort, string Meldung);
+
+// =====================================================================
+//  P7b-2 – Volljährigkeit (154), Einträge zum Kind (362), Krankmeldung (153)
+// =====================================================================
+
+/// <summary>„Meine Eltern …“ im Schülerkonto (GET api/eltern/ich).</summary>
+public record ElternIchDto(
+    bool Volljaehrig,
+    DateOnly? VolljaehrigAb,
+    bool ElternWeiterSehen,                // Zustimmung: Eltern dürfen nach der Volljährigkeit weiter sehen
+    DateTime? ZustimmungAm,                // UTC
+    IReadOnlyList<ElternKontoNameDto> Konten,   // verknüpfte Elternkonten (Benutzername, seit)
+    bool ElternAn,                         // Elternzugang der Schule an
+    bool DarfAendern,                      // nur volljährig
+    string Text);
+
+public record ElternKontoNameDto(string Benutzername, DateTime Seit);
+
+/// <summary>Zustimmung ein-/ausschalten (POST api/eltern/ich/zustimmung).</summary>
+public record ElternZustimmungDto(bool? An);
+
+/// <summary>Ein Klassenbucheintrag zum Kind für Eltern (GET api/eltern/kind/{id}/eintraege) – ohne Verfasser und Verlauf.</summary>
+public record ElternEintragDto(DateOnly Datum, int? Stunde, string? Fach, string Kategorie, string KategorieText, string? Text);
+
+public record ElternEintraegeDto(IReadOnlyList<ElternEintragDto> Eintraege, IReadOnlyList<string> Kategorien, string Text);

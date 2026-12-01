@@ -449,11 +449,12 @@ async function esSpeichern(gruppe) {
     const neu = es.karten.get(gruppe);
     const teile = [];
     const g = d.geloescht;
-    if (g && (g.protokolle || g.eintraege || g.gruende || g.konten)) {
-      // P4a: auch Abwesenheitsgründe und Konten abgegangener Schüler
+    if (g && (g.protokolle || g.eintraege || g.gruende || g.konten || g.elternkonten)) {
+      // P4a: auch Abwesenheitsgründe und Konten abgegangener Schüler; P7b-2: Elternkonten ohne Kind
       const zahlen = [`${g.protokolle || 0} Protokolleinträge`, `${g.eintraege || 0} Klassenbucheinträge`];
       if (g.gruende) zahlen.push(`Gründe in ${g.gruende} Vertretungen`);
       if (g.konten) zahlen.push(`${g.konten} Konten abgegangener Schüler`);
+      if (g.elternkonten) zahlen.push(`${g.elternkonten} Elternkonten ohne Kind`);
       teile.push(`Gelöscht: ${zahlen.join(", ")}.`);
     }
     for (const t of d.hinweise || []) teile.push(t);

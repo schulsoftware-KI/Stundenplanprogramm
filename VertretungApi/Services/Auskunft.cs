@@ -18,6 +18,9 @@ namespace VertretungApi.Services;
 //  Abwesenheitsgründe in veröffentlichten Vertretungen, Leseprotokoll als handelnde Person und Tätigkeiten im
 //  Klassenbuch als Zahlen je Monat, Downloads je Monat und Art.
 //
+//  P7b-2 (155, 238): beim Schüler „Elternzugang“ im Abschnitt Konto (volljährig ab, Zustimmung, verknüpfte Elternkonten
+//  mit dem Code, über den sie verknüpft wurden, offene Codes; ausgegeben „durch“ als Rolle); Elternkonten bekommen eine
+//  eigene Auskunft (Konto, verknüpfte Kinder, Krankmeldungen über die App, Ansichten).
 //  Das Dokument besteht aus Abschnitten (AuskunftAbschnitt) – P7 ergänzt Abschnitte für Elternkonten (238). Das PDF
 //  baut Services/AuskunftPdf.cs. Wer die Auskunft bekommt (Identität, Eltern Minderjähriger), regelt die Schule.
 //  Im Kontenprotokoll steht statt des Namens die Rolle der handelnden Person (wie im Leseprotokoll).
@@ -336,9 +339,12 @@ public static class Auskunft
                                ? " und Grund der Entschuldigung (Krankheit und Arzttermin sind Gesundheitsdaten, Art. 9 DSGVO)"
                                : " (ein Grund der Entschuldigung wird zurzeit nicht erfasst)") +
                            ", Fehlmeldungen (Krankmeldungen: Zeitraum, wer gemeldet hat, auf welchem Weg)" +
-                           ", Klassenbucheinträge, Protokolle (Änderungen, Anmeldungen" + (leseprotokollAn ? ", Ansichten" : "") + ")."),
+                           ", Klassenbucheinträge, Elternzugang (verknüpfte Elternkonten, Codes, „volljährig ab“ und Zustimmung)" +
+                           ", Protokolle (Änderungen, Anmeldungen" + (leseprotokollAn ? ", Ansichten" : "") + ")."),
             ("Empfänger", "In der Schule: Lehrkräfte der Lerngruppen (für ihre Stunden), Klassenleitung bzw. " +
-                          "Stufenkoordination, Schulverwaltung, Sekretariat (nur Name und Klasse für Fehlmeldungen). Außerhalb: " +
+                          "Stufenkoordination, Schulverwaltung, Sekretariat (nur Name und Klasse für Fehlmeldungen). Eltern mit " +
+                          "verknüpftem Elternkonto: nur die Bereiche, die die Schule für Eltern freigibt – ab der Volljährigkeit " +
+                          "nur mit Zustimmung. Außerhalb: " +
                           "Rückmeldung der Fehlstunden an die " +
                           "Schülerverwaltung der Schule (SchILD-NRW, ohne Namen). " + Auftragsverarbeiter + "."),
             ("Speicherdauer", $"Klassenbucheinträge: {Frist(w.EintraegeLoeschenNachTagen, "keine automatische Löschung eingestellt")}" +
@@ -388,6 +394,7 @@ public static class Auskunft
         var konten = await db.Benutzer.AsNoTracking().Where(b => b.SchuelerId == s.Id).OrderBy(b => b.Id).ToListAsync();
         if (konten.Count == 0) a4.Absatz("Kein Konto angelegt.");
         foreach (var k in konten) await KontoAbschnitteAsync(db, a4, k);
+        await ElternzugangAsync(db, a4, s, heute);   // P7b-2 (155)
         abschnitte.Add(a4);
 
         // ---- 5. Fehlzeiten ----
@@ -544,6 +551,125 @@ public static class Auskunft
     {
         var klassen = await KlassenbuchService.KlassenAsync(db, new List<int> { schuelerId }, schuljahr);
         return LeseAnsichten.SchuelerGegenstand(schuelerId, klassen.TryGetValue(schuelerId, out var k) ? k : null);
+    }
+
+    /// <summary>P7b-2 (154, 155): Elternzugang des Schülers – im Abschnitt „Konto der App“.</summary>
+    private static async Task ElternzugangAsync(AppDbContext db, AuskunftAbschnitt a, Schueler s, DateOnly heute)
+    {
+        var verkn = await db.ElternVerknuepfungen.AsNoTracking().Where(v => v.SchuelerId == s.Id)
+            .OrderBy(v => v.Seit).ThenBy(v => v.Id)
+            .Select(v => new { v.Seit, v.UeberCodeId, Konto = v.ElternKonto!.Benutzername })
+            .ToListAsync();
+        var codes = await db.ElternCodes.AsNoTracking().Where(c => c.SchuelerId == s.Id).ToListAsync();
+        var rollen = await RollenAsync(db, codes.Select(c => c.ErstelltVon));
+        var nachId = codes.ToDictionary(c => c.Id);
+
+        a.Zwischen("Elternzugang");
+        a.Paare(
+            ("Volljährig ab", s.VolljaehrigAb is DateOnly v ? D(v) : "nicht übernommen"),
+            ("Eltern dürfen nach der Volljährigkeit weiter sehen", s.ElternNachVolljaehrigkeit
+                ? $"ja, seit {Z(s.ElternZustimmungAm)}" : ElternService.Volljaehrig(s, heute) ? "nein" : "– (minderjährig)"));
+        a.Tabelle(new[] { "Elternkonto", "verknüpft seit", "Code ausgegeben am", "durch" }, new[] { 2.6f, 2.2f, 2.2f, 2.4f },
+            verkn.Select(x => x.UeberCodeId is int cid && nachId.TryGetValue(cid, out var c)
+                ? new[] { x.Konto, Z(x.Seit), Z(c.ErstelltAm), Durch(c.ErstelltVon, "", rollen) }
+                : new[] { x.Konto, Z(x.Seit), Leer, Leer }),
+            "Kein Elternkonto verknüpft.");
+        var offen = codes.Where(c => c.EingeloestAm == null).OrderBy(c => c.ErstelltAm).ToList();
+        if (offen.Count > 0)
+            a.Tabelle(new[] { "Offener Code ausgegeben am", "durch", "gültig bis" }, new[] { 2.6f, 2.4f, 2.4f },
+                offen.Select(c => new[] { Z(c.ErstelltAm), Durch(c.ErstelltVon, "", rollen), Z(c.GueltigBis.AddMinutes(-1)) }),
+                "Keine.");
+        a.Absatz("Codes sind nur als Prüfsumme gespeichert. Ein eingelöster Code bleibt, solange die Verknüpfung besteht; " +
+                 "abgelaufene Codes werden täglich gelöscht. „durch“ nennt die Rolle, nicht den Namen.", leise: true);
+    }
+
+    // =================================================================
+    //  P7b-2 (238): Elternkonten
+    // =================================================================
+
+    public static async Task<AuskunftDokument> ElternKontoAsync(AppDbContext db, Schuleinstellungen einst, Benutzer k,
+        string erstelltVon, bool leseprotokollAn)
+    {
+        var w = await einst.LesenAsync(db);
+        var heute = KlassenbuchService.Heute();
+        var abschnitte = new List<AuskunftAbschnitt>();
+
+        var a1 = new AuskunftAbschnitt("1. Angaben nach Art. 15 Abs. 1 DSGVO");
+        a1.Paare(
+            ("Verantwortlich", Verantwortlich(w)),
+            ("Zwecke", "Elternzugang zur App: Einsicht in die Daten des Kindes, die die Schule für Eltern freigibt, und " +
+                       "Krankmeldungen – nach dem Schulgesetz NRW und der Verordnung über die zur Verarbeitung zugelassenen " +
+                       "Daten von Schülerinnen, Schülern und Eltern (VO-DV I)."),
+            ("Kategorien", "Konto (Benutzername, Passwort nur als Prüfsumme, zweiter Faktor), verknüpfte Kinder, " +
+                           "Krankmeldungen über die App, Protokolle (Konto, Anmeldungen" + (leseprotokollAn ? ", Ansichten" : "") +
+                           "). Weitere Angaben über die Eltern speichert die App nicht."),
+            ("Empfänger", "Schulverwaltung; Klassenleitung bzw. Stufenkoordination der verknüpften Kinder (Benutzername, " +
+                          "verknüpft seit, Krankmeldungen). " + Auftragsverarbeiter + "."),
+            ("Speicherdauer", "Konto: bis zur Löschung durch die Verwaltung; ohne Kind an der Schule: " +
+                              $"{Frist(w.AbgangKontenLoeschenNachTagen, "keine automatische Löschung eingestellt")}; Protokolle: " +
+                              $"{Frist(w.ProtokollTage, "keine automatische Löschung eingestellt")}; Krankmeldungen: mit den " +
+                              "Fehlzeiten des Kindes (Löschkonzept der Schule)."),
+            ("Herkunft", "Eingaben bei der Einrichtung mit dem Code der Schule und in der App."));
+        Rechte(a1);
+        abschnitte.Add(a1);
+
+        var a2 = new AuskunftAbschnitt("2. Konto");
+        await KontoAbschnitteAsync(db, a2, k);
+        abschnitte.Add(a2);
+
+        // ---- 3. Verknüpfte Kinder ----
+        var a3 = new AuskunftAbschnitt("3. Verknüpfte Kinder");
+        var kinder = await db.ElternVerknuepfungen.AsNoTracking().Where(v => v.ElternKontoId == k.Id)
+            .OrderBy(v => v.Seit).ThenBy(v => v.Id)
+            .Select(v => new { v.Seit, v.Schueler })
+            .ToListAsync();
+        var ids = kinder.Where(x => x.Schueler != null).Select(x => x.Schueler!.Id).ToList();
+        var klassen = await KlassenbuchService.KlassenAsync(db, ids, w.Schuljahr);
+        a3.Tabelle(new[] { "Kind", "Klasse (heute)", "verknüpft seit", "Zugang" }, new[] { 3f, 1.6f, 2.2f, 3.4f },
+            kinder.Where(x => x.Schueler != null).Select(x =>
+            {
+                var s = x.Schueler!;
+                string zugang = ElternService.IstAbgang(s) ? "beendet (nicht mehr an der Schule)"
+                    : ElternService.Ruht(s, heute) ? "ruht (volljährig ohne Zustimmung bzw. Alter unbekannt)" : "besteht";
+                return new[] { $"{s.Vorname} {s.Nachname}".Trim(), klassen.TryGetValue(s.Id, out var kl) ? kl : s.Stufe, Z(x.Seit), zugang };
+            }),
+            "Kein Kind verknüpft.");
+        abschnitte.Add(a3);
+
+        // ---- 4. Krankmeldungen über dieses Konto ----
+        var a4 = new AuskunftAbschnitt("4. Krankmeldungen über dieses Konto");
+        string bn = k.Benutzername;
+        var meldungen = await db.Meldungen.AsNoTracking()
+            .Where(m => m.Quelle == MeldungQuelle.Eltern && m.ErfasstVon == bn)
+            .Select(m => new { m.VonDatum, m.VonStunde, m.BisDatum, m.BisStunde, m.ErfasstAm, m.EntschuldigungId, m.KenntnisAm,
+                m.Schueler!.Vorname, m.Schueler.Nachname })
+            .ToListAsync();
+        a4.Tabelle(new[] { "Kind", "Zeitraum", "gesendet am", "Stand" }, new[] { 3f, 3f, 2.2f, 2.6f },
+            meldungen.OrderBy(m => m.VonDatum).Select(m => new[]
+            {
+                $"{m.Vorname} {m.Nachname}".Trim(), MeldungService.ZeitraumText(m.VonDatum, m.VonStunde, m.BisDatum, m.BisStunde),
+                Z(m.ErfasstAm), m.EntschuldigungId != null ? "als Entschuldigung eingetragen" : m.KenntnisAm != null ? "gesehen" : "eingegangen",
+            }),
+            "Keine Krankmeldungen gespeichert.");
+        a4.Absatz("Zurückgenommene Meldungen sind gelöscht.", leise: true);
+        abschnitte.Add(a4);
+
+        // ---- 5. Ansichten durch dieses Konto ----
+        var a5 = new AuskunftAbschnitt("5. Ansichten durch dieses Konto (Leseprotokoll)");
+        if (!leseprotokollAn) a5.Absatz("Das Leseprotokoll ist zurzeit ausgeschaltet – solange werden keine Ansichten aufgezeichnet.");
+        var lese = await db.LeseProtokolle.AsNoTracking().Where(p => p.KontoId == k.Id)
+            .Select(p => new { p.Tag, p.Ansicht, p.Anzahl }).ToListAsync();
+        a5.Tabelle(new[] { "Monat", "Ansicht", "Anzahl" }, new[] { 2.2f, 5f, 1.2f },
+            lese.GroupBy(p => (Monat: Monat(p.Tag), p.Ansicht))
+                .OrderBy(g => g.Key.Monat, StringComparer.Ordinal).ThenBy(g => LeseAnsichten.Text(g.Key.Ansicht), StringComparer.Ordinal)
+                .Select(g => new[] { MonatText(g.Key.Monat), LeseAnsichten.Text(g.Key.Ansicht), N(g.Sum(x => x.Anzahl)) }),
+            "Keine Einträge.");
+        abschnitte.Add(a5);
+
+        bool pseudo = kinder.Count > 0 && kinder.All(x => x.Schueler?.IstPseudo == true);
+        string untertitel = $"Konto {k.Benutzername} ({KontenService.RollenText(k.Rolle)})";
+        return new AuskunftDokument("Auskunft nach Art. 15 DSGVO", untertitel, w.SchuleName, Ortszeit.Jetzt, erstelltVon, pseudo,
+            abschnitte, BerichtService.SichererName($"Auskunft_Art15_Konto_{k.Id}_{heute:yyyy-MM-dd}", ".pdf"));
     }
 
     // =================================================================

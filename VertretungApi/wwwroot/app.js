@@ -59,6 +59,8 @@
 //  „Zweiter Faktor…“ (zweiterfaktor.js), Reiter „Zugriffe“ (zugriffe.js). Nach der Anmeldung einmal ein Hinweis
 //  (#nachAnmeldung) zu erfolglosen Versuchen seit der letzten Anmeldung. 429 (Anfragebegrenzung) und 403 „Adresse
 //  nicht erlaubt“ (Admin außerhalb des Schulnetzes) zeigt die App mit dem Text des Servers.
+//  P7b-2 (eltern.js): Eltern – Reiter „Einträge“ und „Krank melden“; Schülerkonto (volljährig) – „Krank melden“ (#krank) und
+//  „Meine Eltern …“.
 //  Elternzugang (P7b-1, Code in eltern.js): Rolle „Eltern“ mit Kinder-Umschalter (#etKopf), Plan des Kindes als Ansicht
 //  „kind“ dieses Plans, Fehlzeiten/Hausaufgaben/Themen in #eltern; „Elternzugang einrichten“ auf der Anmeldeseite.
 //  Schülerkonto: Hausaufgaben und Themen nur laut Einstellungen (api/auth/me „schueler“), Themen in #themen.
@@ -1099,9 +1101,11 @@ function zeigeAnmeldung(hinweis) {
   skLeeren();                          // P7a
   etLeeren();                          // P7b-1
   thLeeren();                          // P7b-1
+  krLeeren();                          // P7b-2
   etEinrichtenSchliessen();            // P7b-1
   el("sekretariat").hidden = true;
   el("themen").hidden = true;
+  el("krank").hidden = true;           // P7b-2
   el("inhalt").hidden = true;
   el("verwaltung").hidden = true;
   el("klassenbuch").hidden = true;
@@ -1139,6 +1143,7 @@ function appStarten() {
   skLeeren();                          // P7a
   etLeeren();                          // P7b-1
   thLeeren();                          // P7b-1
+  krLeeren();                          // P7b-2
   el("anmeldung").hidden = true;
   el("pflicht").hidden = true;
   el("faktorPflicht").hidden = true;   // P6a
@@ -1148,6 +1153,7 @@ function appStarten() {
   el("hausaufgaben").hidden = true;
   el("sekretariat").hidden = true;
   el("themen").hidden = true;          // P7b-1
+  el("krank").hidden = true;           // P7b-2
   el("inhalt").hidden = false;
   el("aktualisieren").hidden = false;
   const k = el("kontoKnopf");
@@ -1651,6 +1657,7 @@ el("aktualisieren").addEventListener("click", () => {
   if (hausaufgabenOffen()) { haLaden(); return; }
   if (sekretariatOffen()) { skAktualisieren(); return; }   // P7a
   if (themenOffen()) { thLaden(); return; }                // P7b-1
+  if (krankOffen()) { krLaden(); return; }                 // P7b-2
   if (istEltern()) { etAktualisieren(); return; }          // P7b-1: Kinder und Bereich neu
   ladeAuswahl();
   ladeWoche();

@@ -41,6 +41,9 @@ namespace VertretungApi.Controllers;
 //                                               ausgeschaltetem Schalter; 409, wenn sich die Zahl inzwischen geändert hat
 //  P5c-2 (266): „Klassenbuchdaten ganzer Schuljahre behalten … Jahre“ löscht nichts selbst – keine Rückfrage beim Verkürzen;
 //  die Antwort nennt in „hinweise“, ab wann welches abgeschlossene Schuljahr im Jahresablauf gelöscht werden kann.
+//  P7b-2 (351, 362): Sek-II-Schalter der Eltern im Echtbetrieb erst, wenn alle aktuellen echten Sek-II-Schüler „volljährig ab“
+//  haben (400 mit Feldtext); bei den Schaltern der Einträge für Eltern bleibt „geändert am“ der Zeitpunkt des Einschaltens.
+//  Die Frist „Konten abgegangener Schüler“ zählt und löscht auch Elternkonten ohne Kind („geloescht.elternkonten“).
 // =====================================================================
 
 [ApiController]
@@ -232,6 +235,31 @@ public class EinstellungenController : ControllerBase
             case K.ElternCodesSekretariat:
                 return K.AlsSchalter(roh, false) ? "an – auch das Sekretariat gibt Codes aus"
                                                  : "aus – Codes nur durch Klassenleitung, Stufenkoordination und Admin";
+            // P7b-2 (153, 350, 362): Einträge zum Kind, Krankmeldung – Standard aus
+            case K.ElternEintraegeSekI:
+            case K.ElternEintraegeSekII:
+                return K.AlsSchalter(roh, false)
+                    ? "an – Eltern sehen Einträge der freigegebenen Kategorien, die seit dem Einschalten geschrieben wurden"
+                    : "aus – Eltern sehen keine Einträge";
+            case K.ElternEintragLob:
+            case K.ElternEintragHinweis:
+            case K.ElternEintragErmahnung:
+            case K.ElternEintragHausaufgabe:
+            case K.ElternEintragMaterial:
+                return K.AlsSchalter(roh, false)
+                    ? "an – für Eltern sichtbar (wenn „Einträge zum Kind“ an ist; nur seit dem Einschalten Geschriebenes)"
+                    : "aus – für Eltern nicht sichtbar";
+            case K.ElternKrankmeldungSekI:
+            case K.ElternKrankmeldungSekII:
+                return K.AlsSchalter(roh, false) ? "an – Eltern melden ihr Kind in der App krank" : "aus – keine Krankmeldung in der App";
+            case K.ElternEntschuldigung:
+                return K.AlsSchalter(roh, false) ? "an – ganze Tage einer Krankmeldung in der App werden entschuldigt"
+                                                 : "aus – entschuldigt wird wie bisher";
+            case K.ElternImVoraus:
+                return K.Text(d, K.AlsZahl(roh, K.StandardZahl(d.Schluessel)).ToString(CultureInfo.InvariantCulture));
+            case K.SchuelerKrankmeldung:
+                return K.AlsSchalter(roh, false) ? "an – Volljährige melden sich in der App selbst krank"
+                                                 : "aus – Volljährige melden sich wie bisher (Sekretariat, Klassenleitung)";
             default:
                 int zahl = d.Schluessel switch
                 {
@@ -387,6 +415,17 @@ public class EinstellungenController : ControllerBase
                 return BadRequest(new { fehler = "Bitte die markierten Felder prüfen.", felder });
         }
 
+        // ---- P7b-2 (351): Sek-II-Schalter der Eltern erst, wenn „volljährig ab“ für alle aktuellen Sek-II-Schüler bekannt ist ----
+        var sekIIAn = geplant.Where(x => K.ElternSekII(x.Def.Schluessel) && x.WertGeaendert && x.NeuWert == "true").ToList();
+        if (sekIIAn.Count > 0 && await ElternService.VolljaehrigUnbekanntAsync(_db) is int unbekannt && unbekannt > 0)
+        {
+            foreach (var x in sekIIAn)
+                felder[x.Def.Schluessel] = $"Für {unbekannt} Schülerinnen und Schüler der Sek II fehlt „volljährig ab“ aus der " +
+                                           "Schülerverwaltung – Bereiche der Sek II lassen sich für Eltern erst einschalten, wenn " +
+                                           "ein Import das Feld mitbringt (kommt mit dem nächsten Desktop-Paket).";
+            return BadRequest(new { fehler = "Bitte die markierten Felder prüfen.", felder });
+        }
+
         // ---- Kürzere Fristen: vorher zählen und nachfragen (141) ----
         var loeschen = new List<EinstellungsLoeschungDto>();
         foreach (var p in geplant.Where(x => x.Def.Loescht && x.WertGeaendert))
@@ -407,11 +446,16 @@ public class EinstellungenController : ControllerBase
                     text = $"Grund bzw. Bemerkung in {n} Vertretungen, deren Tag länger als {neu} Tage zurückliegt " +
                            "(die Vertretungen bleiben)";
                     break;
-                case K.AbgangKontenLoeschen:   // P4a (208)
-                    n = await Aufraeumen.AbgangKontenZaehlenAsync(_db, neu);
-                    text = $"{n} gesperrte Konten abgegangener Schülerinnen und Schüler, deren Abgang länger als {neu} Tage " +
-                           "zurückliegt";
+                case K.AbgangKontenLoeschen:   // P4a (208); P7b-2: dazu Elternkonten ohne Kind an der Schule
+                {
+                    int schueler = await Aufraeumen.AbgangKontenZaehlenAsync(_db, neu);
+                    int eltern = await Aufraeumen.ElternKontenZaehlenAsync(_db, neu);
+                    n = schueler + eltern;
+                    text = $"{schueler} gesperrte Konten abgegangener Schülerinnen und Schüler, deren Abgang länger als {neu} " +
+                           "Tage zurückliegt" + (eltern > 0
+                               ? $", und {eltern} Elternkonten ohne Kind an der Schule (seit mehr als {neu} Tagen)" : "");
                     break;
+                }
                 default:
                     n = await Aufraeumen.ProtokolleZaehlenAsync(_db, neu);
                     text = $"{n} Protokolleinträge (Konten, Anmeldungen, Ansichten, Downloads, Einstellungen, SchILD-Importe), " +
@@ -463,8 +507,13 @@ public class EinstellungenController : ControllerBase
             z.Wert = p.NeuWert;
             z.AbgestimmtAm = p.Am;
             z.AbgestimmtMit = p.Mit;
-            z.GeaendertAm = jetzt;
-            z.GeaendertVon = ich;
+            // P7b-2 (362): Bei den Schaltern der Einträge für Eltern ist „geändert am“ der Zeitpunkt des Einschaltens – eine
+            // Änderung nur der DSB-Angaben verschiebt ihn nicht (sonst verschwänden schon sichtbare Einträge wieder).
+            if (p.WertGeaendert || !K.MerktEinschalten(p.Def.Schluessel) || z.GeaendertAm == null)
+            {
+                z.GeaendertAm = jetzt;
+                z.GeaendertVon = ich;
+            }
 
             string? details = null;
             if (p.DsbGeaendert)
@@ -498,7 +547,8 @@ public class EinstellungenController : ControllerBase
         if (geplant.Any(x => x.Def.Loescht && x.WertGeaendert))
         {
             var erg = Aufraeumen.Ausfuehren(_db, await _einst.LesenAsync(_db), _log);
-            geloescht = new { protokolle = erg.Protokolle, eintraege = erg.Eintraege, gruende = erg.Gruende, konten = erg.Konten };
+            geloescht = new { protokolle = erg.Protokolle, eintraege = erg.Eintraege, gruende = erg.Gruende, konten = erg.Konten,
+                elternkonten = erg.ElternKonten };   // P7b-2
         }
 
         return Ok(new { geaendert = geplant.Count, geloescht, hinweise, stand = await ListeAsync() });

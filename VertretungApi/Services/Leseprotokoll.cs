@@ -15,7 +15,8 @@ namespace VertretungApi.Services;
 //  und Lehrkräften, Hausaufgaben und Themen, Downloads (eigenes Protokoll). Die Ansichten stehen im Katalog unten;
 //  P7 ergänzt Ansichten mit der Rolle „Eltern“ (238). P7a: Schülersuche des Sekretariats, Listen „Meldungen“ und „Heute
 //  eingetragen“ (Rolle „Sekretariat“ bzw. Leitung). P7b-1: Plan, Fehlzeiten, Hausaufgaben und Themen eines Kindes durch
-//  Eltern (Rolle „Eltern“ – nicht die eigenen Daten des Kontos), „Elternzugang…“ beim Schüler.
+//  Eltern (Rolle „Eltern“ – nicht die eigenen Daten des Kontos), „Elternzugang…“ beim Schüler. P7b-2: Krankmeldungen und
+//  Einträge eines Kindes durch Eltern.
 //
 //  Zusammengefasst (232): je Tag, Konto, Ansicht, Schüler und Gegenstand EIN Eintrag mit Anzahl, erster und letzter
 //  Uhrzeit. Der Gegenstand ist lesbar und ohne Namen („Schüler-Id 12 (05A)“, „Klasse 05A“, „Stunde 18.11.2026, 3. ·
@@ -59,6 +60,8 @@ public static class LeseAnsichten
     public const string HausaufgabenSchueler = "HausaufgabenSchueler";   // P7b-1: Hausaufgaben eines Kindes (Eltern)
     public const string ThemenSchueler = "ThemenSchueler";               // P7b-1 (361): Themen eines Kindes (Eltern)
     public const string Elternzugang = "Elternzugang";                   // P7b-1 (155): verknüpfte Elternkonten eines Schülers
+    public const string MeldungenKind = "MeldungenKind";                 // P7b-2 (153): Meldungen eines Kindes (Eltern)
+    public const string EintraegeEltern = "EintraegeEltern";             // P7b-2 (362): Einträge zum Kind (Eltern)
 
     public static readonly IReadOnlyList<LeseAnsichtDef> Alle = new[]
     {
@@ -90,6 +93,9 @@ public static class LeseAnsichten
         new LeseAnsichtDef(HausaufgabenSchueler, "Hausaufgaben eines Schülers", false),
         new LeseAnsichtDef(ThemenSchueler, "Themen eines Schülers", false),
         new LeseAnsichtDef(Elternzugang, "Elternzugang eines Schülers (verknüpfte Konten)", false),
+        // P7b-2: Krankmeldungen und Einträge zum Kind (Eltern; die eigenen Meldungen volljähriger Schüler nicht)
+        new LeseAnsichtDef(MeldungenKind, "Krankmeldungen eines Schülers (Eltern)", false),
+        new LeseAnsichtDef(EintraegeEltern, "Einträge zum Kind (Eltern)", false),
     };
 
     private static readonly Dictionary<string, LeseAnsichtDef> NachId = Alle.ToDictionary(a => a.Id, StringComparer.Ordinal);

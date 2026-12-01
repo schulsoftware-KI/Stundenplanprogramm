@@ -23,6 +23,8 @@ namespace VertretungApi.Controllers;
 /// P6b (232): Leseprotokoll für alle lesenden Abrufe (Stunde, Verlauf, Schüler, Klasse/Stufe, Unterricht).
 /// P5a (215, 216, 219, 242): Einträge eines abgeschlossenen Schuljahres sieht nur der Admin (nur lesbar); eine Zuständigkeit gilt
 /// nur für Einträge ihres Schuljahres (Services/SchuljahrRechte.cs).
+/// P7b-2 (363): Stunde und Schülerdetail melden „fuerEltern“ – die Kategorien, die Eltern sehen (Hinweis im Formular). Eltern
+/// selbst lesen Einträge nur über api/eltern/kind/{id}/eintraege.
 /// </summary>
 [ApiController]
 [Route("api/eintraege")]
@@ -51,7 +53,7 @@ public class EintraegeController : ControllerBase
         var d = await KlassenbuchEintragService.StundeAsync(_db, u!, tag!, st!);
         await _lese.AufzeichnenAsync(User, new LeseZugriff(LeseAnsichten.EintraegeStunde,
             LeseAnsichten.StundeGegenstand(tag!.Datum, st!), Gruppe: LeseAnsichten.GruppenDerStunde(st!)));
-        return Ok(d);
+        return Ok(d with { FuerEltern = await FuerElternAsync(FehlzeitenService.IstOberstufe(string.Join(",", st!.Klassen))) });
     }
 
     [HttpPost("stunde")]
@@ -61,7 +63,8 @@ public class EintraegeController : ControllerBase
         if (fehler != null) return fehler;
         var e = await KlassenbuchEintragService.AnlegenAsync(_db, u!, tag!, st!, dto);
         if (e.Status != 200) return StatusCode(e.Status, new { fehler = e.Fehler });
-        return Ok(await KlassenbuchEintragService.StundeAsync(_db, u!, tag!, st!, e.Meldung));
+        var d = await KlassenbuchEintragService.StundeAsync(_db, u!, tag!, st!, e.Meldung);
+        return Ok(d with { FuerEltern = await FuerElternAsync(FehlzeitenService.IstOberstufe(string.Join(",", st!.Klassen))) });
     }
 
     [HttpPost("schueler/{id:int}")]
@@ -131,7 +134,8 @@ public class EintraegeController : ControllerBase
         if (d == null) return NotFound(new { fehler = "Schüler nicht gefunden." });
         await _lese.AufzeichnenAsync(User, new LeseZugriff(LeseAnsichten.EintraegeSchueler,
             LeseAnsichten.SchuelerGegenstand(id, null), SchuelerId: id));
-        return Ok(d);
+        var stufe = await _db.Schueler.AsNoTracking().Where(x => x.Id == id).Select(x => x.Stufe).FirstOrDefaultAsync();
+        return Ok(d with { FuerEltern = await FuerElternAsync(FehlzeitenService.IstOberstufe(stufe)) });
     }
 
     [HttpGet("klasse/{klasse}")]
@@ -223,5 +227,15 @@ public class EintraegeController : ControllerBase
         if (grund != null) return (u, tag, st, Conflict(new { fehler = grund }));
 
         return (u, tag, st, null);
+    }
+
+    /// <summary>
+    /// P7b-2 (363): Kategorien der Schülereinträge, die Eltern eines Kindes der Sek I bzw. Sek II sehen (Elternzugang an,
+    /// „Einträge zum Kind“ an) – für den Hinweis „Für die Eltern sichtbar“ im Formular.
+    /// </summary>
+    private async Task<IReadOnlyList<string>> FuerElternAsync(bool sekII)
+    {
+        var w = await _einst.ElternAsync(_db);
+        return w.An ? w.Eintraege.Sichtbar(sekII).Select(k => k.ToString()).ToList() : Array.Empty<string>();
     }
 }

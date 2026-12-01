@@ -33,6 +33,8 @@ public static class KontenService
         public const string ElternCode = "Elterncode erzeugt";
         public const string ElternVerknuepft = "Mit Kind verknüpft";
         public const string ElternGetrennt = "Verknüpfung getrennt";
+        // P7b-2 (154): Zustimmung des volljährigen Kindes
+        public const string ElternZustimmung = "Zustimmung Elternzugang";
     }
 
     /// <summary>Protokolleintrag vormerken (gespeichert wird mit dem nächsten SaveChanges).</summary>

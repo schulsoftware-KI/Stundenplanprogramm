@@ -15,6 +15,8 @@
 //  nach der Anmeldung bei api/auth/me ab (state.schuelerSicht): Kontomenü „Hausaufgaben“ und die Leiste nur, wenn
 //  Hausaufgaben an sind; neu Kontomenü „Themen“ (#themen, api/themen/ich – letzte vier Wochen), wenn Themen an sind.
 //
+//  P7b-2: Schließen schließt auch „Krank melden“ (#krank, eltern.js).
+//
 //  Wird nach fehlzeiten.js und VOR app.js geladen; Einstieg hausaufgabenInit().
 //  Alle Funktionen mit Präfix „ha…" (klassische Skripte teilen einen Namensraum).
 // =====================================================================
@@ -83,6 +85,7 @@ function hausaufgabenOeffnen() {
   if (!istSchueler()) return;
   fehlzeitenSchliessen();
   if (themenOffen()) { el("themen").hidden = true; thLeeren(); }   // P7b-1
+  if (krankOffen()) { el("krank").hidden = true; krLeeren(); }      // P7b-2
   ladenAbbrechen();
   el("inhalt").hidden = true;
   el("hausaufgaben").hidden = false;
@@ -113,6 +116,7 @@ function hausaufgabenLeeren() {
 /** Ansicht schließen, ohne etwas anderes zu zeigen. */
 function hausaufgabenSchliessen() {
   if (themenOffen()) { el("themen").hidden = true; thLeeren(); }   // P7b-1: Themen sind auch eine Schülerseite
+  if (krankOffen()) { el("krank").hidden = true; krLeeren(); }      // P7b-2: „Krank melden“ ebenso
   if (!hausaufgabenOffen()) return;
   el("hausaufgaben").hidden = true;
   ha.ladeNr++;

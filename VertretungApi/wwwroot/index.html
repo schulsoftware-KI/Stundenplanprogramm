@@ -928,6 +928,19 @@
     <div id="etBereich" class="et-bereich"></div>
   </main>
 
+  <!-- P7b-2: Krank melden (volljährige Schüler; Formular und Liste aus eltern.js, kmZeigen) -->
+  <main id="krank" class="verwaltung eltern" hidden>
+    <div class="verw-kopf">
+      <button id="krZurueck" class="textknopf" type="button">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span>Zum Plan</span>
+      </button>
+    </div>
+    <p id="krInfo" class="such-info" role="status"></p>
+    <p id="krFehler" class="fehler" role="alert" hidden></p>
+    <div id="krBereich" class="et-bereich"></div>
+  </main>
+
   <!-- P7b-1 (361): Themen der eigenen Stunden (Schülerkonto) -->
   <main id="themen" class="verwaltung themen" hidden>
     <div class="verw-kopf">
@@ -1011,6 +1024,8 @@
     <button id="kbGruppenKnopf" class="menuepunkt" type="button" hidden>Meine Gruppen</button>
     <button id="haKnopf" class="menuepunkt" type="button" hidden>Hausaufgaben</button>
     <button id="thKnopf" class="menuepunkt" type="button" hidden>Themen</button>
+    <button id="krKnopf" class="menuepunkt" type="button" hidden>Krank melden</button>
+    <button id="elIchKnopf" class="menuepunkt" type="button" aria-haspopup="dialog" hidden>Meine Eltern …</button>
     <button id="etKindKnopf" class="menuepunkt" type="button" aria-haspopup="dialog" hidden>Kind hinzufügen</button>
     <button id="fzKnopf" class="menuepunkt" type="button" hidden>Klassenbuch</button>
     <button id="kontenKnopf" class="menuepunkt" type="button" hidden>Konten verwalten</button>
@@ -1265,6 +1280,22 @@
         <button id="etKindAbbrechen" class="textknopf" type="button">Abbrechen</button>
       </div>
     </form>
+  </dialog>
+
+  <!-- P7b-2 (154): Schülerkonto ab der Volljährigkeit – dürfen die Eltern weiter sehen? -->
+  <dialog id="elIchDialog" class="fenster" aria-labelledby="elIchTitel">
+    <h2 id="elIchTitel" class="karte-titel">Meine Eltern</h2>
+    <p id="elIchText" class="kleingedruckt ohne-einzug" role="status"></p>
+    <ul id="elIchKonten" class="k-liste et-liste et-konten"></ul>
+    <label id="elIchSchalterBox" class="schalter gross" hidden>
+      <input id="elIchSchalter" type="checkbox" />
+      <span>Meine Eltern dürfen weiter sehen, was die Schule für Eltern freigibt</span>
+    </label>
+    <p id="elIchFehler" class="fehler klein" role="alert" hidden></p>
+    <div class="knopfreihe">
+      <button id="elIchSpeichern" class="hauptknopf" type="button" hidden>Speichern</button>
+      <button id="elIchZu" class="textknopf" type="button">Schließen</button>
+    </div>
   </dialog>
 
   <!-- P6b (Entscheidungen 234, 235): Auskunft nach Art. 15 DSGVO – nur Admin -->

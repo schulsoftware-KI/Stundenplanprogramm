@@ -26,6 +26,8 @@ namespace VertretungApi.Controllers;
 //    POST api/auth/seed-konten             – Testkonten anlegen (X-Api-Key, nur Entwicklung); seit P7b-1 auch „eltern“
 //  P7b-1: optionen meldet „elternZugang“ (Link auf der Anmeldeseite), me für Schülerkonten „schueler“ (Hausaufgaben/Themen
 //  sichtbar). Elternkonten entstehen ohne Anmeldung über api/eltern/einrichten (ElternController).
+//  P7b-2: „schueler“ meldet dazu volljaehrig, krankmeldung (selbst) und eltern (Zahl der verknüpften Elternkonten); seed-konten
+//  legt dazu „sVoll“ an (der erste volljährige Pseudo-Schüler).
 //  Zweiter Faktor einrichten/ausschalten: ZweiterFaktorController (api/auth/zweiter-faktor).
 //
 //  Schritt 5: Gesperrte Konten können sich nicht anmelden. Konten mit Startpasswort bzw.
@@ -298,17 +300,31 @@ public class AuthController : ControllerBase
         schueler = await SchuelerSichtAsync()                                 // P7b-1 (361): nur Schülerkonten
     });
 
-    /// <summary>P7b-1 (361): Was das Schülerkonto sieht (Hausaufgaben, Themen – Schalter für Sek I bzw. Sek II); sonst null.</summary>
+    /// <summary>
+    /// P7b-1 (361): Was das Schülerkonto sieht (Hausaufgaben, Themen – Schalter für Sek I bzw. Sek II); sonst null.
+    /// P7b-2: volljährig (154), Krankmeldung selbst (Schalter der Karte „Schüler“), Zahl der verknüpften Elternkonten und ob die
+    /// Schule den Elternzugang anbietet (nur volljährig) – für die Einträge „Krank melden“ und „Meine Eltern …“ im Kontomenü.
+    /// </summary>
     private async Task<object?> SchuelerSichtAsync()
     {
         if (!User.IsInRole(Rollen.Schueler) || Rollen.BenutzerId(User) is not int id) return null;
         var sid = await _db.Benutzer.AsNoTracking().Where(b => b.Id == id).Select(b => b.SchuelerId).FirstOrDefaultAsync();
         if (sid is not int schuelerId) return null;
-        var stufe = await _db.Schueler.AsNoTracking().Where(x => x.Id == schuelerId).Select(x => x.Stufe).FirstOrDefaultAsync();
-        if (stufe == null) return null;
+        var s = await _db.Schueler.AsNoTracking().FirstOrDefaultAsync(x => x.Id == schuelerId);
+        if (s == null) return null;
         var sicht = await _einst.SchuelerAsync(_db);
-        bool sekII = FehlzeitenService.IstOberstufe(stufe);
-        return new { hausaufgaben = sicht.Hausaufgaben(sekII), themen = sicht.Themen(sekII) };
+        bool sekII = FehlzeitenService.IstOberstufe(s.Stufe);
+        bool volljaehrig = ElternService.Volljaehrig(s, KlassenbuchService.Heute());
+        int eltern = volljaehrig ? await _db.ElternVerknuepfungen.CountAsync(v => v.SchuelerId == s.Id) : 0;
+        // Korrektur K2 (Klicktest): „Meine Eltern …“ auch ohne verknüpftes Konto, solange die Schule den Elternzugang anbietet –
+        // sonst könnte ein volljähriges Kind nie zustimmen und die Leitung keinen Code erzeugen (409).
+        bool elternzugang = volljaehrig && (await _einst.ElternAsync(_db)).An;
+        return new
+        {
+            hausaufgaben = sicht.Hausaufgaben(sekII), themen = sicht.Themen(sekII),
+            volljaehrig, krankmeldung = volljaehrig && sicht.KrankmeldungVolljaehrig && !ElternService.IstAbgang(s), eltern,
+            elternzugang,
+        };
     }
 
     /// <summary>Meldet das eigene Konto auf allen Geräten ab (auch auf diesem).</summary>
@@ -410,15 +426,17 @@ public class AuthController : ControllerBase
             });
         }
 
-        // Pseudo-Schülerkonten: ein Schüler der Klasse 05A (Sek I) und einer der Q1 (Sek II).
+        // Pseudo-Schülerkonten: ein Schüler der Klasse 05A (Sek I) und einer der Q1 (Sek II); P7b-2: „sVoll“ – der erste
+        // volljährige Pseudo-Schüler (seed/pseudodaten macht den zweiten jeder Stufe der Sek II volljährig, den ersten nicht).
         var schuelerKonten = new (string Name, string Pw, string Gruppe)[]
         {
             ("s05A", "schueler123", "05A"),
             ("sQ1",  "schueler123", "Q1"),
+            ("sVoll", "schueler123", VolljaehrigGruppe),
         };
         foreach (var k in schuelerKonten)
         {
-            var s = await FindePseudoSchueler(k.Gruppe);
+            var s = k.Gruppe == VolljaehrigGruppe ? await FindeVolljaehrigenPseudoSchueler() : await FindePseudoSchueler(k.Gruppe);
             var konto = await _db.Benutzer.FirstOrDefaultAsync(b => b.Benutzername == k.Name);
             if (s == null)
             {
@@ -499,6 +517,18 @@ public class AuthController : ControllerBase
     }
 
     // -----------------------------------------------------------------
+
+    private const string VolljaehrigGruppe = "volljährig";
+
+    /// <summary>P7b-2: erster volljähriger Pseudo-Schüler mit Klasse bzw. Kurs (Testkonto „sVoll“).</summary>
+    private async Task<Schueler?> FindeVolljaehrigenPseudoSchueler()
+    {
+        var heute = KlassenbuchService.Heute();
+        return await _db.Schueler
+            .Where(s => s.IstPseudo && s.VolljaehrigAb != null && s.VolljaehrigAb <= heute && s.Zugehoerigkeiten.Any())
+            .OrderBy(s => s.Id)
+            .FirstOrDefaultAsync();
+    }
 
     /// <summary>Erster Pseudo-Schüler einer Klasse (z. B. "05A") bzw. einer Stufe (z. B. "Q1").</summary>
     private async Task<Schueler?> FindePseudoSchueler(string gruppe)

@@ -2137,3 +2137,31 @@ main.themen { max-width: 720px; }
 }
 .et-wert { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 700; overflow-wrap: anywhere; }
 .textknopf.gefahr { color: var(--rot); }
+
+/* =====================================================================
+   P7b-2 (153, 154, 362, 363): Krankmeldung in der App (Eltern, volljährige Schüler), Einträge zum Kind, „Meine Eltern“,
+   Hinweis „Für die Eltern sichtbar“ im Eintragsformular. Handy zuerst (320/390 px), Tippflächen ≥ 44 px.
+   ===================================================================== */
+.km-form { margin: 0; display: grid; gap: 2px; }
+.km-form .knopfreihe { margin-top: 10px; }
+.km-form .knopfreihe .hauptknopf { min-height: 44px; }
+.km-form .fehler { margin: 8px 0 0 0; }
+.km-form select.eingabe { min-height: 44px; }
+.km-hinweis { margin: 0; border-left: 4px solid var(--vertretung); line-height: 1.45; }
+.km-liste .ml-knoepfe .textknopf { min-height: 44px; }
+.et-text { white-space: pre-line; overflow-wrap: anywhere; color: var(--tinte); }
+.et-eintraege .k-rechts .marke { white-space: nowrap; }
+/* Fünf bzw. sechs Reiter der Eltern: ab 380 bis 640 px drei Spalten (darunter zwei, s. o.) */
+@media (min-width: 380px) and (max-width: 640px) {
+  .et-reiter:has(> :nth-child(5)) { grid-auto-flow: row; grid-template-columns: repeat(3, 1fr); }
+}
+@media (max-width: 379px) {
+  .et-reiter:has(> :nth-child(5)) { grid-auto-flow: row; grid-template-columns: repeat(2, 1fr); }
+}
+#elIchDialog .schalter { min-height: 44px; }
+#elIchDialog .knopfreihe .hauptknopf, #elIchDialog .knopfreihe .textknopf { min-height: 44px; }
+#elIchKonten { margin: 4px 0 8px 0; }
+#elIchKonten:empty { display: none; }
+.ke-eltern { margin: 4px 2px 0 2px; font-size: 0.85rem; color: var(--akzent); font-weight: 650; }
+.ke-eltern.aus { color: var(--leise); font-weight: 400; }
+

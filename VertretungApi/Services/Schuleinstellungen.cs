@@ -51,8 +51,13 @@ namespace VertretungApi.Services;
 //  Sek I/Sek II (Standard an = wie bisher, 24, 30, 70; Nutzer 30.11.2026 auch für die Themen). Karte „Eltern“ – Elternzugang
 //  an/aus (aus), was Eltern sehen je Bereich und Sek I/Sek II (aus; Hausaufgaben und Themen nur, wenn auch der Schalter für
 //  Schüler an ist), Konten je Kind (2), Gültigkeit der Codes (14 Tage), Codes durch das Sekretariat (aus). Gelesen über
-//  SchuelerAsync bzw. ElternAsync – nur aus dem Zwischenspeicher („16 neue Einstellung(en) angelegt“). P7b-2 ergänzt die
-//  Krankmeldung durch Eltern und die Einträge zum Kind.
+//  SchuelerAsync bzw. ElternAsync – nur aus dem Zwischenspeicher („16 neue Einstellung(en) angelegt“).
+//
+//  P7b-2 (153, 350, 362, 363; Nutzer 01.12.2026): Karte „Eltern“ – Einträge zum Kind je Sek I/Sek II und je Kategorie
+//  (sichtbar nur, was nach dem Einschalten verfasst wurde: „geändert am“ der Zeile, MerktEinschalten), Krankmeldung je Sek I/
+//  Sek II, „gilt als Entschuldigung“, „im Voraus“; Karte „Schüler“ – Volljährige melden sich selbst krank. Im Echtbetrieb
+//  lassen sich die Sek-II-Schalter der Eltern erst einschalten, wenn alle aktuellen Sek-II-Schüler „volljährig ab“ haben
+//  (351, EinstellungenController). „12 Einstellung(en) angelegt“.
 // =====================================================================
 
 public enum EinstellungsTyp { Text, Schuljahr, Datum, Zahl, Schalter }
@@ -115,6 +120,44 @@ public static class EinstellungsKatalog
     public const string ElternKontenJeKind = "Eltern.KontenJeKind";                      // P7b-1 (151)
     public const string ElternCodeTage = "Eltern.CodeTage";                              // P7b-1 (151)
     public const string ElternCodesSekretariat = "Eltern.CodesSekretariat";              // P7b-1 (358)
+    public const string ElternEintraegeSekI = "Eltern.EintraegeSekI";                    // P7b-2 (362)
+    public const string ElternEintraegeSekII = "Eltern.EintraegeSekII";
+    public const string ElternEintragLob = "Eltern.Eintrag.Lob";                         // P7b-2 (362, je Kategorie)
+    public const string ElternEintragHinweis = "Eltern.Eintrag.Hinweis";
+    public const string ElternEintragErmahnung = "Eltern.Eintrag.Ermahnung";
+    public const string ElternEintragHausaufgabe = "Eltern.Eintrag.HausaufgabeVergessen";
+    public const string ElternEintragMaterial = "Eltern.Eintrag.MaterialVergessen";
+    public const string ElternKrankmeldungSekI = "Eltern.KrankmeldungSekI";              // P7b-2 (153)
+    public const string ElternKrankmeldungSekII = "Eltern.KrankmeldungSekII";
+    public const string ElternEntschuldigung = "Eltern.GiltAlsEntschuldigung";           // P7b-2 (350)
+    public const string ElternImVoraus = "Eltern.ImVoraus";                              // P7b-2 (153)
+    public const string SchuelerKrankmeldung = "Schueler.KrankmeldungVolljaehrig";       // P7b-2 (Nutzer 01.12.2026)
+
+    /// <summary>
+    /// P7b-2 (362): Kategorien der Schülereinträge, die der Admin für Eltern freigeben kann (Vorkommnis gibt es nur als
+    /// Klasseneintrag – Eltern sehen nie Klasseneinträge).
+    /// </summary>
+    public static readonly IReadOnlyList<(KbEintragKategorie Kategorie, string Schluessel)> ElternEintragKategorien = new[]
+    {
+        (KbEintragKategorie.Lob, ElternEintragLob),
+        (KbEintragKategorie.Hinweis, ElternEintragHinweis),
+        (KbEintragKategorie.Ermahnung, ElternEintragErmahnung),
+        (KbEintragKategorie.HausaufgabeVergessen, ElternEintragHausaufgabe),
+        (KbEintragKategorie.MaterialVergessen, ElternEintragMaterial),
+    };
+
+    /// <summary>
+    /// P7b-2 (362): Bei diesen Schaltern ist „geändert am“ der Zeitpunkt des Einschaltens – Eltern sehen nur Einträge, die danach
+    /// verfasst wurden. Eine Änderung nur der DSB-Angaben verschiebt ihn nicht (EinstellungenController).
+    /// </summary>
+    public static bool MerktEinschalten(string schluessel)
+        => schluessel is ElternEintraegeSekI or ElternEintraegeSekII
+           || ElternEintragKategorien.Any(k => k.Schluessel == schluessel);
+
+    /// <summary>P7b-2 (351): Schalter der Eltern für Sek II – im Echtbetrieb erst, wenn „volljährig ab“ für alle bekannt ist.</summary>
+    public static bool ElternSekII(string schluessel)
+        => schluessel is ElternPlanSekII or ElternFehlzeitenSekII or ElternHausaufgabenSekII or ElternThemenSekII
+            or ElternEintraegeSekII or ElternKrankmeldungSekII;
 
     public const int MaxAbgestimmtMit = 120;
 
@@ -143,14 +186,18 @@ public static class EinstellungsKatalog
         new EinstellungsGruppe("schueler", "Schüler",
             "Was Schülerinnen und Schüler in der App sehen – getrennt für Sek I (Klassen 5–10) und Sek II (EF, Q1, Q2). Ihren " +
             "Plan und ihre Fehlzeiten sehen sie immer. Hausaufgaben erscheinen nur, wenn außerdem die Lehrkraft sie für den " +
-            "Unterricht sichtbar geschaltet hat. Ausschalten wirkt sofort (auch auf die Hausaufgaben- und Themenliste der Eltern)."),
+            "Unterricht sichtbar geschaltet hat. Ausschalten wirkt sofort (auch auf die Hausaufgaben- und Themenliste der Eltern). " +
+            "Volljährige können sich selbst krank melden, wenn der Schalter dafür an ist; ab der Volljährigkeit entscheiden sie im " +
+            "Kontomenü, ob ihre Eltern weiter sehen dürfen."),
         // P7b-1 (149–157, 254): Elternzugang
         new EinstellungsGruppe("eltern", "Eltern",
             "Eltern richten ihr Konto selbst mit einem Code ein, den die Klassenleitung bzw. Stufenkoordination (oder der Admin) " +
             "beim Kind ausgibt (Klassenbuch → Klassen → Schüler → „Elternzugang…“). Es werden keine Elterndaten aus SchILD " +
             "übernommen. Eltern sehen nur ihre verknüpften Kinder und nur die Bereiche, die hier für Sek I bzw. Sek II an sind – " +
-            "Hausaufgaben und Themen nur, wenn das Kind sie selbst sieht (Karte „Schüler“). Vor dem Echtbetrieb mit der bzw. dem " +
-            "Datenschutzbeauftragten abstimmen (auch Datenschutzhinweise für Eltern, private Geräte)."),
+            "Hausaufgaben und Themen nur, wenn das Kind sie selbst sieht (Karte „Schüler“). Krankmeldungen der Eltern erscheinen " +
+            "bei der Klassenleitung bzw. Stufenkoordination unter „Meldungen“. Ab „volljährig ab“ ruht der Zugang, außer das Kind " +
+            "erlaubt ihn weiter. Vor dem Echtbetrieb mit der bzw. dem Datenschutzbeauftragten abstimmen (auch " +
+            "Datenschutzhinweise für Eltern, private Geräte)."),
     };
 
     public static readonly IReadOnlyList<EinstellungsDef> Alle = new[]
@@ -201,7 +248,8 @@ public static class EinstellungsKatalog
             EinstellungsTyp.Zahl,
             "Das gesperrte Konto einer Schülerin bzw. eines Schülers mit Abgang laut SchILD wird gelöscht, wenn der " +
             "Abgang länger als so viele Tage zurückliegt. Der Schülerdatensatz und die Klassenbuchdaten bleiben. Ein " +
-            "wieder entsperrtes Konto bleibt. 0 = nicht löschen.",
+            "wieder entsperrtes Konto bleibt. Ebenso Elternkonten ohne Kind an der Schule (kein Kind verknüpft bzw. alle " +
+            "abgegangen), wenn Abgang, Verknüpfung, Anlegen und letzte Anmeldung alle länger zurückliegen. 0 = nicht löschen.",
             "0 (aus)", StandardWert: "0",
             DsbFrage: "Wie lange bleiben die Konten abgegangener Schülerinnen und Schüler bestehen?",
             Min: 0, Max: 3650, Einheit: "Tage", NullText: "aus", Loescht: true),
@@ -344,6 +392,15 @@ public static class EinstellungsKatalog
             "Wie oben, für EF, Q1 und Q2.",
             "an", StandardWert: "true",
             DsbFrage: "Dürfen Schülerinnen und Schüler der Sek II die Themen der Stunden sehen (auch Frage an die Personalvertretung)?"),
+        // P7b-2 (Nutzer 01.12.2026): Volljährige melden sich selbst krank – unabhängig vom Elternzugang
+        new EinstellungsDef(SchuelerKrankmeldung, "schueler", "Volljährige melden sich selbst krank", EinstellungsTyp.Schalter,
+            "An: Volljährige Schülerinnen und Schüler (Sek I und Sek II, nach „volljährig ab“ aus der Schülerverwaltung) melden sich " +
+            "in der App selbst krank (Kontomenü → „Krank melden“) – ab heute, höchstens so weit im Voraus wie die Eltern (Karte " +
+            "„Eltern“). Die Meldung erscheint bei der Klassenleitung bzw. Stufenkoordination unter „Meldungen“. Ob sie als " +
+            "Entschuldigung gilt, regelt „Krankmeldung in der App gilt als Entschuldigung“ (Karte „Eltern“).",
+            "aus", StandardWert: "false",
+            DsbFrage: "Dürfen volljährige Schülerinnen und Schüler sich in der App selbst krank melden (Benachrichtigung der " +
+                      "Schule nach § 43 Abs. 2 SchulG NRW)?"),
 
         // P7b-1 (149–157, 254, 358, 361): Eltern
         new EinstellungsDef(ElternAn, "eltern", "Elternzugang anbieten", EinstellungsTyp.Schalter,
@@ -388,6 +445,68 @@ public static class EinstellungsKatalog
             "Wie oben, für Kinder in EF, Q1 und Q2.",
             "aus", StandardWert: "false",
             DsbFrage: "Dürfen Eltern von Kindern der Sek II die Themen der Stunden sehen (auch Frage an die Personalvertretung)?"),
+        // P7b-2 (362, 363): Klassenbucheinträge zum Kind – Ausnahme zu 150; sichtbar erst ab dem Einschalten
+        new EinstellungsDef(ElternEintraegeSekI, "eltern", "Eltern sehen Einträge zum Kind (Sek I)", EinstellungsTyp.Schalter,
+            "Klassenbucheinträge über das Kind (Klassen 5–10) mit Datum, Stunde, Fach, Kategorie und Text – ohne Verfasserin bzw. " +
+            "Verfasser und ohne Änderungsverlauf. Nur die Kategorien, die unten an sind, und nur Einträge, die nach dem " +
+            "Einschalten geschrieben wurden (ältere bleiben verborgen). Klasseneinträge und Einträge über andere Kinder sehen " +
+            "Eltern nie. Lehrkräfte sehen im Eintragsformular „Für die Eltern sichtbar“. Ausschalten wirkt sofort.",
+            "aus", StandardWert: "false",
+            DsbFrage: "Dürfen Eltern von Kindern der Sek I Klassenbucheinträge über ihr Kind sehen (auch Frage an die " +
+                      "Personalvertretung)?"),
+        new EinstellungsDef(ElternEintraegeSekII, "eltern", "Eltern sehen Einträge zum Kind (Sek II)", EinstellungsTyp.Schalter,
+            "Wie oben, für Kinder in EF, Q1 und Q2.",
+            "aus", StandardWert: "false",
+            DsbFrage: "Dürfen Eltern von Kindern der Sek II Klassenbucheinträge über ihr Kind sehen (auch Frage an die " +
+                      "Personalvertretung)?"),
+        new EinstellungsDef(ElternEintragLob, "eltern", "Einträge für Eltern: „Lob“", EinstellungsTyp.Schalter,
+            "Eltern sehen Einträge dieser Kategorie (wenn „Einträge zum Kind“ für Sek I bzw. Sek II an ist) – ab dem Einschalten " +
+            "dieses Schalters; ältere Einträge dieser Kategorie bleiben verborgen.",
+            "aus", StandardWert: "false",
+            DsbFrage: "Dürfen Eltern Einträge der Kategorie „Lob“ sehen?"),
+        new EinstellungsDef(ElternEintragHinweis, "eltern", "Einträge für Eltern: „Hinweis“", EinstellungsTyp.Schalter,
+            "Wie oben, Kategorie „Hinweis“.",
+            "aus", StandardWert: "false",
+            DsbFrage: "Dürfen Eltern Einträge der Kategorie „Hinweis“ sehen?"),
+        new EinstellungsDef(ElternEintragErmahnung, "eltern", "Einträge für Eltern: „Ermahnung“", EinstellungsTyp.Schalter,
+            "Wie oben, Kategorie „Ermahnung“.",
+            "aus", StandardWert: "false",
+            DsbFrage: "Dürfen Eltern Einträge der Kategorie „Ermahnung“ sehen?"),
+        new EinstellungsDef(ElternEintragHausaufgabe, "eltern", "Einträge für Eltern: „Hausaufgabe vergessen“",
+            EinstellungsTyp.Schalter,
+            "Wie oben, Kategorie „Hausaufgabe vergessen“.",
+            "aus", StandardWert: "false",
+            DsbFrage: "Dürfen Eltern Einträge der Kategorie „Hausaufgabe vergessen“ sehen?"),
+        new EinstellungsDef(ElternEintragMaterial, "eltern", "Einträge für Eltern: „Material vergessen“", EinstellungsTyp.Schalter,
+            "Wie oben, Kategorie „Material vergessen“.",
+            "aus", StandardWert: "false",
+            DsbFrage: "Dürfen Eltern Einträge der Kategorie „Material vergessen“ sehen?"),
+        // P7b-2 (153, 350): Krankmeldung durch Eltern
+        new EinstellungsDef(ElternKrankmeldungSekI, "eltern", "Eltern melden ihr Kind krank (Sek I)", EinstellungsTyp.Schalter,
+            "An: Eltern von Kindern der Klassen 5–10 melden ihr Kind in der App krank (ab heute, ganzer Tag bzw. ab einer " +
+            "Stunde, höchstens „Krankmeldung im Voraus“). Die Meldung erscheint bei der Klassenleitung bzw. Stufenkoordination " +
+            "(Klassenbuch → „Meldungen“) und im Stundenblatt als „abgemeldet“ – wie eine Meldung des Sekretariats. Eltern sehen " +
+            "dazu die Meldungen ihres Kindes mit Stand. Zurücknehmen können sie eigene Meldungen am selben Tag.",
+            "aus", StandardWert: "false",
+            DsbFrage: "Gilt die Krankmeldung in der App als Benachrichtigung der Schule (§ 43 Abs. 2 SchulG NRW) – auch von " +
+                      "privaten Geräten?"),
+        new EinstellungsDef(ElternKrankmeldungSekII, "eltern", "Eltern melden ihr Kind krank (Sek II)", EinstellungsTyp.Schalter,
+            "Wie oben, für Kinder in EF, Q1 und Q2 (nach der Volljährigkeit nur, wenn das Kind es erlaubt).",
+            "aus", StandardWert: "false",
+            DsbFrage: "Gilt die Krankmeldung in der App für Kinder der Sek II als Benachrichtigung der Schule?"),
+        new EinstellungsDef(ElternEntschuldigung, "eltern", "Krankmeldung in der App gilt als Entschuldigung",
+            EinstellungsTyp.Schalter,
+            "An: Zu jeder Krankmeldung in der App (Eltern bzw. volljährige Schülerinnen und Schüler, Karte „Schüler“) entsteht " +
+            "gleich eine Entschuldigung (Grund Krankheit bzw. „ohne Angabe“) – nur für ganze Tage: Beginnt die Meldung erst mit " +
+            "einer späteren Stunde, bleibt der erste Tag offen. Wird die Meldung zurückgenommen, verschwindet auch diese " +
+            "Entschuldigung. Aus: Die Meldung ist nur die Benachrichtigung der Schule; entschuldigt wird wie bisher.",
+            "aus", StandardWert: "false",
+            DsbFrage: "Gilt die Krankmeldung in der App als schriftliche Mitteilung des Grundes (§ 43 Abs. 2 SchulG NRW)?"),
+        new EinstellungsDef(ElternImVoraus, "eltern", "Krankmeldung im Voraus höchstens", EinstellungsTyp.Zahl,
+            "So viele Schultage nach heute darf eine Krankmeldung in der App (Eltern bzw. volljährige Schüler) höchstens reichen " +
+            "(Wochenenden, Ferien und freie Tage laut Kalender zählen nicht). Sie beginnt frühestens heute. 0 = nur heute.",
+            "5 Schultage", StandardWert: "5",
+            Min: 0, Max: 20, Einheit: "Schultage", NullText: "nur heute"),
         new EinstellungsDef(ElternKontenJeKind, "eltern", "Elternkonten je Kind höchstens", EinstellungsTyp.Zahl,
             "So viele Elternkonten lassen sich mit einem Kind verknüpfen (z. B. je ein Konto für beide Sorgeberechtigten). Ist die " +
             "Zahl erreicht, gibt es keinen neuen Code, bis eine Verknüpfung getrennt ist.",
@@ -524,30 +643,59 @@ public static class EinstellungsKatalog
 /// <summary>P7a (254): Einstellungen des Sekretariats (An, Grenzen in Schultagen, „gilt als Entschuldigung“).</summary>
 public sealed record SekretariatWerte(bool An, int Rueckwirkend, int ImVoraus, bool GiltAlsEntschuldigung);
 
-/// <summary>P7b-1 (361): Was Schülerinnen und Schüler sehen – je Sek I/Sek II.</summary>
-public sealed record SchuelerSicht(bool HausaufgabenSekI, bool HausaufgabenSekII, bool ThemenSekI, bool ThemenSekII)
+/// <summary>P7b-1 (361): Was Schülerinnen und Schüler sehen – je Sek I/Sek II. P7b-2: Krankmeldung durch Volljährige.</summary>
+public sealed record SchuelerSicht(bool HausaufgabenSekI, bool HausaufgabenSekII, bool ThemenSekI, bool ThemenSekII,
+    bool KrankmeldungVolljaehrig = false)
 {
     public bool Hausaufgaben(bool sekII) => sekII ? HausaufgabenSekII : HausaufgabenSekI;
     public bool Themen(bool sekII) => sekII ? ThemenSekII : ThemenSekI;
 }
 
-/// <summary>Bereiche, die Eltern zu einem Kind sehen (P7b-1; P7b-2 ergänzt Krankmeldung und Einträge).</summary>
-public sealed record ElternBereiche(bool Plan, bool Fehlzeiten, bool Hausaufgaben, bool Themen)
+/// <summary>Bereiche, die Eltern zu einem Kind sehen (P7b-1; P7b-2: Einträge zum Kind, Krankmeldung).</summary>
+public sealed record ElternBereiche(bool Plan, bool Fehlzeiten, bool Hausaufgaben, bool Themen, bool Eintraege = false,
+    bool Krankmeldung = false)
 {
     public static readonly ElternBereiche Keine = new(false, false, false, false);
 }
 
-/// <summary>P7b-1 (149–157, 254, 358, 361): Einstellungen des Elternzugangs.</summary>
+/// <summary>
+/// P7b-2 (362): Welche Einträge zum Kind Eltern sehen – Zeitpunkt des Einschaltens je Sek I/Sek II und je Kategorie (UTC; null
+/// = aus). Sichtbar ist ein Schülereintrag, wenn er nach beiden Zeitpunkten verfasst wurde.
+/// </summary>
+public sealed record ElternEintragSicht(DateTime? SekIAb, DateTime? SekIIAb, IReadOnlyDictionary<KbEintragKategorie, DateTime> Kategorien)
+{
+    public static readonly ElternEintragSicht Keine = new(null, null, new Dictionary<KbEintragKategorie, DateTime>());
+
+    /// <summary>Ab wann Einträge dieser Kategorie für Eltern sichtbar sind (verfasst ab …) – null = nicht sichtbar.</summary>
+    public DateTime? Ab(bool sekII, KbEintragKategorie k)
+    {
+        var s = sekII ? SekIIAb : SekIAb;
+        if (s is not DateTime sek || !Kategorien.TryGetValue(k, out var kat)) return null;
+        return sek > kat ? sek : kat;
+    }
+
+    /// <summary>Kategorien, die Eltern eines Kindes der Sek I bzw. Sek II sehen (Hinweis „Für die Eltern sichtbar“, 363).</summary>
+    public IReadOnlyList<KbEintragKategorie> Sichtbar(bool sekII)
+        => (sekII ? SekIIAb : SekIAb) == null ? Array.Empty<KbEintragKategorie>() : Kategorien.Keys.OrderBy(k => k).ToList();
+}
+
+/// <summary>P7b-1 (149–157, 254, 358, 361), P7b-2 (153, 350, 362): Einstellungen des Elternzugangs.</summary>
 public sealed record ElternWerte(
     bool An, bool PlanSekI, bool PlanSekII, bool FehlzeitenSekI, bool FehlzeitenSekII, bool HausaufgabenSekI,
-    bool HausaufgabenSekII, bool ThemenSekI, bool ThemenSekII, int KontenJeKind, int CodeTage, bool CodesSekretariat)
+    bool HausaufgabenSekII, bool ThemenSekI, bool ThemenSekII, int KontenJeKind, int CodeTage, bool CodesSekretariat,
+    ElternEintragSicht? EintragSicht = null, bool KrankmeldungSekI = false, bool KrankmeldungSekII = false,
+    bool GiltAlsEntschuldigung = false, int ImVoraus = 5)
 {
+    public ElternEintragSicht Eintraege => EintragSicht ?? ElternEintragSicht.Keine;
+
     /// <summary>Was Eltern eines Kindes der Sek I bzw. Sek II sehen – Hausaufgaben und Themen höchstens, was das Kind sieht (150).</summary>
     public ElternBereiche Bereiche(bool sekII, SchuelerSicht kind) => !An ? ElternBereiche.Keine : new ElternBereiche(
         sekII ? PlanSekII : PlanSekI,
         sekII ? FehlzeitenSekII : FehlzeitenSekI,
         (sekII ? HausaufgabenSekII : HausaufgabenSekI) && kind.Hausaufgaben(sekII),
-        (sekII ? ThemenSekII : ThemenSekI) && kind.Themen(sekII));
+        (sekII ? ThemenSekII : ThemenSekI) && kind.Themen(sekII),
+        Eintraege.Sichtbar(sekII).Count > 0,
+        sekII ? KrankmeldungSekII : KrankmeldungSekI);
 }
 
 /// <summary>Aufgelöste Schulwerte – so, wie sie gerade gelten.</summary>
@@ -715,7 +863,8 @@ public sealed class Schuleinstellungen
         var z = await ZeilenAsync(db, ct);
         bool S(string k) => EinstellungsKatalog.AlsSchalter(Roh(z, k), true);
         return new SchuelerSicht(S(EinstellungsKatalog.SchuelerHausaufgabenSekI), S(EinstellungsKatalog.SchuelerHausaufgabenSekII),
-            S(EinstellungsKatalog.SchuelerThemenSekI), S(EinstellungsKatalog.SchuelerThemenSekII));
+            S(EinstellungsKatalog.SchuelerThemenSekI), S(EinstellungsKatalog.SchuelerThemenSekII),
+            EinstellungsKatalog.AlsSchalter(Roh(z, EinstellungsKatalog.SchuelerKrankmeldung), false));   // P7b-2 (Standard aus)
     }
 
     /// <summary>P7b-1 (149–157, 254): Einstellungen des Elternzugangs – nur aus dem Zwischenspeicher.</summary>
@@ -732,7 +881,19 @@ public sealed class Schuleinstellungen
             S(EinstellungsKatalog.ElternThemenSekI), S(EinstellungsKatalog.ElternThemenSekII),
             Math.Clamp(Z(EinstellungsKatalog.ElternKontenJeKind), 1, 4),
             Math.Clamp(Z(EinstellungsKatalog.ElternCodeTage), 1, 60),
-            S(EinstellungsKatalog.ElternCodesSekretariat));
+            S(EinstellungsKatalog.ElternCodesSekretariat),
+            new ElternEintragSicht(Ab(EinstellungsKatalog.ElternEintraegeSekI), Ab(EinstellungsKatalog.ElternEintraegeSekII),
+                EinstellungsKatalog.ElternEintragKategorien
+                    .Select(k => (k.Kategorie, Ab: Ab(k.Schluessel)))
+                    .Where(k => k.Ab != null)
+                    .ToDictionary(k => k.Kategorie, k => k.Ab!.Value)),
+            S(EinstellungsKatalog.ElternKrankmeldungSekI), S(EinstellungsKatalog.ElternKrankmeldungSekII),
+            S(EinstellungsKatalog.ElternEntschuldigung),
+            Math.Clamp(Z(EinstellungsKatalog.ElternImVoraus), 0, 20));
+
+        // P7b-2 (362): eingeschaltet seit (UTC, „geändert am“ der Zeile) – an, aber ohne Zeitpunkt zählt als aus
+        DateTime? Ab(string k) => S(k) && z.TryGetValue(k, out var zeile) && zeile.GeaendertAm is DateTime t
+            ? DateTime.SpecifyKind(t, DateTimeKind.Utc) : null;
     }
 
     public async Task<SchulWerte> LesenAsync(AppDbContext db, CancellationToken ct = default)

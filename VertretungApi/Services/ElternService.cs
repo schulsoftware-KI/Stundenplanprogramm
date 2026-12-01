@@ -32,6 +32,16 @@ namespace VertretungApi.Services;
 //  Leitung (155, 358): Klassenleitung bzw. Stufenkoordination des Kindes (Schuljahr von heute) und Admin geben Codes aus,
 //  sehen die verknüpften Konten, trennen Verknüpfungen und setzen Passwörter von Elternkonten zurück; das Sekretariat gibt
 //  Codes nur mit „Sekretariat gibt Codes aus“ aus (und sieht nur die Zahl der Verknüpfungen). Kontenprotokoll ohne Codes.
+//
+//  P7b-2 (153, 154, 351, 362; Nutzer 01.12.2026):
+//  - Volljährigkeit: Ab „volljährig ab“ ruht der Zugang, außer das Kind schaltet „Meine Eltern dürfen weiter sehen“ ein
+//    (api/eltern/ich, nur volljährig, widerrufbar, Kontenprotokoll). Bei echten Sek-II-Schülern ohne „volljährig ab“ ist das
+//    Alter unbekannt – der Zugang ruht ebenso (351), die Sek-II-Schalter der Eltern lassen sich dann nicht einschalten.
+//  - Einträge zum Kind (362): nur Schülereinträge des Kindes in freigegebenen Kategorien, verfasst nach dem Einschalten,
+//    ohne Verfasser und Verlauf; nicht aus abgeschlossenen Schuljahren (wie die Fehlzeiten, 216).
+//  - Krankmeldung durch Eltern: Services/MeldungService.cs (EintragenAppAsync usw.).
+//  - Ein eingelöster Code bleibt, solange seine Verknüpfung besteht (Auskunft: wer den Zugang ausgegeben hat); abgelaufene
+//    Codes und solche ohne Verknüpfung räumt der Aufräumdienst täglich weg (Services/Aufraeumdienst.cs).
 // =====================================================================
 
 public static class ElternService
@@ -41,10 +51,17 @@ public static class ElternService
     public const string KindNichtText = "Kind nicht gefunden.";
     public const string BereichText = "Diesen Bereich hat die Schule für Eltern nicht freigegeben.";
     public const string VolljaehrigText = "Für dieses Kind ist der Zugang beendet (volljährig).";
+    public const string AlterUnbekanntText =
+        "Für dieses Kind ist der Zugang zurzeit gesperrt, weil die Schule das Alter noch nicht übernommen hat.";
     public const string AbgangText = "Für dieses Kind ist der Zugang beendet (nicht mehr an der Schule).";
     public const string LeitungText =
         "Den Elternzugang eines Kindes verwalten die Klassenleitung bzw. Stufenkoordination des Kindes und die Verwaltung.";
     public const string SekretariatText = "Codes für Eltern gibt das Sekretariat nur aus, wenn der Admin es eingeschaltet hat.";
+    public const string KeinSchuelerText = "Mit diesem Konto ist keine Schülerin bzw. kein Schüler verknüpft.";
+    public const string SelbstAusText =
+        "Krankmeldungen in der App sind für volljährige Schülerinnen und Schüler nicht eingeschaltet – bitte wie bisher melden.";
+    public const string SelbstMinderjaehrigText =
+        "Selbst krank melden können sich in der App nur volljährige Schülerinnen und Schüler – sonst melden dich deine Eltern.";
 
     /// <summary>Bereich der Login-Bremse für Codes (LoginBremse, P6a 230).</summary>
     public const string BremsBereich = "elterncode";
@@ -98,9 +115,21 @@ public static class ElternService
 
     public static bool SekII(Schueler s) => FehlzeitenService.IstOberstufe(s.Stufe);
 
-    /// <summary>154: Ab „volljährig ab“ ruht der Elternzugang – außer das Kind hat zugestimmt (Schalter mit P7b-2).</summary>
+    /// <summary>154: volljährig laut „volljährig ab“ (unbekannt = nein).</summary>
+    public static bool Volljaehrig(Schueler s, DateOnly heute) => s.VolljaehrigAb is DateOnly v && heute >= v;
+
+    /// <summary>351: echter Schüler der Sek II ohne „volljährig ab“ – das Alter ist unbekannt (bis der Import es mitbringt).</summary>
+    public static bool AlterUnbekannt(Schueler s) => s.VolljaehrigAb == null && !s.IstPseudo && SekII(s);
+
+    /// <summary>
+    /// 154: Ab „volljährig ab“ ruht der Elternzugang – außer das Kind hat zugestimmt („Meine Eltern dürfen weiter sehen“).
+    /// P7b-2 (351): ebenso bei unbekanntem Alter in der Sek II.
+    /// </summary>
     public static bool Ruht(Schueler s, DateOnly heute)
-        => s.VolljaehrigAb is DateOnly v && heute >= v && !s.ElternNachVolljaehrigkeit;
+        => !s.ElternNachVolljaehrigkeit && (Volljaehrig(s, heute) || AlterUnbekannt(s));
+
+    /// <summary>Text, wenn der Zugang ruht (volljährig bzw. Alter unbekannt).</summary>
+    public static string RuhtText(Schueler s) => AlterUnbekannt(s) ? AlterUnbekanntText : VolljaehrigText;
 
     /// <summary>Ergebnis der Prüfung „darf dieses Elternkonto dieses Kind sehen?“.</summary>
     public sealed record KindZugriff(int Status, string? Fehler, Schueler? Schueler, bool SekII, ElternBereiche Bereiche)
@@ -121,7 +150,7 @@ public static class ElternService
         var s = verknuepft ? await db.Schueler.AsNoTracking().FirstOrDefaultAsync(x => x.Id == schuelerId) : null;
         if (s == null) return new KindZugriff(404, KindNichtText, null, false, ElternBereiche.Keine);
         if (IstAbgang(s)) return new KindZugriff(404, AbgangText, null, false, ElternBereiche.Keine);
-        if (Ruht(s, KlassenbuchService.Heute())) return new KindZugriff(404, VolljaehrigText, null, false, ElternBereiche.Keine);
+        if (Ruht(s, KlassenbuchService.Heute())) return new KindZugriff(404, RuhtText(s), null, false, ElternBereiche.Keine);
         bool sekII = SekII(s);
         return new KindZugriff(200, null, s, sekII, w.Bereiche(sekII, await einst.SchuelerAsync(db)));
     }
@@ -143,7 +172,7 @@ public static class ElternService
             bool sekII = SekII(s);
             string zugang = IstAbgang(s) ? "abgang" : Ruht(s, heute) ? "volljaehrig" : "ok";
             liste.Add(new ElternKindDto(s.Id, s.Vorname, s.Nachname, klasse ?? s.Stufe, sekII ? "II" : "I", zugang,
-                zugang == "abgang" ? AbgangText : zugang == "volljaehrig" ? VolljaehrigText : null,
+                zugang == "abgang" ? AbgangText : zugang == "volljaehrig" ? RuhtText(s) : null,
                 zugang == "ok" ? w.Bereiche(sekII, sicht) : ElternBereiche.Keine));
         }
         string? hinweis = liste.Count == 0
@@ -173,7 +202,7 @@ public static class ElternService
     /// <summary>Grenze „Elternkonten je Kind“ bzw. Volljährigkeit – nach einem gültigen Code (Text für Eltern, „Sie“).</summary>
     private static async Task<KbErgebnis?> KindSperreAsync(AppDbContext db, ElternWerte w, Schueler s)
     {
-        if (Ruht(s, KlassenbuchService.Heute())) return new KbErgebnis(409, VolljaehrigText);
+        if (Ruht(s, KlassenbuchService.Heute())) return new KbErgebnis(409, RuhtText(s));
         int n = await db.ElternVerknuepfungen.CountAsync(v => v.SchuelerId == s.Id);
         if (n >= w.KontenJeKind)
             return new KbErgebnis(409, $"Mit diesem Kind sind schon {n} Elternkonten verknüpft (mehr sind nicht möglich). " +
@@ -344,10 +373,17 @@ public static class ElternService
             .Select(c => new ElternOffenerCodeDto(c.ErstelltAm, c.ErstelltVon, c.GueltigBis))
             .FirstOrDefaultAsync();
         string? hinweis = CodeSperre(w, s, konten.Count);
+        // P7b-2 (154): Volljährigkeit und Zustimmung – nicht für das Sekretariat
+        var heute = KlassenbuchService.Heute();
         return new SchuelerErgebnis(KbErgebnis.Ok, new ElternSchuelerDto(
             s.Id, s.Vorname, s.Nachname, klasse ?? s.Stufe, SekII(s) ? "II" : "I", konten.Count, w.KontenJeKind,
             sekretariat ? Array.Empty<ElternKontoKurzDto>() : konten, offen, hinweis == null, leitung && !sekretariat, w.An,
-            w.CodeTage, hinweis));
+            w.CodeTage, hinweis,
+            sekretariat ? null : s.VolljaehrigAb,
+            !sekretariat && Volljaehrig(s, heute),
+            !sekretariat && s.ElternNachVolljaehrigkeit,
+            sekretariat ? null : s.ElternZustimmungAm,
+            !sekretariat && AlterUnbekannt(s)));
     }
 
     /// <summary>Warum kein Code möglich ist – null = möglich.</summary>
@@ -355,7 +391,10 @@ public static class ElternService
     {
         if (!w.An) return AusText + " Codes gibt es erst, wenn der Admin ihn einschaltet (Einstellungen → Eltern).";
         if (IstAbgang(s)) return "Die Schülerin bzw. der Schüler ist abgegangen – kein neuer Code.";
-        if (Ruht(s, KlassenbuchService.Heute())) return "Die Schülerin bzw. der Schüler ist volljährig – kein neuer Code.";
+        if (Ruht(s, KlassenbuchService.Heute()))
+            return AlterUnbekannt(s)
+                ? "Für die Schülerin bzw. den Schüler fehlt „volljährig ab“ aus der Schülerverwaltung – kein Code für die Sek II."
+                : "Die Schülerin bzw. der Schüler ist volljährig und hat dem Elternzugang nicht zugestimmt – kein neuer Code.";
         if (verknuepft >= w.KontenJeKind)
             return $"Es sind schon {verknuepft} von {w.KontenJeKind} Elternkonten verknüpft – für einen neuen Code erst eine " +
                    "Verknüpfung trennen.";
@@ -434,6 +473,9 @@ public static class ElternService
         var (v, konto, fehler) = await VerknuepfungAsync(db, einst, u, id);
         if (fehler != null) return fehler;
         db.ElternVerknuepfungen.Remove(v!);
+        // P7b-2: Der eingelöste Code gehörte zu dieser Verknüpfung – er wird nicht mehr gebraucht.
+        if (v!.UeberCodeId is int codeId)
+            db.ElternCodes.RemoveRange(db.ElternCodes.Where(c => c.Id == codeId && c.EingeloestAm != null));
         KontenService.Protokoll(db, u.Name, KontenService.Aktion.ElternGetrennt, konto!, $"Schüler-Id {v!.SchuelerId}");
         await db.SaveChangesAsync();
         return new KbErgebnis(200, Meldung: $"Verknüpfung mit „{konto!.Benutzername}“ getrennt – das Konto sieht dieses Kind nicht mehr.");
@@ -456,5 +498,125 @@ public static class ElternService
         return (KbErgebnis.Ok, new ElternStartPasswortDto(konto.Benutzername, pw,
             $"Neues Startpasswort für „{konto.Benutzername}“ – nur jetzt sichtbar. Beim Anmelden muss ein eigenes Passwort " +
             "festgelegt werden."));
+    }
+
+    // =================================================================
+    //  P7b-2 (351): Alter unbekannt
+    // =================================================================
+
+    /// <summary>Aktuelle echte Schüler der Sek II ohne „volljährig ab“ (kein Abgang) – Sperre der Sek-II-Schalter (351).</summary>
+    public static async Task<int> VolljaehrigUnbekanntAsync(AppDbContext db)
+    {
+        var stufen = await db.Schueler.AsNoTracking()
+            .Where(s => !s.IstPseudo && s.VolljaehrigAb == null && (s.Status == null || s.Status.ToLower() != "abgang"))
+            .Select(s => s.Stufe)
+            .ToListAsync();
+        return stufen.Count(FehlzeitenService.IstOberstufe);
+    }
+
+    // =================================================================
+    //  P7b-2 (154): „Meine Eltern dürfen weiter sehen“ im Schülerkonto
+    // =================================================================
+
+    /// <summary>Schülerkonto → Schüler (null: kein Schülerkonto bzw. nicht verknüpft).</summary>
+    private static async Task<(Benutzer? Konto, Schueler? S)> SchuelerKontoAsync(AppDbContext db, int kontoId, bool verfolgen)
+    {
+        var konto = await db.Benutzer.FirstOrDefaultAsync(b => b.Id == kontoId && b.Rolle == BenutzerRolle.Schueler);
+        if (konto?.SchuelerId is not int sid) return (konto, null);
+        var q = verfolgen ? db.Schueler : db.Schueler.AsNoTracking();
+        return (konto, await q.FirstOrDefaultAsync(x => x.Id == sid));
+    }
+
+    /// <summary>GET api/eltern/ich: Volljährigkeit, verknüpfte Elternkonten, Zustimmung.</summary>
+    public static async Task<ElternIchDto?> IchAsync(AppDbContext db, Schuleinstellungen einst, int kontoId)
+    {
+        var (_, s) = await SchuelerKontoAsync(db, kontoId, false);
+        if (s == null) return null;
+        var w = await einst.ElternAsync(db);
+        bool voll = Volljaehrig(s, KlassenbuchService.Heute());
+        var konten = await db.ElternVerknuepfungen.AsNoTracking()
+            .Where(v => v.SchuelerId == s.Id)
+            .OrderBy(v => v.Seit).ThenBy(v => v.Id)
+            .Select(v => new ElternKontoNameDto(v.ElternKonto!.Benutzername, v.Seit))
+            .ToListAsync();
+        string text = !voll
+            ? "Solange du minderjährig bist, sehen verknüpfte Elternkonten, was die Schule für Eltern freigibt."
+            : konten.Count == 0
+                ? "Mit deinem Schülerkonto ist kein Elternkonto verknüpft." + (!w.An ? ""
+                    : s.ElternNachVolljaehrigkeit
+                        ? " Du hast erlaubt, dass deine Eltern sehen, was die Schule für Eltern freigibt – mit einem Code der " +
+                          "Klassenleitung bzw. Stufenkoordination können sie ihr Konto einrichten."
+                        : " Sollen deine Eltern einen Zugang bekommen, erlaube es hier – erst dann kann die Klassenleitung bzw. " +
+                          "Stufenkoordination einen Code für sie erzeugen.")
+                : s.ElternNachVolljaehrigkeit
+                    ? "Deine Eltern dürfen weiter sehen, was die Schule für Eltern freigibt – du kannst das jederzeit ausschalten."
+                    : "Du bist volljährig: Deine Eltern sehen nichts mehr, außer du erlaubst es hier.";
+        return new ElternIchDto(voll, s.VolljaehrigAb, s.ElternNachVolljaehrigkeit, s.ElternZustimmungAm, konten, w.An, voll, text);
+    }
+
+    /// <summary>
+    /// P7b-2: Darf sich dieses Schülerkonto selbst krank melden? (Schalter der Karte „Schüler“, volljährig, kein Abgang) –
+    /// sonst 403 mit Text bzw. 404 ohne Schüler.
+    /// </summary>
+    public static async Task<(Schueler? S, ElternWerte? W, KbErgebnis? Fehler)> SelbstAsync(AppDbContext db,
+        Schuleinstellungen einst, int kontoId)
+    {
+        var (_, s) = await SchuelerKontoAsync(db, kontoId, false);
+        if (s == null) return (null, null, new KbErgebnis(404, KeinSchuelerText));
+        if (!(await einst.SchuelerAsync(db)).KrankmeldungVolljaehrig) return (null, null, new KbErgebnis(403, SelbstAusText));
+        if (IstAbgang(s)) return (null, null, new KbErgebnis(403, "Du bist nicht mehr an der Schule."));
+        if (!Volljaehrig(s, KlassenbuchService.Heute())) return (null, null, new KbErgebnis(403, SelbstMinderjaehrigText));
+        return (s, await einst.ElternAsync(db), null);
+    }
+
+    /// <summary>POST api/eltern/ich/zustimmung { an } – nur volljährig; Kontenprotokoll am Schülerkonto.</summary>
+    public static async Task<KbErgebnis> ZustimmungAsync(AppDbContext db, int kontoId, bool an)
+    {
+        var (konto, s) = await SchuelerKontoAsync(db, kontoId, true);
+        if (konto == null || s == null) return new KbErgebnis(404, "Mit diesem Konto ist keine Schülerin bzw. kein Schüler verknüpft.");
+        if (!Volljaehrig(s, KlassenbuchService.Heute()))
+            return new KbErgebnis(403, "Das kannst du erst ab deiner Volljährigkeit selbst entscheiden.");
+        if (s.ElternNachVolljaehrigkeit == an)
+            return new KbErgebnis(200, Meldung: an ? "Deine Eltern dürfen schon weiter sehen." : "Deine Eltern sehen schon nichts mehr.");
+        s.ElternNachVolljaehrigkeit = an;
+        s.ElternZustimmungAm = an ? DateTime.UtcNow : null;
+        KontenService.Protokoll(db, konto.Benutzername, KontenService.Aktion.ElternZustimmung, konto,
+            an ? "Eltern dürfen weiter sehen: an" : "Eltern dürfen weiter sehen: aus");
+        await db.SaveChangesAsync();
+        return new KbErgebnis(200, Meldung: an
+            ? "Gespeichert – deine Eltern sehen wieder, was die Schule für Eltern freigibt."
+            : "Gespeichert – deine Eltern sehen ab jetzt nichts mehr.");
+    }
+
+    // =================================================================
+    //  P7b-2 (362): Einträge zum Kind
+    // =================================================================
+
+    /// <summary>
+    /// Schülereinträge des Kindes, die Eltern sehen: Kategorie freigegeben (Sek I bzw. Sek II), verfasst nach dem Einschalten,
+    /// nicht aus einem abgeschlossenen Schuljahr. Neueste oben – ohne Verfasser und Verlauf.
+    /// </summary>
+    public static async Task<ElternEintraegeDto> EintraegeAsync(AppDbContext db, ElternWerte w, Schueler s, bool sekII)
+    {
+        var sicht = w.Eintraege;
+        var kategorien = sicht.Sichtbar(sekII);
+        var gesperrt = await SchuljahrRechte.AbgeschlosseneAsync(db);
+        var kat = kategorien.ToArray();
+        var roh = kat.Length == 0 ? new List<KlassenbuchEintrag>()
+            : await db.KlassenbuchEintraege.AsNoTracking()
+                .Where(e => e.SchuelerId == s.Id && e.Art == KbEintragArt.Schueler && kat.Contains(e.Kategorie))
+                .ToListAsync();
+        var liste = roh
+            .Where(e => !gesperrt.Contains(e.Schuljahr)
+                        && sicht.Ab(sekII, e.Kategorie) is DateTime ab
+                        && DateTime.SpecifyKind(e.VerfasstAm, DateTimeKind.Utc) >= ab)
+            .OrderByDescending(e => e.Datum).ThenByDescending(e => e.Stunde ?? 0).ThenByDescending(e => e.Id)
+            .Select(e => new ElternEintragDto(e.Datum, e.Stunde, string.IsNullOrWhiteSpace(e.Fach) ? null : e.Fach,
+                e.Kategorie.ToString(), KlassenbuchEintragService.KategorieText(e.Kategorie), e.Text))
+            .ToList();
+        string text = "Einträge der Lehrkräfte über Ihr Kind in " + (kategorien.Count == 1 ? "der Kategorie " : "den Kategorien ") +
+                      string.Join(", ", kategorien.Select(k => $"„{KlassenbuchEintragService.KategorieText(k)}“")) +
+                      " – nur solche, die geschrieben wurden, seit die Schule sie für Eltern freigegeben hat.";
+        return new ElternEintraegeDto(liste, kategorien.Select(k => k.ToString()).ToList(), text);
     }
 }

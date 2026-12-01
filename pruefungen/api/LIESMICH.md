@@ -44,6 +44,7 @@ Schalter:
    P7a: Danach schaltet der admin das **Sekretariat** ein (`Sekretariat.An` an, `Sekretariat.FaktorPflicht` aus – Standard ist
    aus bzw. an; nur die Wegwerf-Datenbank). P7b-1: ebenso den **Elternzugang** (`Eltern.An`; Plan Sek I und II, Fehlzeiten nur
    Sek I, Hausaufgaben Sek I und II, Themen nur Sek I – so unterscheiden sich Sek I und Sek II; „Sekretariat gibt Codes aus“ bleibt aus).
+   P7b-2: dazu Krankmeldung nur Sek I und Einträge zum Kind nur Sek I mit der Kategorie Hinweis.
 6. **Vollständigkeit:** `/openapi/v1.json` gegen `TS_rechte.csv` – ein Aufruf ohne Zeile („neuer Aufruf ohne Rechtezeile“) und eine
    Zeile ohne Aufruf (auch in `TS_objekte.csv`, „passt zu keinem Aufruf“) sind FEHL.
 7. Tor-Tabelle, 8. `PB-1a.ps1` gegen die Wegwerf-API.
@@ -52,6 +53,10 @@ Schalter:
    Stundenblätter am Testdatum (wer fehlt, Thema, Hausaufgabe `TS-HA-05A`/`TS-HA-07A`/`TS-HA-Q1`) und eine Entschuldigung.
    P7a: drei **Fehlmeldungen** (heute, ganzer Tag): `sek` für s05A, `admin` für den ersten Schüler der 07A, `koQ1` für sQ1.
    P7b-1: prüft, dass `eltern` genau mit den Kindern von s05A und sQ1 verknüpft ist, und merkt sich die Verknüpfungen.
+   P7b-2: Einträge (L1: Hinweis und Lob für das Kind von s05A, Ermahnung für einen anderen, Klasseneintrag; koQ1: Hinweis für das
+   Kind von sQ1), eine Fehlmeldung des admin für morgen (`{meldung_kind}`) und die Anmeldung des volljährigen Testkontos **sVoll**
+   (`TS_daten.json`, `zugaenge.schueler_voll` – kein Zugang der Tabellen; `seed/pseudodaten` macht den zweiten Schüler jeder Stufe
+   der Sek II volljährig, den ersten nicht).
 10. Objekt-Tabelle: **zuerst alle lesenden Zeilen, dann die schreibenden** (PUT/POST) in der Reihenfolge der Datei.
 11. **Sonderzustände:** gesperrtes Konto (Klassenleitung bzw. Stufenkoordination sperrt und entsperrt ein Schülerkonto ihrer
     Zuständigkeit; altes Token ungültig, Anmeldung 401 bzw. 403), Faktor-Pflicht für Lehrkräfte (an, prüfen, aus).
@@ -64,6 +69,11 @@ Schalter:
     Passwort zurücksetzen (altes Token und Passwort ungültig, Startpasswort sperrt), Trennen (Konto bleibt), Konto löschen
     (Verknüpfung weg), Schalter (Elternzugang aus/an, Plan Sek I, was Schüler sehen – Eltern nie mehr als das Kind, Codes des
     Sekretariats), Leseprotokoll, zuletzt die **Login-Bremse** für Codes (429; die Anmeldung mit Passwort bleibt frei).
+    P7b-2 (vor dem Elternzugang): Krankmeldung der Eltern mit „gilt als Entschuldigung“ (Vermerk, Quelle bei der KL, „abgemeldet“
+    im Stundenblatt, Rücknahme nimmt die Entschuldigung mit), Bereich aus; Einträge **sichtbar ab dem Einschalten** (Kategorie und
+    Sek aus/an verbergen ältere, Abstimmung allein verschiebt nichts, Klasseneinträge nie); Leseprotokoll; sVoll: selbst krank
+    melden (Schalter, minderjährig 403, doppelt 409, fremde Meldung 404, Rücknahme), Zustimmung (ohne kein Code, mit Code und
+    Plan, Widerruf → 404 und „ruht“, Kontenprotokoll); Auskunft eines Elternkontos und des Kindes (PDF).
     Danach API beenden, Bericht schreiben.
 
 Bericht: `C:\Vertretung\TS\bericht_<Datum_Uhrzeit>.csv` – je Zeile und Zugang Teil, Soll, Ist, OK/FEHL; bei FEHL die ersten
@@ -162,7 +172,8 @@ Lehrkraft in der Klasse der KL), `…_fremd` (fremde Klasse), `…_stufe` (Kurs 
 `{schueler2}`, `{schueler_fremd}`, `{schueler_stufe}` (sQ1), `{konto}`, `{konto_fremd}` (s07A), `{konto_stufe}`, `{fz}`, `{fz_fremd}`,
 `{fz_stufe}` (Fehlstunden am Testdatum), P7a `{meldung}`, `{meldung_fremd}`, `{meldung_stufe}` (Fehlmeldungen) und `{schueler_q}`
 (Vor- und Nachname von s05A für die Suche), P7b-1 `{kind}` (Kind von s05A), `{kind_stufe}` (Kind von sQ1), `{kind_fremd}` (erster
-Schüler der 07A, nicht verknüpft), `{verkn}`/`{verkn_stufe}` (Verknüpfungen von `eltern`), `{konto_eltern}`; je Zugang `{ich}`
+Schüler der 07A, nicht verknüpft), `{verkn}`/`{verkn_stufe}` (Verknüpfungen von `eltern`), `{konto_eltern}`, P7b-2
+`{meldung_kind}` (Meldung des admin für das Kind von s05A, morgen); je Zugang `{ich}`
 (Kürzel; Sekretariat und Eltern: L1), `{zust}` (Zuständigkeit), `{ich_schueler}`.
 
 **`ort`:** `beide` = auch gegen den Testserver (nur GET, nur Platzhalter, die es dort gibt) · `lokal` = nur Wegwerf-API (feste Texte
@@ -183,4 +194,6 @@ und Anzahlen, Stufe, schreibende Zeilen). Schreibende Zeilen laufen nach allen l
 ## Grenzen
 
 Nicht abgedeckt: Aussehen, Handy, PDFs im Detail (nur Art und Recht), Desktop (WPF), Firefox; `AdminNurSchule` (bräuchte einen
-zweiten Start der Wegwerf-API, bisher von Hand geprüft: PB-E-Korrektur §5).
+zweiten Start der Wegwerf-API, bisher von Hand geprüft: PB-E-Korrektur §5). P7b-2: das tägliche Aufräumen (Codes, Elternkonten
+ohne Kind – Zeitstempel der echten Uhr gegen das Testdatum), „Rücknahme nur am selben Tag“ (echte Uhr) und die Sperre der
+Sek-II-Schalter im Echtbetrieb (351; die Wegwerf-API hat nur Pseudodaten).

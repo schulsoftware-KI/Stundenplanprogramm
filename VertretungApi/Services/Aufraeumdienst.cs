@@ -32,10 +32,18 @@ namespace VertretungApi.Services;
 //  P6b (Entscheidung 233): das Leseprotokoll ebenfalls (nach dem Tag des Eintrags).
 //  P5c-2 (241, 266): Ganze Schuljahre löscht der Aufräumdienst nie – die Frist „Klassenbuchdaten ganzer Schuljahre
 //  behalten“ gibt nur den Knopf im Jahresablauf frei (Services/JahresablaufLoeschen.cs).
+//  P7b-2 (155, 157, 357; Nutzer 01.12.2026):
+//    - Elterncodes: abgelaufene, nicht eingelöste löschen; eingelöste bleiben, solange ihre Verknüpfung besteht (Auskunft:
+//      wer den Zugang ausgegeben hat) – danach weg. Ohne eigene Frist, Zahl im Protokoll der Einstellungen („Code gültig“).
+//    - Elternkonten ohne Kind an der Schule (kein Kind verknüpft bzw. alle abgegangen; ein ruhender Zugang wegen
+//      Volljährigkeit zählt als Kind) unter der Frist „Konten abgegangener Schüler“: gelöscht, wenn der späteste Zeitpunkt
+//      von Abgang der Kinder, Verknüpfung, Anlegen und letzter Anmeldung länger als die Frist zurückliegt (ohne Migration
+//      weiß die API nicht, seit wann ein Konto kein Kind mehr hat). Je Konto ein Eintrag im Kontenprotokoll.
 // =====================================================================
 
 public sealed record AufraeumErgebnis(int Kontenprotokoll, int Downloads, int Einstellungsprotokoll, int Eintraege,
-    int SchildProtokolle = 0, int Gruende = 0, int Konten = 0, int Anmeldungen = 0, int Ansichten = 0)
+    int SchildProtokolle = 0, int Gruende = 0, int Konten = 0, int Anmeldungen = 0, int Ansichten = 0, int ElternKonten = 0,
+    int Codes = 0)
 {
     public int Protokolle => Kontenprotokoll + Downloads + Einstellungsprotokoll + SchildProtokolle + Anmeldungen + Ansichten;
 }
@@ -54,7 +62,7 @@ public static class Aufraeumen
     public static AufraeumErgebnis Ausfuehren(AppDbContext db, SchulWerte w, ILogger log)
     {
         int konten = 0, downloads = 0, einstellungen = 0, schild = 0, eintraege = 0, gruende = 0, kontenAbgang = 0, anmeldungen = 0;
-        int ansichten = 0;
+        int ansichten = 0, elternKonten = 0, codes = 0;
         var heute = KlassenbuchService.Heute();
         try
         {
@@ -93,6 +101,22 @@ public static class Aufraeumen
         {
             log.LogWarning(ex, "Konten abgegangener Schüler konnten nicht gelöscht werden.");
         }
+        try
+        {
+            elternKonten = ElternKontenAufraeumen(db, w.AbgangKontenLoeschenNachTagen, heute);   // P7b-2 (357)
+        }
+        catch (Exception ex)
+        {
+            log.LogWarning(ex, "Elternkonten ohne Kind konnten nicht gelöscht werden.");
+        }
+        try
+        {
+            codes = ElternCodesAufraeumen(db);   // P7b-2 (157)
+        }
+        catch (Exception ex)
+        {
+            log.LogWarning(ex, "Alte Elterncodes konnten nicht gelöscht werden.");
+        }
 
         if (konten > 0) log.LogInformation("{Anzahl} alte Protokolleinträge gelöscht.", konten);
         if (downloads > 0) log.LogInformation("{Anzahl} alte Einträge im Download-Protokoll gelöscht.", downloads);
@@ -103,6 +127,8 @@ public static class Aufraeumen
         if (eintraege > 0) log.LogInformation("{Anzahl} Klassenbucheinträge nach Ablauf der Frist gelöscht.", eintraege);
         if (gruende > 0) log.LogInformation("Abwesenheitsgründe in {Anzahl} Vertretungen nach Ablauf der Frist gelöscht.", gruende);
         if (kontenAbgang > 0) log.LogInformation("{Anzahl} Konten abgegangener Schüler nach Ablauf der Frist gelöscht.", kontenAbgang);
+        if (elternKonten > 0) log.LogInformation("{Anzahl} Elternkonten ohne Kind nach Ablauf der Frist gelöscht.", elternKonten);
+        if (codes > 0) log.LogInformation("{Anzahl} abgelaufene bzw. nicht mehr gebrauchte Elterncodes gelöscht.", codes);
 
         // 209: Löschen nie still – je Frist ein Eintrag mit Zahlen im Protokoll der Einstellungen.
         try
@@ -127,14 +153,19 @@ public static class Aufraeumen
                 Merke(K.AbgangKontenLoeschen, $"Gelöscht: {kontenAbgang} gesperrte Konten abgegangener Schülerinnen und " +
                                               $"Schüler (Abgang vor dem {D(heute.AddDays(-w.AbgangKontenLoeschenNachTagen))}; " +
                                               "einzeln im Kontenprotokoll).");
-            if (protokolle + eintraege + gruende + kontenAbgang > 0) db.SaveChanges();
+            if (elternKonten > 0)
+                Merke(K.AbgangKontenLoeschen, $"Gelöscht: {elternKonten} Elternkonten ohne Kind an der Schule (seit vor dem " +
+                                              $"{D(heute.AddDays(-w.AbgangKontenLoeschenNachTagen))}; einzeln im Kontenprotokoll).");
+            if (codes > 0)
+                Merke(K.ElternCodeTage, $"Gelöscht: {codes} abgelaufene bzw. nicht mehr gebrauchte Codes für Eltern.");
+            if (protokolle + eintraege + gruende + kontenAbgang + elternKonten + codes > 0) db.SaveChanges();
         }
         catch (Exception ex)
         {
             log.LogWarning(ex, "Das Aufräumen konnte nicht im Protokoll der Einstellungen vermerkt werden.");
         }
         return new AufraeumErgebnis(konten, downloads, einstellungen, eintraege, schild, gruende, kontenAbgang, anmeldungen,
-            ansichten);
+            ansichten, elternKonten, codes);
     }
 
     public static int EinstellungsProtokollAufraeumen(AppDbContext db, int tage)
@@ -252,6 +283,77 @@ public static class Aufraeumen
     public static Task<int> AbgangKontenZaehlenAsync(AppDbContext db, int tage)
         => tage <= 0 ? Task.FromResult(0) : AbgangKontenVor(db, KlassenbuchService.Heute().AddDays(-tage)).CountAsync();
 
+    // -----------------------------------------------------------------
+    //  P7b-2 (155, 157, 357): Elternkonten ohne Kind, Elterncodes
+    // -----------------------------------------------------------------
+
+    /// <summary>
+    /// Elternkonten ohne Kind an der Schule, deren spätester Zeitpunkt (Abgang der Kinder, Verknüpfung, Anlegen, letzte
+    /// Anmeldung; Tag in der Zone des Programms) vor <paramref name="grenze"/> liegt. Ein Kind ohne Abgang (auch mit ruhendem
+    /// Zugang) hält das Konto; ohne bekannten Zeitpunkt bleibt es ebenfalls.
+    /// </summary>
+    internal static List<(Benutzer Konto, DateOnly Stichtag)> ElternKontenOhneKind(AppDbContext db, DateOnly grenze, bool verfolgen)
+    {
+        var q = verfolgen ? db.Benutzer : db.Benutzer.AsNoTracking();
+        var konten = q.Where(b => b.Rolle == BenutzerRolle.Eltern).ToList();
+        if (konten.Count == 0) return new List<(Benutzer, DateOnly)>();
+        var ids = konten.Select(k => k.Id).ToList();
+        var links = db.ElternVerknuepfungen.AsNoTracking()
+            .Where(v => ids.Contains(v.ElternKontoId))
+            .Select(v => new { v.ElternKontoId, v.Seit, v.Schueler!.Status, v.Schueler.AbgangAm })
+            .ToList()
+            .ToLookup(v => v.ElternKontoId);
+        var erg = new List<(Benutzer, DateOnly)>();
+        foreach (var k in konten)
+        {
+            var l = links[k.Id].ToList();
+            bool abgang(string? st) => string.Equals(st?.Trim(), "abgang", StringComparison.OrdinalIgnoreCase);
+            if (l.Any(v => !abgang(v.Status) || v.AbgangAm == null)) continue;   // Kind an der Schule (bzw. Abgang ohne Datum)
+            var tage = new List<DateOnly>();
+            if (k.AngelegtAm is DateTime a) tage.Add(Ortszeit.TagAusUtc(a));
+            if (k.LetzteAnmeldung is DateTime la) tage.Add(Ortszeit.TagAusUtc(la));
+            foreach (var v in l)
+            {
+                tage.Add(Ortszeit.TagAusUtc(v.Seit));
+                tage.Add(v.AbgangAm!.Value);
+            }
+            if (tage.Count == 0) continue;
+            var stichtag = tage.Max();
+            if (stichtag < grenze) erg.Add((k, stichtag));
+        }
+        return erg;
+    }
+
+    public static int ElternKontenAufraeumen(AppDbContext db, int tage, DateOnly heute)
+    {
+        if (tage <= 0) return 0;
+        var liste = ElternKontenOhneKind(db, heute.AddDays(-tage), true);
+        foreach (var (k, stichtag) in liste)
+        {
+            KontenService.Protokoll(db, Akteur, KontenService.Aktion.Geloescht, k,
+                $"Löschfrist: Elternkonto ohne Kind an der Schule ({tage} Tage, zuletzt {D(stichtag)})");
+            db.Benutzer.Remove(k);
+        }
+        if (liste.Count > 0) db.SaveChanges();
+        return liste.Count;
+    }
+
+    public static Task<int> ElternKontenZaehlenAsync(AppDbContext db, int tage)
+        => Task.FromResult(tage <= 0 ? 0 : ElternKontenOhneKind(db, KlassenbuchService.Heute().AddDays(-tage), false).Count);
+
+    /// <summary>
+    /// Abgelaufene, nicht eingelöste Codes und eingelöste Codes, deren Verknüpfung nicht mehr besteht (echte Uhr). Rückgabe:
+    /// gelöschte Codes.
+    /// </summary>
+    public static int ElternCodesAufraeumen(AppDbContext db)
+    {
+        var jetzt = DateTime.UtcNow;
+        int n = db.ElternCodes.Where(c => c.EingeloestAm == null && c.GueltigBis <= jetzt).ExecuteDelete();
+        var gebraucht = db.ElternVerknuepfungen.Where(v => v.UeberCodeId != null).Select(v => v.UeberCodeId!.Value);
+        n += db.ElternCodes.Where(c => c.EingeloestAm != null && !gebraucht.Contains(c.Id)).ExecuteDelete();
+        return n;
+    }
+
     // ---- Zählen vor einer kürzeren Frist (Entscheidung 141) – dieselben Grenzen wie oben ----
 
     /// <summary>Klassenbucheinträge, die mit dieser Frist gelöscht würden.</summary>
@@ -319,8 +421,9 @@ public sealed class Aufraeumdienst : BackgroundService
                 var werte = await _einstellungen.LesenAsync(db, stop);
                 var erg = Aufraeumen.Ausfuehren(db, werte, _log);
                 _log.LogInformation("Tägliches Aufräumen: {Protokolle} Protokolleinträge, {Eintraege} Klassenbucheinträge, " +
-                                    "Gründe in {Gruende} Vertretungen, {Konten} Konten abgegangener Schüler gelöscht.",
-                    erg.Protokolle, erg.Eintraege, erg.Gruende, erg.Konten);
+                                    "Gründe in {Gruende} Vertretungen, {Konten} Konten abgegangener Schüler, {Eltern} Elternkonten " +
+                                    "ohne Kind, {Codes} Elterncodes gelöscht.",
+                    erg.Protokolle, erg.Eintraege, erg.Gruende, erg.Konten, erg.ElternKonten, erg.Codes);
             }
             catch (OperationCanceledException)
             {

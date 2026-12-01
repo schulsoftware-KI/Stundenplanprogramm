@@ -21,6 +21,7 @@ namespace VertretungApi.Services;
 //  Phase 5.2b-1: Zugehörigkeiten tragen Quelle „Seed" (ohne Datum = ganzes Schuljahr).
 //  WechselAnlegen (nur Entwicklung, seed/pseudodaten?wechsel=1) legt danach einige
 //  Wechsel mit von–bis an, damit die Gültigkeit in der App sichtbar wird.
+//  P7b-2 (154): Beide Wege setzen „volljährig ab“ (VolljaehrigSetzen, eigener Zufall – die übrigen Daten bleiben gleich).
 //  Phase 5.2b-2: Der SchILD-Import nutzt ZerlegeKursFach/HaeufigsteLehrkraft für neue Lerngruppen und
 //  LoescheVorhandene/SchuelerKontenLoesen für „Seed-Schüler entfernen“.
 // =====================================================================
@@ -168,6 +169,7 @@ public static class PseudoDatenGenerator
         db.Schueler.AddRange(schueler);
         db.Zugehoerigkeiten.AddRange(zuordnungen);
         db.SaveChanges();
+        VolljaehrigSetzen(db, schueler, schuljahr, seed);   // P7b-2 (154)
 
         return new Ergebnis(schueler.Count, klassen.Count, kurse.Count, zuordnungen.Count);
     }
@@ -340,6 +342,7 @@ public static class PseudoDatenGenerator
         db.Schueler.AddRange(schueler);
         db.Zugehoerigkeiten.AddRange(zuordnungen);
         db.SaveChanges();
+        VolljaehrigSetzen(db, schueler, schuljahr, seed);   // P7b-2 (154)
 
         return new Ergebnis(schueler.Count, klassen.Count, kurse.Count, zuordnungen.Count);
     }
@@ -401,6 +404,52 @@ public static class PseudoDatenGenerator
 
     public record Ergebnis(int Schueler, int Klassen, int Kurse, int Zuordnungen);
 
+    // =================================================================
+    //  P7b-2 (154, 351): „volljährig ab“ für Pseudo-Schüler (echte bringt der Desktop-Import mit EB-2)
+    // =================================================================
+
+    /// <summary>Jahrgangsstufe 5–13 aus „05“ … „10“, EF, Q1, Q2 – sonst 0.</summary>
+    internal static int Jahrgang(string? stufe)
+    {
+        var st = (stufe ?? "").Trim().ToUpperInvariant();
+        if (st == "EF") return 11;
+        if (st == "Q1") return 12;
+        if (st == "Q2") return 13;
+        return st.Length >= 2 && char.IsDigit(st[0]) && char.IsDigit(st[1]) && int.Parse(st[..2]) is int n && n is >= 5 and <= 10 ? n : 0;
+    }
+
+    /// <summary>
+    /// Setzt „volljährig ab“ (immer der 1. eines Monats) für die neuen Pseudo-Schüler – mit eigenem Zufall, die übrigen
+    /// Pseudodaten bleiben gleich. Modell G9: Der 18. Geburtstag liegt zwischen Oktober (Schuljahr + 12 − Jahrgang) und
+    /// September des Folgejahres, jede bzw. jeder Zehnte ist ein Jahr älter; in der Q2 sind so fast alle volljährig, in der Q1
+    /// einige, darunter keine. Für feste Testfälle: In jeder Stufe der Sek II ist der erste Schüler (kleinste Id) das ganze
+    /// Schuljahr minderjährig (Testkonto sQ1), der zweite schon volljährig (Testkonto sVoll).
+    /// </summary>
+    internal static void VolljaehrigSetzen(AppDbContext db, List<Schueler> schueler, string schuljahr, int seed)
+    {
+        if (schueler.Count == 0) return;
+        int jahr = int.TryParse(schuljahr.Length >= 4 ? schuljahr[..4] : "", out var j) ? j : DateTime.UtcNow.Year;
+        var rnd = new Random(unchecked(seed * 31 + 154));
+        var nr = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var s in schueler.OrderBy(x => x.Id))
+        {
+            int jg = Jahrgang(s.Stufe);
+            if (jg == 0) continue;
+            int monat = rnd.Next(12);
+            bool aelter = rnd.Next(10) == 0;
+            var ab = new DateOnly(jahr + 12 - jg, 10, 1).AddMonths(monat - (aelter ? 12 : 0));
+            if (jg >= 11)
+            {
+                int i = nr.TryGetValue(s.Stufe, out var n) ? n : 0;
+                nr[s.Stufe] = i + 1;
+                if (i == 0 && ab < new DateOnly(jahr + 1, 8, 1)) ab = new DateOnly(jahr + 1, 8, 1);   // minderjährig (sQ1)
+                if (i == 1 && ab > new DateOnly(jahr - 1, 8, 1)) ab = new DateOnly(jahr - 1, 8, 1);   // volljährig (sVoll)
+            }
+            s.VolljaehrigAb = ab;
+        }
+        db.SaveChanges();
+    }
+
     /// <summary>
     /// Vor dem Neu-Seeden bzw. „Seed-Schüler entfernen“ (5.2b-2): Schülerkonten, die auf Pseudo-Schüler (oder auf gar
     /// keinen Schüler) zeigen, werden gelöscht – außer den Testkonten s05A/sQ1, die nur gelöst und von
@@ -409,7 +458,7 @@ public static class PseudoDatenGenerator
     /// </summary>
     public static object SchuelerKontenLoesen(AppDbContext db)
     {
-        var testkonten = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "s05A", "sQ1" };
+        var testkonten = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "s05A", "sQ1", "sVoll" };   // P7b-2: sVoll
         var echteIds = db.Schueler.Where(x => !x.IstPseudo).Select(x => x.Id).ToHashSet();
         int entfernt = 0, geloest = 0;
         foreach (var k in db.Benutzer.Where(b => b.Rolle == BenutzerRolle.Schueler).ToList())
@@ -434,7 +483,7 @@ public static class PseudoDatenGenerator
         {
             entfernt,
             geloest,
-            hinweis = geloest > 0 ? "Testkonten s05A/sQ1 neu verknüpfen: POST /api/auth/seed-konten" : null
+            hinweis = geloest > 0 ? "Testkonten s05A/sQ1/sVoll neu verknüpfen: POST /api/auth/seed-konten" : null
         };
     }
 

@@ -12,17 +12,26 @@
 //    (Passwort zurücksetzen, trennen), offener Code, „Code für Eltern erzeugen“ mit Zettel zum Drucken bzw. Kopieren.
 //    Der Code steht nur in der Antwort beim Erzeugen – die App behält ihn nur, solange der Dialog offen ist.
 //
+//  P7b-2 (153, 154, 362; Nutzer 01.12.2026):
+//  - Eltern: Reiter „Einträge“ (Einträge zum Kind, api/eltern/kind/{id}/eintraege) und „Krank melden“ (Formular und die
+//    Meldungen des Kindes mit Stand, api/eltern/kind/{id}/meldungen; eigene am selben Tag zurücknehmen).
+//  - Schülerkonto (volljährig): Kontomenü „Krank melden“ (#krank, api/meldungen/ich – nur mit dem Schalter der Schule) und
+//    „Meine Eltern …“ (Dialog #elIchDialog, api/eltern/ich: „Meine Eltern dürfen weiter sehen“).
+//  - „Elternzugang…“ der Leitung zeigt „volljährig ab“ und die Zustimmung.
+//  Formular und Liste der Krankmeldung baut kmZeigen (Präfix km…) für beide.
+//
 //  Anrede für Eltern „Sie“ (352). Datenschutz: Bereiche der Eltern nicht im Browser-Speicher (nur der Plan wie beim
 //  Kind, offline lesbar); beim Abmelden geleert. Gemerkt wird nur, welches Kind zuletzt gewählt war (je Konto).
 //  Wird nach meldungen.js und VOR einstellungen.js/hilfe.js/app.js geladen; Einstieg elternInit(). Präfix et….
 // =====================================================================
 
-const ET_REITER = [["plan", "Plan"], ["fehlzeiten", "Fehlzeiten"], ["hausaufgaben", "Hausaufgaben"], ["themen", "Themen"]];
+const ET_REITER = [["plan", "Plan"], ["fehlzeiten", "Fehlzeiten"], ["hausaufgaben", "Hausaufgaben"], ["themen", "Themen"],
+  ["eintraege", "Einträge"], ["krankmeldung", "Krank melden"]];   // P7b-2
 
 const et = {
   kinder: null,       // Antwort api/eltern/kinder
   kindId: null,
-  reiter: null,       // plan | fehlzeiten | hausaufgaben | themen
+  reiter: null,       // plan | fehlzeiten | hausaufgaben | themen | eintraege | krankmeldung
   ladeNr: 0,
   daten: null,        // Antwort des Bereichs
   sendet: false,
@@ -204,17 +213,18 @@ function etPlanZeigen() {
   ladeWoche();
 }
 
-async function etBereichLaden() {
+/** hinweis (P7b-2): Text nach dem Senden bzw. Zurücknehmen einer Krankmeldung – steht über dem Formular. */
+async function etBereichLaden(hinweis = "") {
   const k = etKind();
   if (!k) return;
   const reiter = et.reiter;
   const nr = ++et.ladeNr;
   etZeigeBereichSeite();
-  el("etBereich").replaceChildren();
+  if (!hinweis) el("etBereich").replaceChildren();
   el("etInfo").textContent = "Wird geladen …";
   document.body.classList.add("laedt");
   try {
-    const d = await senden("GET", `api/eltern/kind/${k.id}/${reiter}`);
+    const d = await senden("GET", `api/eltern/kind/${k.id}/${reiter === "krankmeldung" ? "meldungen" : reiter}`);
     if (nr !== et.ladeNr) return;
     et.daten = d;
     el("etInfo").textContent = "";
@@ -222,6 +232,8 @@ async function etBereichLaden() {
     document.title = `${el("titel").textContent} – ${appName()}`;
     if (reiter === "fehlzeiten") etFehlzeitenZeigen(d);
     else if (reiter === "hausaufgaben") etHausaufgabenZeigen(d);
+    else if (reiter === "eintraege") etEintraegeZeigen(d);          // P7b-2
+    else if (reiter === "krankmeldung") etKrankZeigen(d, k, hinweis);   // P7b-2
     else etThemenZeigen(d);
   } catch (f) {
     if (nr !== et.ladeNr) return;
@@ -316,12 +328,248 @@ function etThemenZeigen(d) {
   el("etBereich").replaceChildren(...etThemenListe(d));
 }
 
+/** P7b-2 (362): Einträge zum Kind – ohne Verfasser, neueste oben. */
+function etEintraegeZeigen(d) {
+  const liste = d.eintraege || [];
+  el("etBereich").replaceChildren(
+    h("p", { class: "kleingedruckt ohne-einzug" }, d.text || ""),
+    liste.length
+      ? h("ul", { class: "k-liste et-liste et-eintraege" }, liste.map((e) => h("li", null, h("div", { class: "k-zeile nur-lesen" },
+          h("span", { class: "k-oben" },
+            h("span", { class: "k-name" }, [etTag(e.datum), e.stunde ? `${e.stunde}. Std.` : null, e.fach].filter(Boolean).join(" · ")),
+            h("span", { class: "k-rechts" }, keMarke(e.kategorie))),
+          e.text ? h("span", { class: "k-unten et-text" }, e.text) : null))))
+      : h("p", { class: "such-info" }, "Keine Einträge."));
+}
+
+/** P7b-2 (153): Krankmeldung für das gewählte Kind. */
+function etKrankZeigen(d, k, hinweis) {
+  kmZeigen(el("etBereich"), d, {
+    p: "etKm", sie: true, hinweis,
+    url: `api/eltern/kind/${k.id}/meldungen`,
+    loeschUrl: (id) => `api/eltern/kind/${k.id}/meldungen/${id}`,
+    neuLaden: (text) => { if (et.reiter === "krankmeldung" && etKind() && etKind().id === k.id) etBereichLaden(text); },
+  });
+}
+
+// ---------------------------------------------------------------------
+//  P7b-2 (153, 350): Krankmeldung in der App – Formular und Liste (Eltern und volljährige Schüler)
+// ---------------------------------------------------------------------
+
+const KM_STAND = { eingegangen: "eingegangen", gesehen: "gesehen", entschuldigt: "als Entschuldigung eingetragen" };
+
+/**
+ * Formular und Meldungen in box. d: Antwort (heute, frueh, spaet, maxStunde, regel, meldungen).
+ * o: { p: Präfix der Ids, sie: Anrede „Sie“ (Eltern), hinweis: Text oben, url: Senden (POST), loeschUrl(id), neuLaden(text) }.
+ */
+function kmZeigen(box, d, o) {
+  const p = o.p;
+  const stunden = [h("option", { value: "" }, "ganzer Tag"),
+    ...Array.from({ length: Math.max(0, (d.maxStunde || 10) - 1) }, (_, i) => h("option", { value: String(i + 2) }, `ab ${i + 2}. Stunde`))];
+  const von = h("input", { id: p + "Von", class: "eingabe", type: "date", value: d.frueh, min: d.frueh, max: d.spaet });
+  const bis = h("input", { id: p + "Bis", class: "eingabe", type: "date", value: d.frueh, min: d.frueh, max: d.spaet });
+  const ab = h("select", { id: p + "Ab", class: "eingabe" }, stunden);
+  const fehler = h("p", { class: "fehler klein", role: "alert", hidden: true });
+  const knopf = h("button", { class: "hauptknopf", type: "submit" }, "Krankmeldung senden");
+  let sendet = false;
+
+  async function absenden(ev) {
+    ev.preventDefault();
+    if (sendet) return;
+    const e = { vonDatum: von.value, vonStunde: ab.value ? Number(ab.value) : null, bisDatum: bis.value || von.value };
+    const t = !istIso(e.vonDatum) ? (o.sie ? "Bitte angeben, ab wann Ihr Kind fehlt." : "Bitte angeben, ab wann du fehlst.")
+      : e.vonDatum < d.frueh ? `Frühestens ab heute (${etDatum(d.frueh)}).`
+      : !istIso(e.bisDatum) ? "Bitte angeben, bis wann."
+      : e.bisDatum < e.vonDatum ? "„Bis“ liegt vor „ab“."
+      : e.bisDatum > d.spaet ? `Höchstens bis zum ${etDatum(d.spaet)}.` : "";
+    fehlerIn2(fehler, t);
+    if (t) return;
+    sendet = true;
+    knopf.disabled = true;
+    knopf.textContent = "Wird gesendet …";
+    try {
+      const a = await senden("POST", o.url, e);
+      o.neuLaden(a.meldung || "Krankmeldung gesendet.");
+    } catch (f) {
+      const m = aktionsFehler(f);
+      if (m !== null) fehlerIn2(fehler, m);
+    } finally {
+      sendet = false;
+      knopf.disabled = false;
+      knopf.textContent = "Krankmeldung senden";
+    }
+  }
+
+  async function zuruecknehmen(m) {
+    try {
+      const a = await senden("DELETE", o.loeschUrl(m.id));
+      o.neuLaden(a.meldung || "Meldung zurückgenommen.");
+    } catch (f) {
+      const t = aktionsFehler(f);
+      if (t !== null) { toast(t); o.neuLaden(""); }
+    }
+  }
+
+  for (const x of [von, bis, ab]) x.addEventListener("change", () => { if (!sendet) fehlerIn2(fehler, ""); });
+  von.addEventListener("change", () => { if (istIso(von.value) && (!istIso(bis.value) || bis.value < von.value)) bis.value = von.value; });
+
+  const liste = d.meldungen || [];
+  const teile = [
+    o.hinweis ? h("p", { class: "karte km-hinweis", role: "status" }, o.hinweis) : null,
+    h("p", { class: "kleingedruckt ohne-einzug" }, d.regel || ""),
+    h("form", { class: "ml-form km-form karte", novalidate: true, onsubmit: absenden },
+      h("div", { class: "fe-daten" },
+        h("div", null, h("label", { class: "feld", for: p + "Von" }, o.sie ? "Fehlt ab" : "Ich fehle ab"), von),
+        h("div", null, h("label", { class: "feld", for: p + "Bis" }, "bis einschließlich"), bis)),
+      h("label", { class: "feld", for: p + "Ab" }, "Am ersten Tag"), ab,
+      fehler,
+      h("div", { class: "knopfreihe" }, knopf)),
+    h("h2", { class: "fz-titel" }, "Meldungen der letzten 30 Tage"),
+    liste.length
+      ? h("ul", { class: "k-liste et-liste km-liste" }, liste.map((m) => h("li", { class: "ml-zeile" },
+          h("div", { class: "k-zeile nur-lesen" },
+            h("span", { class: "k-oben" },
+              h("span", { class: "k-name" }, m.zeitraum),
+              h("span", { class: "k-rechts" }, h("span", {
+                class: "marke ml-status" + (m.stand === "entschuldigt" ? " ml-s-entschuldigt" : ""),
+              }, KM_STAND[m.stand] || m.stand))),
+            h("span", { class: "k-unten" }, [m.weg, m.eigene ? (o.sie ? "von Ihnen" : "von dir") : null,
+              `gesendet ${kurzZeit(m.erfasstAm)}`].filter(Boolean).join(" · "))),
+          m.darfZuruecknehmen ? h("div", { class: "knopfreihe klein ml-knoepfe" },
+            h("button", { class: "textknopf klein gefahr", type: "button",
+              onclick: (ev) => bestaetigen(ev.currentTarget, "Wirklich zurücknehmen? Nochmal tippen", () => zuruecknehmen(m)) },
+            "Zurücknehmen")) : null)))
+      : h("p", { class: "such-info" }, "In den letzten 30 Tagen gibt es keine Meldung."),
+  ];
+  box.replaceChildren(...teile.filter(Boolean));
+}
+
+// ---------------------------------------------------------------------
+//  P7b-2: Schülerkonto (volljährig) – „Krank melden“ (#krank) und „Meine Eltern …“
+// ---------------------------------------------------------------------
+
+const kr = { ladeNr: 0, ich: null };
+const krankOffen = () => !el("krank").hidden;
+
+function krankOeffnen() {
+  kontoSchliessen();
+  if (!istSchueler()) return;
+  hausaufgabenSchliessen();
+  fehlzeitenSchliessen();
+  ladenAbbrechen();
+  el("inhalt").hidden = true;
+  el("krank").hidden = false;
+  el("aktualisieren").hidden = false;
+  el("titel").textContent = "Krank melden";
+  document.title = `Krank melden – ${appName()}`;
+  el("stand").textContent = "";
+  el("grundplan").textContent = "";
+  window.scrollTo(0, 0);
+  krLaden();
+}
+
+function krLeeren() {
+  kr.ladeNr++;
+  dialogZu(el("elIchDialog"));
+  el("krBereich").replaceChildren();
+  el("krInfo").textContent = "";
+  fehlerIn("krFehler", "");
+}
+
+function krankVerlassen() {
+  krLeeren();
+  el("krank").hidden = true;
+  el("inhalt").hidden = false;
+  haLeisteRendern();
+  render();
+  if (state.plan) ladeWoche({ still: true });
+  else ladeWoche();
+}
+
+/** Eigene Krankmeldungen – nicht im Browser-Speicher. */
+async function krLaden(hinweis = "") {
+  const nr = ++kr.ladeNr;
+  fehlerIn("krFehler", "");
+  el("krInfo").textContent = "Wird geladen …";
+  document.body.classList.add("laedt");
+  try {
+    const d = await senden("GET", "api/meldungen/ich");
+    if (nr !== kr.ladeNr) return;
+    el("krInfo").textContent = "";
+    kmZeigen(el("krBereich"), d, {
+      p: "krKm", sie: false, hinweis,
+      url: "api/meldungen/ich",
+      loeschUrl: (id) => `api/meldungen/ich/${id}`,
+      neuLaden: (text) => { if (krankOffen()) krLaden(text); },
+    });
+  } catch (f) {
+    if (nr !== kr.ladeNr) return;
+    const t = aktionsFehler(f);
+    if (t === null) return;
+    el("krInfo").textContent = "";
+    el("krBereich").replaceChildren();
+    fehlerIn("krFehler", t);
+  } finally {
+    if (nr === kr.ladeNr) document.body.classList.remove("laedt");
+  }
+}
+
+async function elIchOeffnen() {
+  kontoSchliessen();
+  kr.ich = null;
+  el("elIchText").textContent = "Wird geladen …";
+  el("elIchKonten").replaceChildren();
+  el("elIchSchalterBox").hidden = true;
+  el("elIchSpeichern").hidden = true;
+  fehlerIn("elIchFehler", "");
+  dialogAuf(el("elIchDialog"));
+  try {
+    const d = await senden("GET", "api/eltern/ich");
+    kr.ich = d;
+    el("elIchText").textContent = d.text || "";
+    el("elIchKonten").replaceChildren(...(d.konten || []).map((k) => h("li", null, h("div", { class: "k-zeile nur-lesen" },
+      h("span", { class: "k-oben" }, h("span", { class: "k-name" }, k.benutzername)),
+      h("span", { class: "k-unten" }, `Elternkonto, verknüpft seit ${kurzZeit(k.seit)}`)))));
+    el("elIchSchalter").checked = !!d.elternWeiterSehen;
+    el("elIchSchalterBox").hidden = !d.darfAendern || (!(d.konten || []).length && !d.elternAn);
+    el("elIchSpeichern").hidden = el("elIchSchalterBox").hidden;
+    if (!d.elternAn && d.darfAendern)
+      el("elIchText").textContent += " Den Elternzugang hat die Schule zurzeit ausgeschaltet.";
+  } catch (f) {
+    const t = aktionsFehler(f);
+    if (t === null) { dialogZu(el("elIchDialog")); return; }
+    el("elIchText").textContent = "";
+    fehlerIn("elIchFehler", t);
+  }
+}
+
+async function elIchSpeichern() {
+  if (!kr.ich) return;
+  const an = el("elIchSchalter").checked;
+  el("elIchSpeichern").disabled = true;
+  try {
+    const a = await senden("POST", "api/eltern/ich/zustimmung", { an });
+    dialogZu(el("elIchDialog"));
+    toast(a.meldung || "Gespeichert.");
+  } catch (f) {
+    const t = aktionsFehler(f);
+    if (t !== null) fehlerIn("elIchFehler", t);
+  } finally {
+    el("elIchSpeichern").disabled = false;
+  }
+}
+
 // ---------------------------------------------------------------------
 //  Eltern: Kind hinzufügen (Kontomenü)
 // ---------------------------------------------------------------------
 
 function etMenueAnpassen() {
   el("etKindKnopf").hidden = !istEltern();
+  // P7b-2: Schülerkonto – „Krank melden“ (volljährig, Schalter der Schule) und „Meine Eltern …“ (volljährig, verknüpft
+  // oder Elternzugang angeboten – K2: zustimmen geht auch vor dem ersten Code)
+  const s = istSchueler() ? state.schuelerSicht : null;
+  el("krKnopf").hidden = !(s && s.krankmeldung);
+  el("elIchKnopf").hidden = !(s && s.volljaehrig && (s.eltern > 0 || s.elternzugang));
 }
 
 function etKindDialogOeffnen() {
@@ -496,6 +744,17 @@ function etZugangZeigen() {
   el("etDialogWer").textContent = `${d.vorname} ${d.nachname}` + (d.klasse ? ` (${d.klasse})` : "") + ` · Sek ${d.sek}`;
   const teile = [];
   teile.push(h("p", { class: "et-zahl" }, `${d.verknuepft} von ${d.hoechstens} Elternkonten verknüpft`));
+  // P7b-2 (154, 351): Volljährigkeit und Zustimmung (nicht fürs Sekretariat)
+  if (d.alterUnbekannt)
+    teile.push(h("p", { class: "kleingedruckt ohne-einzug" }, "„Volljährig ab“ fehlt aus der Schülerverwaltung – der " +
+      "Elternzugang ruht, bis ein Import das Feld mitbringt."));
+  else if (d.volljaehrigAb)
+    teile.push(h("p", { class: "kleingedruckt ohne-einzug" }, d.volljaehrig
+      ? `Volljährig seit ${etDatum(d.volljaehrigAb)} – ` + (d.elternWeiterSehen
+        ? `die Schülerin bzw. der Schüler erlaubt den Eltern weiter Einsicht (seit ${kurzZeit(d.zustimmungAm)}).`
+        : "der Elternzugang ruht. Neue Codes erst nach Zustimmung im Schülerkonto (Kontomenü → „Meine Eltern …“).")
+      : `Volljährig ab ${etDatum(d.volljaehrigAb)} – dann ruht der Elternzugang, außer die Schülerin bzw. der Schüler ` +
+        "erlaubt ihn im Schülerkonto weiter."));
 
   // Verknüpfte Konten (nicht fürs Sekretariat)
   if (d.konten && d.konten.length) {
@@ -675,6 +934,14 @@ function elternInit() {
     el("etEZeigen").setAttribute("aria-pressed", String(zeigen));
     f.focus();
   });
+  // P7b-2: Schülerkonto – Krank melden, Meine Eltern
+  el("krKnopf").addEventListener("click", krankOeffnen);
+  el("krZurueck").addEventListener("click", krankVerlassen);
+  el("elIchKnopf").addEventListener("click", elIchOeffnen);
+  el("elIchSpeichern").addEventListener("click", elIchSpeichern);
+  el("elIchZu").addEventListener("click", () => dialogZu(el("elIchDialog")));
+  el("elIchDialog").addEventListener("close", () => { kr.ich = null; el("elIchKonten").replaceChildren(); });
+  hintergrundSchliesst(el("elIchDialog"), () => dialogZu(el("elIchDialog")));
   el("etDialogZu").addEventListener("click", etDialogZu);
   el("etDialog").addEventListener("close", () => { et.zugang = null; el("etDialogInhalt").replaceChildren(); });
   hintergrundSchliesst(el("etDialog"), etDialogZu);

@@ -25,6 +25,13 @@ namespace VertretungApi.Services;
 //  Automatische Entschuldigung (350): Nur bei Meldungen des Sekretariats mit eingeschaltetem „gilt als Entschuldigung“
 //  und nur für ganze Tage (Meldung ab Stunde 3 → der erste Tag bleibt offen); die Rücknahme der Meldung löscht sie mit.
 //  „Als Entschuldigung übernehmen…“ entschuldigt den ganzen Zeitraum (Tage) – sie bleibt bei der Rücknahme.
+//
+//  P7b-2 (153, 350; Nutzer 01.12.2026): Krankmeldung in der App – Eltern für ein verknüpftes Kind (ElternController, Bereich
+//  „Krankmeldung“ für Sek I bzw. Sek II) und volljährige Schüler für sich selbst (Schalter der Karte „Schüler“). Ab heute
+//  (Testdatum) bis „Krankmeldung im Voraus“ Schultage, ganzer Tag bzw. ab einer Stunde am ersten Tag; Quelle Eltern bzw.
+//  Schueler, Weg App. „Krankmeldung in der App gilt als Entschuldigung“ wie 350 (nur ganze Tage). Rücknahme nur der eigenen
+//  Meldung am selben Tag (echte Uhr); eine automatische Entschuldigung geht mit. Die Liste zeigt alle Meldungen des Kindes
+//  (letzte 30 Tage und künftige) mit Weg und Stand – ohne Konten der Schule.
 // =====================================================================
 
 public static class MeldungService
@@ -710,4 +717,171 @@ public static class MeldungService
 
     /// <summary>Klassen der Schüler einer Liste (Leseprotokoll, Spalte „Gruppe“).</summary>
     public static IEnumerable<string?> Klassen(IEnumerable<MeldungDto> liste) => liste.Select(m => m.Klasse);
+
+    // =================================================================
+    //  P7b-2 (153, 350): Krankmeldung in der App (Eltern, volljährige Schüler)
+    // =================================================================
+
+    /// <summary>Die Liste der App zeigt Meldungen, die höchstens so viele Tage zurückliegen (und alle künftigen).</summary>
+    public const int AppListeTage = 30;
+
+    /// <summary>Grenzen der App: ab heute bis „Krankmeldung im Voraus“ Schultage.</summary>
+    internal static Task<(DateOnly Frueh, DateOnly Spaet)> AppGrenzenAsync(AppDbContext db, ElternWerte w, DateOnly heute)
+        => GrenzenAsync(db, new SekretariatWerte(true, 0, w.ImVoraus, false), heute);
+
+    /// <summary>Weg einer Meldung in der Sicht der App (ohne Konten der Schule).</summary>
+    private static string AppWeg(Meldung m) => m.Quelle switch
+    {
+        MeldungQuelle.Eltern => "App (Eltern)",
+        MeldungQuelle.Schueler => "App (selbst)",
+        MeldungQuelle.Sekretariat => $"Sekretariat ({KurzText(m.GemeldetVon, m.Weg)})",
+        _ => $"Schule ({KurzText(m.GemeldetVon, m.Weg)})",
+    };
+
+    /// <summary>Eigene Meldung dieses Kontos (gleiche Quelle, gleicher Benutzername)?</summary>
+    private static bool AppEigene(Meldung m, string konto, MeldungQuelle quelle)
+        => m.Quelle == quelle && string.Equals(m.ErfasstVon, konto, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Eigene Meldung vom selben Tag (echte Uhr) – darf zurückgenommen werden.</summary>
+    private static bool AppZuruecknehmbar(Meldung m, string konto, MeldungQuelle quelle)
+        => AppEigene(m, konto, quelle) && Ortszeit.TagAusUtc(m.ErfasstAm) == Ortszeit.Heute;
+
+    /// <summary>
+    /// Grenzen und Meldungen eines Kindes für die App (GET api/eltern/kind/{id}/meldungen bzw. api/meldungen/ich). Rechte prüft
+    /// der Aufrufer. <paramref name="sie"/>: Texte für Eltern („Sie“), sonst für das Kind („du“).
+    /// </summary>
+    public static async Task<MeldungAppListeDto> AppListeAsync(AppDbContext db, ElternWerte w, Schueler s, string konto,
+        MeldungQuelle quelle, bool sie)
+    {
+        var heute = KlassenbuchService.Heute();
+        var (frueh, spaet) = await AppGrenzenAsync(db, w, heute);
+        var grenze = heute.AddDays(-AppListeTage);
+        var meldungen = await db.Meldungen.AsNoTracking()
+            .Where(m => m.SchuelerId == s.Id && m.BisDatum >= grenze)
+            .ToListAsync();
+        var liste = meldungen
+            .OrderByDescending(m => m.VonDatum).ThenByDescending(m => m.ErfasstAm).ThenByDescending(m => m.Id)
+            .Select(m => new MeldungAppDto(m.Id, m.VonDatum, m.VonStunde, m.BisDatum, m.BisStunde, ZeitraumText(m), AppWeg(m),
+                AppEigene(m, konto, quelle), StatusText(m) == "neu" ? "eingegangen" : StatusText(m), m.ErfasstAm,
+                AppZuruecknehmbar(m, konto, quelle)))
+            .ToList();
+        string bis = spaet == frueh ? $"nur für heute ({D(frueh)})" : $"vom {D(frueh)} bis zum {D(spaet)}";
+        string regel = sie
+            ? $"Krankmeldungen sind {bis} möglich. Die Meldung benachrichtigt die Klassenleitung bzw. Stufenkoordination" +
+              (w.GiltAlsEntschuldigung
+                  ? " und gilt für ganze Tage zugleich als Entschuldigung."
+                  : " – die Entschuldigung reichen Sie wie bisher ein.")
+            : $"Krankmeldungen sind {bis} möglich. Die Meldung benachrichtigt deine Stufenkoordination bzw. Klassenleitung" +
+              (w.GiltAlsEntschuldigung
+                  ? " und gilt für ganze Tage zugleich als Entschuldigung."
+                  : " – die Entschuldigung reichst du wie bisher ein.");
+        return new MeldungAppListeDto(heute, frueh, spaet, await MaxStundeAsync(db), w.GiltAlsEntschuldigung, regel, liste);
+    }
+
+    /// <summary>
+    /// Krankmeldung in der App eintragen (Rechte und Bereich prüft der Aufrufer). Ab heute bis „im Voraus“, ganzer Tag bzw. ab
+    /// einer Stunde am ersten Tag; Quelle Eltern bzw. Schueler, Weg App; „gilt als Entschuldigung“ nur ganze Tage (350).
+    /// </summary>
+    public static async Task<(KbErgebnis Ergebnis, MeldungAntwortDto? Antwort)> EintragenAppAsync(AppDbContext db,
+        Schuleinstellungen einst, ElternWerte w, string konto, MeldungQuelle quelle, Schueler s, MeldungAppNeuDto? dto, bool sie)
+    {
+        if (dto == null || dto.VonDatum == default)
+            return (new KbErgebnis(400, sie ? "Bitte angeben, ab wann Ihr Kind fehlt." : "Bitte angeben, ab wann du fehlst."), null);
+        var von = dto.VonDatum;
+        var bis = dto.BisDatum == default ? von : dto.BisDatum;
+        if (bis < von) return (new KbErgebnis(400, "„Bis“ liegt vor „ab“."), null);
+        if (dto.VonStunde is int v0 && (v0 < 1 || v0 > HoechsteStunde))
+            return (new KbErgebnis(400, $"Die Stunde muss zwischen 1 und {HoechsteStunde} liegen."), null);
+        var heute = KlassenbuchService.Heute();
+        var (frueh, spaet) = await AppGrenzenAsync(db, w, heute);
+        if (von < frueh) return (new KbErgebnis(400, $"Eine Krankmeldung beginnt frühestens heute ({D(frueh)})."), null);
+        if (bis > spaet)
+            return (new KbErgebnis(400, spaet == frueh
+                ? $"Eine Krankmeldung ist nur für heute ({D(frueh)}) möglich."
+                : $"Höchstens bis zum {D(spaet)} – bei längerer Krankheit später eine neue Meldung schicken."), null);
+        var jahre = await SchuljahrRechte.JahreAsync(db, von, bis);
+        if (await SchuljahrRechte.SchreibsperreAsync(db, jahre) is KbErgebnis gesperrt) return (gesperrt, null);
+
+        var vonStunde = dto.VonStunde is int vs && vs > 1 ? vs : (int?)null;
+        var vorhanden = await db.Meldungen.AsNoTracking()
+            .Where(m => m.SchuelerId == s.Id && m.VonDatum <= bis && m.BisDatum >= von)
+            .ToListAsync();
+        if (vorhanden.Any(m => m.VonDatum == von && m.BisDatum == bis && m.VonStunde == vonStunde && m.BisStunde == null))
+            return (new KbErgebnis(409, $"Für {s.Vorname} gibt es diese Meldung schon."), null);
+
+        var klasse = (await FehlzeitenService.SchuelerMitKlasseAsync(db, s.Id, von)).Klasse;
+        var neu = new Meldung
+        {
+            SchuelerId = s.Id, VonDatum = von, VonStunde = vonStunde, BisDatum = bis, BisStunde = null,
+            Art = MeldungArt.Krankheit, Quelle = quelle,
+            GemeldetVon = quelle == MeldungQuelle.Eltern ? MeldungVon.Eltern : MeldungVon.SchuelerSelbst,
+            Weg = MeldungWeg.App, ErfasstVon = konto, ErfasstAm = DateTime.UtcNow, IstPseudo = s.IstPseudo,
+        };
+        db.Meldungen.Add(neu);
+        await db.SaveChangesAsync();
+
+        // ZeitraumText endet immer mit einem Punkt („03.12.“ bzw. „Std.“) – kein zweiter (Klicktest P7b-2).
+        string text = $"Krankmeldung gesendet – {s.Vorname}" + (klasse != null ? $" ({klasse})" : "") + $", {ZeitraumText(neu)}";
+        bool entschuldigt = false;
+        if (w.GiltAlsEntschuldigung)
+        {
+            if (GanzeTage(neu, await MaxStundeAsync(db)) is { } ganze)
+            {
+                var (evon, ebis) = ganze;
+                var grund = await einst.GrundErfassenAsync(db) ? FehlGrund.Krankheit : FehlGrund.OhneAngabe;
+                var (e, _) = await FehlzeitenService.EntschuldigungAnlegenAsync(db, konto, s, evon, ebis, grund,
+                    HerkunftText(neu.GemeldetVon, neu.Weg, true));
+                neu.EntschuldigungId = e.Id;
+                neu.EntschuldigungAutomatisch = true;
+                await db.SaveChangesAsync();
+                entschuldigt = true;
+                text += evon == ebis ? $" Sie gilt zugleich als Entschuldigung ({D(evon)})."
+                                     : $" Sie gilt zugleich als Entschuldigung ({D(evon)} – {D(ebis)}).";
+            }
+            else
+            {
+                text += " Der erste Tag ist kein ganzer Tag – darüber entscheidet die Klassenleitung bzw. Stufenkoordination.";
+            }
+        }
+        if (vorhanden.Count > 0) text += " Für diesen Zeitraum gab es schon eine Meldung.";
+        return (new KbErgebnis(200, Meldung: text), new MeldungAntwortDto(neu.Id, text, 0, entschuldigt));
+    }
+
+    /// <summary>Rücknahme in der App: nur die eigene Meldung dieses Kindes am selben Tag (echte Uhr); 354, 350.</summary>
+    public static async Task<KbErgebnis> ZuruecknehmenAppAsync(AppDbContext db, Schuleinstellungen einst, string konto,
+        MeldungQuelle quelle, int schuelerId, int id)
+    {
+        var m = await db.Meldungen.FirstOrDefaultAsync(x => x.Id == id && x.SchuelerId == schuelerId);
+        if (m == null) return new KbErgebnis(404, "Meldung nicht gefunden.");
+        if (!AppEigene(m, konto, quelle))
+            return new KbErgebnis(403, "Zurücknehmen lässt sich nur eine Meldung, die mit diesem Konto geschickt wurde.");
+        if (!AppZuruecknehmbar(m, konto, quelle))
+            return new KbErgebnis(403, "Zurücknehmen geht nur am Tag der Meldung – bitte sonst die Schule informieren.");
+        var jahre = await SchuljahrRechte.JahreAsync(db, m.VonDatum, m.BisDatum);
+        if (await SchuljahrRechte.SchreibsperreAsync(db, jahre) is KbErgebnis gesperrt) return gesperrt;
+
+        await using var tx = await db.Database.BeginTransactionAsync();
+        bool mitEntschuldigung = false;
+        if (m.EntschuldigungAutomatisch && m.EntschuldigungId is int eid)
+        {
+            var e = await db.Entschuldigungen.FirstOrDefaultAsync(x => x.Id == eid);
+            if (e != null)
+            {
+                await FehlzeitenService.EntschuldigungEntfernenAsync(db, konto, e, await einst.GrundErfassenAsync(db),
+                    "mit der Meldung zurückgenommen");
+                mitEntschuldigung = true;
+            }
+        }
+        db.Meldungen.Remove(m);
+        db.KlassenbuchProtokolle.Add(new KlassenbuchProtokoll
+        {
+            Zeit = DateTime.UtcNow, Akteur = konto, Art = "Meldung", SchuelerId = m.SchuelerId, IstPseudo = m.IstPseudo,
+            Alt = $"Meldung {ZeitraumText(m)}", Neu = "zurückgenommen",
+        });
+        await db.SaveChangesAsync();
+        await tx.CommitAsync();
+        return new KbErgebnis(200, Meldung: mitEntschuldigung
+            ? "Meldung zurückgenommen – die Entschuldigung aus der Meldung ist gelöscht."
+            : "Meldung zurückgenommen.");
+    }
 }

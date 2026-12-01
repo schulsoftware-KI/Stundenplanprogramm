@@ -59,7 +59,9 @@ public class AuskunftController : ControllerBase
         AuskunftDokument dok;
         try
         {
-            dok = await Auskunft.KontoAsync(_db, _einst, k, Ich, await _einst.LeseprotokollAnAsync(_db));
+            dok = k.Rolle == BenutzerRolle.Eltern   // P7b-2 (238): eigene Auskunft für Elternkonten
+                ? await Auskunft.ElternKontoAsync(_db, _einst, k, Ich, await _einst.LeseprotokollAnAsync(_db))
+                : await Auskunft.KontoAsync(_db, _einst, k, Ich, await _einst.LeseprotokollAnAsync(_db));
         }
         catch (Exception ex)
         {

@@ -22,6 +22,13 @@ namespace VertretungApi.Controllers;
 //    GET    api/eltern/kind/{id}/fehlzeiten?von=&bis=   Fehlzeiten (wie das Kind)
 //    GET    api/eltern/kind/{id}/hausaufgaben     Hausaufgaben (wie das Kind; nur mit den Schaltern für Schüler und Eltern)
 //    GET    api/eltern/kind/{id}/themen           Themen der letzten vier Wochen (ebenso)
+//    GET    api/eltern/kind/{id}/meldungen        P7b-2: Krankmeldungen des Kindes mit Stand und Grenzen (Bereich „Krankmeldung“)
+//    POST   api/eltern/kind/{id}/meldungen        P7b-2: Krankmeldung { vonDatum, vonStunde?, bisDatum } (ab heute, im Voraus)
+//    DELETE api/eltern/kind/{id}/meldungen/{mid}  P7b-2: eigene Meldung am selben Tag zurücknehmen
+//    GET    api/eltern/kind/{id}/eintraege        P7b-2: Einträge zum Kind (Bereich „Einträge“, 362)
+//  Schüler (P7b-2, 154):
+//    GET    api/eltern/ich                        volljährig? verknüpfte Elternkonten, „Meine Eltern dürfen weiter sehen“
+//    POST   api/eltern/ich/zustimmung             { an } – nur volljährig; Kontenprotokoll
 //  Klassenleitung/Stufenkoordination des Kindes, Admin (Sekretariat: nur die beiden ersten, mit Schalter):
 //    GET    api/eltern/schueler/{id}              „Elternzugang…“: verknüpfte Konten, offener Code, Rechte
 //    POST   api/eltern/schueler/{id}/code         neuer Code (nur in der Antwort; ersetzt einen offenen)
@@ -29,7 +36,8 @@ namespace VertretungApi.Controllers;
 //    POST   api/eltern/verknuepfung/{id}/passwort Passwort des Elternkontos zurücksetzen (Startpasswort)
 //
 //  Antworten: „Elternzugang anbieten“ aus → 403 mit Text (Eltern; Codes); fremdes oder unbekanntes Kind → 404; Bereich aus →
-//  403 mit Text. Leseprotokoll (P6b): Plan, Fehlzeiten, Hausaufgaben und Themen eines Kindes (Rolle Eltern), „Elternzugang…“.
+//  403 mit Text. Leseprotokoll (P6b): Plan, Fehlzeiten, Hausaufgaben und Themen eines Kindes (Rolle Eltern), „Elternzugang…“;
+//  P7b-2: Krankmeldungen und Einträge eines Kindes.
 // =====================================================================
 
 [ApiController]
@@ -165,6 +173,80 @@ public class ElternController : ControllerBase
             LeseAnsichten.SchuelerGegenstand(id, null), SchuelerId: id, IstPseudo: z.Schueler!.IstPseudo));
         return Ok(d);
     }
+
+    // ---- P7b-2 (153): Krankmeldung durch Eltern ----
+
+    [Authorize(Roles = Rollen.Eltern)]
+    [HttpGet("kind/{id:int}/meldungen")]
+    public async Task<IActionResult> Meldungen(int id)
+    {
+        var z = await KindAsync(id);
+        if (!z.Ok) return Fehler(new KbErgebnis(z.Status, z.Fehler));
+        if (!z.Bereiche.Krankmeldung) return StatusCode(403, new { fehler = ElternService.BereichText });
+        var d = await MeldungService.AppListeAsync(_db, await _einst.ElternAsync(_db), z.Schueler!, Ich, MeldungQuelle.Eltern, true);
+        await _lese.AufzeichnenAsync(User, new LeseZugriff(LeseAnsichten.MeldungenKind,
+            LeseAnsichten.SchuelerGegenstand(id, null), SchuelerId: id, IstPseudo: z.Schueler!.IstPseudo));
+        return Ok(d);
+    }
+
+    [Authorize(Roles = Rollen.Eltern)]
+    [HttpPost("kind/{id:int}/meldungen")]
+    public async Task<IActionResult> Melden(int id, [FromBody] MeldungAppNeuDto? dto)
+    {
+        var z = await KindAsync(id);
+        if (!z.Ok) return Fehler(new KbErgebnis(z.Status, z.Fehler));
+        if (!z.Bereiche.Krankmeldung) return StatusCode(403, new { fehler = ElternService.BereichText });
+        var (e, antwort) = await MeldungService.EintragenAppAsync(_db, _einst, await _einst.ElternAsync(_db), Ich,
+            MeldungQuelle.Eltern, z.Schueler!, dto, true);
+        return e.Status == 200 && antwort != null ? Ok(antwort) : Fehler(e);
+    }
+
+    [Authorize(Roles = Rollen.Eltern)]
+    [HttpDelete("kind/{id:int}/meldungen/{mid:int}")]
+    public async Task<IActionResult> MeldungZuruecknehmen(int id, int mid)
+    {
+        var z = await KindAsync(id);
+        if (!z.Ok) return Fehler(new KbErgebnis(z.Status, z.Fehler));
+        if (!z.Bereiche.Krankmeldung) return StatusCode(403, new { fehler = ElternService.BereichText });
+        return Antwort(await MeldungService.ZuruecknehmenAppAsync(_db, _einst, Ich, MeldungQuelle.Eltern, id, mid));
+    }
+
+    // ---- P7b-2 (362): Einträge zum Kind ----
+
+    [Authorize(Roles = Rollen.Eltern)]
+    [HttpGet("kind/{id:int}/eintraege")]
+    public async Task<IActionResult> Eintraege(int id)
+    {
+        var z = await KindAsync(id);
+        if (!z.Ok) return Fehler(new KbErgebnis(z.Status, z.Fehler));
+        if (!z.Bereiche.Eintraege) return StatusCode(403, new { fehler = ElternService.BereichText });
+        var d = await ElternService.EintraegeAsync(_db, await _einst.ElternAsync(_db), z.Schueler!, z.SekII);
+        await _lese.AufzeichnenAsync(User, new LeseZugriff(LeseAnsichten.EintraegeEltern,
+            LeseAnsichten.SchuelerGegenstand(id, null), SchuelerId: id, IstPseudo: z.Schueler!.IstPseudo));
+        return Ok(d);
+    }
+
+    // ---- P7b-2 (154): Schülerkonto – „Meine Eltern dürfen weiter sehen“ ----
+
+    [Authorize(Roles = Rollen.Schueler)]
+    [HttpGet("ich")]
+    public async Task<IActionResult> IchLesen()
+    {
+        if (Rollen.BenutzerId(User) is not int kontoId) return Unauthorized();
+        var d = await ElternService.IchAsync(_db, _einst, kontoId);
+        return d == null ? NotFound(new { fehler = ElternService.KeinSchuelerText }) : Ok(d);
+    }
+
+    [Authorize(Roles = Rollen.Schueler)]
+    [HttpPost("ich/zustimmung")]
+    public async Task<IActionResult> Zustimmung([FromBody] ElternZustimmungDto? dto)
+    {
+        if (Rollen.BenutzerId(User) is not int kontoId) return Unauthorized();
+        if (dto?.An is not bool an) return BadRequest(new { fehler = "Bitte an oder aus wählen." });
+        return Antwort(await ElternService.ZustimmungAsync(_db, kontoId, an));
+    }
+
+    private string Ich => User.Identity?.Name ?? "";
 
     private async Task<ElternService.KindZugriff> KindAsync(int schuelerId)
         => Rollen.BenutzerId(User) is int kontoId

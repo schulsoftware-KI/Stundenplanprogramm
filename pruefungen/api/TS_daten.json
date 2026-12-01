@@ -76,7 +76,7 @@
     "entschuldigung": { "schueler": "schueler", "von": "2026-11-30", "bis": "2026-11-30", "grund": "Krankheit" }
   },
   "zugaenge": {
-    "hinweis": "Testkonten aus api/auth/seed-konten (nur Entwicklung, Passwoerter stehen im Code von AuthController.SeedKonten). P7b-1: eltern ist mit den Kindern von s05A und sQ1 verknuepft.",
+    "hinweis": "Testkonten aus api/auth/seed-konten (nur Entwicklung, Passwoerter stehen im Code von AuthController.SeedKonten). P7b-1: eltern ist mit den Kindern von s05A und sQ1 verknuepft. P7b-2: schueler_voll (sVoll) ist der erste volljaehrige Pseudo-Schueler (kein Zugang der Tabellen, nur Sonderzustaende); sQ1 ist bewusst minderjaehrig.",
     "admin":        { "benutzername": "admin", "passwort": "admin123",    "rolle": "Admin" },
     "lehrer":       { "benutzername": "L1",    "passwort": "lehrer123",   "rolle": "Lehrer" },
     "klassenltg":   { "benutzername": "kl05A", "passwort": "kl123",       "rolle": "Klassenlehrer" },
@@ -84,6 +84,7 @@
     "schueler_si":  { "benutzername": "s05A",  "passwort": "schueler123", "rolle": "Schueler" },
     "schueler_sii": { "benutzername": "sQ1",   "passwort": "schueler123", "rolle": "Schueler" },
     "sekretariat":  { "benutzername": "sek",   "passwort": "sek123",      "rolle": "Sekretariat" },
-    "eltern":       { "benutzername": "eltern", "passwort": "eltern123",  "rolle": "Eltern" }
+    "eltern":       { "benutzername": "eltern", "passwort": "eltern123",  "rolle": "Eltern" },
+    "schueler_voll": { "benutzername": "sVoll", "passwort": "schueler123", "rolle": "Schueler" }
   }
 }

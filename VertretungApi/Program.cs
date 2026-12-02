@@ -34,7 +34,7 @@ var einstellungsdatei = Betrieb.EinstellungsdateiEinbinden(builder.Configuration
 if (dateiFehler != null)
 {
     Betrieb.FehlerAusgeben(new[] { dateiFehler }, produktiv);
-    return 1;
+    return Betrieb.RueckgabeKonfiguration;   // EB-1a-N (398): 78 – systemd startet nicht neu
 }
 
 // PB-1a (Entscheidung 310): Zeitzone des Programms – vor allem anderen, auch für admin-anlegen. Ein unbekannter Name ist
@@ -50,7 +50,7 @@ var pruefung = Betrieb.Pruefen(builder.Configuration, produktiv);
 if (befehl == null && pruefung.Fehler.Count > 0)
 {
     Betrieb.FehlerAusgeben(pruefung.Fehler, produktiv, builder.Configuration);   // PB-E Befund 9: Betriebsart im Text
-    return 1;
+    return Betrieb.RueckgabeKonfiguration;   // EB-1a-N (398): 78 – ein Neustart ändert an den Einstellungen nichts
 }
 
 // PB-1a (Entscheidung 299): Betriebsart „Probebetrieb“ (nur im Echtbetrieb wirksam) – Pseudodaten statt echter Daten.
@@ -227,8 +227,13 @@ if (!DatenbankStart.Ausfuehren(app, produktiv))
 // EB-1a (366, 395, 396): Passen Betriebsart und Datenbank zusammen? Probebetrieb mit echten Daten startet nicht (Rückweg nur
 // ohne echte Daten); der Probebetrieb nimmt die Freigabe der echten Daten zurück; in der Entwicklung muss jede Tabelle für
 // „Probedaten entfernen“ eingeordnet sein (Services/Umstellung.cs). Nicht beim Befehl admin-anlegen (Notfall).
-if (befehl == null && !await Umstellung.BeimStartAsync(app, produktiv))
-    return 1;
+// EB-1a-N (398): „PROBEBETRIEB VERWEIGERT“ endet mit 78 (kein Neustart durch systemd), ein Lesefehler mit 1.
+if (befehl == null)
+{
+    int beimStart = await Umstellung.BeimStartAsync(app, produktiv);
+    if (beimStart != 0)
+        return beimStart;
+}
 
 if (befehl == Notfallzugang.Befehl)
     return await Notfallzugang.AusfuehrenAsync(app.Services, befehlWert);

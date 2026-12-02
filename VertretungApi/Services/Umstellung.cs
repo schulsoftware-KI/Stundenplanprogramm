@@ -36,7 +36,11 @@ namespace VertretungApi.Services;
 //
 //  Rückweg (366, 395): Startet die API im Probebetrieb, nimmt sie die Freigabe und den Vermerk „Probedaten entfernt“ zurück
 //  (die Bestätigungen bleiben). Enthält die Datenbank echte Schüler bzw. einen echten SchILD-Import, startet sie im
-//  Probebetrieb nicht.
+//  Probebetrieb nicht (Rückgabe 78, EB-1a-N 398 – systemd versucht es dann nicht immer wieder).
+//
+//  EB-1a-N (02.12.2026): „Probedaten entfernen“ geht nur vor der Freigabe (399) – danach können schon echte Konten, Pläne und
+//  Vertretungen da sein, auch ohne echten SchILD-Import. Punkt 1 zählt echte Daten im Echtbetrieb immer (B1); Texte mit
+//  Einzahl/Mehrzahl (B2, B3).
 // =====================================================================
 
 public static class Umstellung
@@ -155,6 +159,17 @@ public static class Umstellung
         => (await db.Schueler.CountAsync(s => !s.IstPseudo, ct),
             await db.SchildImportProtokolle.CountAsync(p => !p.IstPseudo, ct));
 
+    /// <summary>EB-1a-N (B3): „1 Datensatz“ bzw. „n Datensätze“.</summary>
+    public static string DatensaetzeText(long n)
+        => n == 1 ? "1 Datensatz" : $"{n.ToString(CultureInfo.InvariantCulture)} Datensätze";
+
+    /// <summary>EB-1a-N (B2): „1 Punkt“ bzw. „n Punkte“.</summary>
+    public static string PunkteText(int n) => n == 1 ? "1 Punkt" : $"{n} Punkte";
+
+    /// <summary>EB-1a-N (B3): „3 Schüler, 1 echter SchILD-Import“ (Meldungen zu echten Daten).</summary>
+    public static string EchteDatenText(int schueler, int importe)
+        => $"{schueler} Schüler, " + (importe == 1 ? "1 echter SchILD-Import" : $"{importe} echte SchILD-Importe");
+
     /// <summary>Karte „Umstellung auf Echtbetrieb“: die 7 Punkte, Freigabe, Zahl der offenen Punkte.</summary>
     /// <param name="https">Die Anfrage kam über HTTPS (nach den Angaben des Proxys).</param>
     public static async Task<BtUmstellungDto> StandAsync(AppDbContext db, Schuleinstellungen einst, Betriebsstatus status,
@@ -164,25 +179,35 @@ public static class Umstellung
         var zeilen = await ZeilenAsync(db, ct);
         var punkte = new List<BtPunktDto>();
 
-        // 1. Probedaten entfernt (Pflicht)
+        // 1. Probedaten entfernt (Pflicht). EB-1a-N: echte Daten im Echtbetrieb immer zählen (B1 – vorher nur, solange nicht
+        // entfernt war; dann blieb der Knopf nach dem ersten Import stehen). Der Knopf folgt EntfernenMoeglichAsync: nur im
+        // Echtbetrieb, ohne echte Daten und vor der Freigabe (399).
         zeilen.TryGetValue(ProbedatenEntfernt, out var pd);
+        zeilen.TryGetValue(Freigabe, out var fg);
         bool entfernt = pd?.Wert != null;
+        bool freigegeben = fg?.Wert != null;
         bool echteDaten = false;
-        if (echt && !entfernt)
+        if (echt)
         {
             var (s, i) = await EchteDatenAsync(db, ct);
             echteDaten = s + i > 0;
         }
+        const string nichtsMehr = " – hier wird nichts mehr entfernt.";
         string pdText = entfernt
-            ? $"Erledigt {AmVon(pd)}" + (Lesen(pd)?.Anzahl is long n ? $" – {n} Datensätze entfernt." : ".")
+            ? $"Erledigt {AmVon(pd)}" + (Lesen(pd)?.Anzahl is long n ? $" – {DatensaetzeText(n)} entfernt." : ".") +
+              (!echt ? ""
+               : echteDaten ? " Inzwischen sind echte Daten da" + nichtsMehr
+               : freigegeben ? " Die echten Daten sind freigegeben" + nichtsMehr
+               : "")
             : !produktiv ? "Nur im Echtbetrieb (in der Entwicklung gibt es dafür „Seed-Schüler entfernen“ im Desktop)."
             : !echt ? "Geht erst nach dem Umstellen auf dem Server („vertretung echtbetrieb“)."
-            : echteDaten ? "Es sind schon echte Daten da (Schüler bzw. ein echter SchILD-Import) – hier wird nichts mehr entfernt."
+            : echteDaten ? "Es sind schon echte Daten da (Schüler bzw. ein echter SchILD-Import)" + nichtsMehr
+            : freigegeben ? "Die echten Daten sind schon freigegeben" + nichtsMehr
             : "Alles aus dem Probebetrieb kommt weg: Schüler, Klassenbuch, Pläne, Vertretungen, Konten (außer Admin) und " +
               "Protokolle. Es bleiben nur die Admin-Konten (mit Passwort und zweitem Faktor) und die Einstellungen. Ohne diesen " +
               "Schritt ist keine Freigabe möglich.";
         punkte.Add(new BtPunktDto("probedaten", 1, "Probedaten entfernt", "knopf", entfernt ? "gruen" : "gelb", pdText, true,
-            null, null, null, echt && !echteDaten));
+            null, null, null, echt && !echteDaten && !freigegeben));
 
         // 2. HTTPS und Startprüfung
         bool erzwingen = cfg.GetValue(Betrieb.HttpsErzwingenSchluessel, true);
@@ -232,9 +257,7 @@ public static class Umstellung
 
         int offen = punkte.Count(p => p.Ampel != "gruen");
 
-        // Freigabe
-        zeilen.TryGetValue(Freigabe, out var fg);
-        bool freigegeben = fg?.Wert != null;
+        // Freigabe (fg, freigegeben: oben bei Punkt 1)
         BtFreigabeDto freigabe;
         if (freigegeben)
         {
@@ -564,7 +587,12 @@ public static class Umstellung
             return (false, "Die Tabellen sind nicht vollständig eingeordnet: " + string.Join(" ", plan.Probleme));
         var (s, i) = await EchteDatenAsync(db, ct);
         if (s + i > 0)
-            return (false, $"Es sind schon echte Daten vorhanden ({s} Schüler, {i} echte SchILD-Importe) – hier wird nichts entfernt.");
+            return (false, $"Es sind schon echte Daten vorhanden ({EchteDatenText(s, i)}) – hier wird nichts entfernt.");
+        // EB-1a-N (399): nach der Freigabe nicht mehr – auch ohne echten Import können dann echte Konten, Pläne und
+        // Vertretungen da sein. Ein Start im Probebetrieb nimmt die Freigabe zurück (395); dann geht es wieder.
+        if (await FreigegebenAsync(db, ct))
+            return (false, "Die echten Daten sind schon freigegeben – „Probedaten entfernen“ geht nur vorher (sonst könnten " +
+                           "echte Konten, Pläne und Vertretungen verloren gehen).");
         return (true, null);
     }
 
@@ -624,7 +652,7 @@ public static class Umstellung
             string text = BereicheText(je);
             var jetzt = DateTime.UtcNow;
 
-            KontenService.Protokoll(db, ich.Benutzername, KontoAktion, ich, $"{gesamt} Datensätze entfernt ({text})");
+            KontenService.Protokoll(db, ich.Benutzername, KontoAktion, ich, $"{DatensaetzeText(gesamt)} entfernt ({text})");
             var z = await db.Einstellungen.FirstOrDefaultAsync(e => e.Schluessel == ProbedatenEntfernt, ct);
             string? alt = z?.Wert == null ? null : $"entfernt {AmVon(z)}";
             if (z == null)
@@ -641,7 +669,7 @@ public static class Umstellung
                 Akteur = ich.Benutzername,
                 Schluessel = ProbedatenEntfernt,
                 Alt = alt ?? "nicht entfernt",
-                Neu = $"{gesamt} Datensätze entfernt",
+                Neu = $"{DatensaetzeText(gesamt)} entfernt",
                 Details = text.Length > 2000 ? text[..2000] : text,
             });
             await db.SaveChangesAsync(ct);
@@ -666,11 +694,13 @@ public static class Umstellung
     // -----------------------------------------------------------------
 
     /// <summary>
-    /// Nach DatenbankStart, nur beim normalen Start (nicht bei admin-anlegen). false = Start abbrechen (Grund im Log):
-    /// Entwicklung – nicht jede Tabelle eingeordnet; Probebetrieb – echte Daten in der Datenbank. Im Probebetrieb werden die
-    /// Freigabe und der Vermerk „Probedaten entfernt“ zurückgenommen; im Echtbetrieb ohne Freigabe steht ein Hinweis im Log.
+    /// Nach DatenbankStart, nur beim normalen Start (nicht bei admin-anlegen). Rückgabe 0 = weiter; sonst Start abbrechen mit
+    /// diesem Rückgabewert (Grund im Log): 78 (Betrieb.RueckgabeKonfiguration, EB-1a-N 398) – Entwicklung: nicht jede Tabelle
+    /// eingeordnet; Probebetrieb: echte Daten in der Datenbank („PROBEBETRIEB VERWEIGERT“); 1 – die Prüfung auf echte Daten ist
+    /// fehlgeschlagen (Datenbank; systemd versucht es erneut). Im Probebetrieb werden die Freigabe und der Vermerk „Probedaten
+    /// entfernt“ zurückgenommen; im Echtbetrieb ohne Freigabe steht ein Hinweis im Log.
     /// </summary>
-    public static async Task<bool> BeimStartAsync(WebApplication app, bool produktiv)
+    public static async Task<int> BeimStartAsync(WebApplication app, bool produktiv)
     {
         using var scope = app.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -684,12 +714,12 @@ public static class Umstellung
                 foreach (var p in plan.Probleme) log.LogCritical("Probedaten entfernen – Einordnung der Tabellen: {Problem}", p);
                 log.LogCritical("Die API startet in der Entwicklung nicht, solange nicht jede Tabelle eingeordnet ist " +
                                 "(Services/Umstellung.cs, Behalten-Liste).");
-                return false;
+                return Betrieb.RueckgabeKonfiguration;
             }
             log.LogInformation("Probedaten entfernen: {Gesamt} Tabellen eingeordnet – {Behalten} behalten, {Leeren} werden geleert " +
                                "(davon „{Konten}“ nur ohne Admin-Konten).", plan.Gesamt, plan.Behalten.Count, plan.Leeren.Count,
                 KontenTabelle);
-            return true;
+            return 0;
         }
 
         try
@@ -699,11 +729,11 @@ public static class Umstellung
                 var (schueler, importe) = await EchteDatenAsync(db);
                 if (schueler + importe > 0)
                 {
-                    log.LogCritical("PROBEBETRIEB VERWEIGERT: Die Datenbank enthält echte Daten ({Schueler} Schüler, {Importe} echte " +
-                                    "SchILD-Importe) – im Probebetrieb dürfen nur Testdaten liegen. Zurück in den Echtbetrieb: in der " +
-                                    "Einstellungsdatei Betrieb:Probebetrieb = false (Server: „vertretung echtbetrieb“), dann neu starten.",
-                        schueler, importe);
-                    return false;
+                    log.LogCritical("PROBEBETRIEB VERWEIGERT: Die Datenbank enthält echte Daten ({Daten}) – im Probebetrieb " +
+                                    "dürfen nur Testdaten liegen. Zurück in den Echtbetrieb: in der Einstellungsdatei " +
+                                    "Betrieb:Probebetrieb = false (Server: „vertretung echtbetrieb“), dann neu starten.",
+                        EchteDatenText(schueler, importe));
+                    return Betrieb.RueckgabeKonfiguration;
                 }
                 var alt = await db.Einstellungen.Where(e => e.Schluessel == Freigabe || e.Schluessel == ProbedatenEntfernt).ToListAsync();
                 if (alt.Count > 0)
@@ -739,10 +769,10 @@ public static class Umstellung
             if (Betrieb.Probebetrieb)
             {
                 log.LogCritical(ex, "Probebetrieb: Die Prüfung auf echte Daten ist fehlgeschlagen – der Server startet nicht.");
-                return false;
+                return 1;
             }
             log.LogError(ex, "Betrieb: Der Stand der Umstellung konnte beim Start nicht gelesen werden.");
         }
-        return true;
+        return 0;
     }
 }

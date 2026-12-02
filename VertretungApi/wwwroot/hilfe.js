@@ -961,7 +961,7 @@ const HI_THEMEN = [
       { liste: [
         "**„Probedaten entfernen…“** (Pflicht): Die App zählt, was wegkommt – Schüler, Klassenbuch, Pläne, Vertretungen, " +
           "Konten außer Admin, Protokolle. Es bleiben nur die **Admin-Konten** (mit Passwort und zweitem Faktor) und die " +
-          "**Einstellungen**. Mit deinem Passwort bestätigen. Geht nur, solange es noch keine echten Daten gibt.",
+          "**Einstellungen**. Mit deinem Passwort bestätigen. Geht nur vor der Freigabe und solange es noch keine echten Daten gibt.",
         "**Checkliste** abarbeiten: HTTPS und Startprüfung, Sicherung (automatisch), Sicherung mit Schlüssel, Kopie und " +
           "Anbieter, SchILD-Schlüssel für echte Daten, Fragen an die bzw. den Datenschutzbeauftragten (aus den " +
           "Einstellungen), Zuständigkeit und Unterlagen (AV-Vertrag, Verzeichnis, DSFA, TOM, Datenschutzhinweise, " +

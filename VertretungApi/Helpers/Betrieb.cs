@@ -31,6 +31,8 @@ namespace VertretungApi.Helpers;
 //
 //  EB-1a (372, 389 ff.): Echtbetrieb(), Einstellungsdatei und Hinweise der Startprüfung für die Seite „Betrieb“ der App;
 //  Betrieb:Sicherungsordner = Ordner der Sicherungen mit den Vermerk-Dateien (Linux: /var/backups/vertretung).
+//  EB-1a-N (398): Rückgabewert 78 (Konfigurationsfehler) beim Abbruch des Starts wegen der Einstellungen bzw. der Betriebsart –
+//  systemd startet dann nicht neu (RestartPreventExitStatus=78 in vertretung.service); Datenbankfehler bleiben 1 (Neustart).
 // =====================================================================
 
 public static class Betrieb
@@ -43,6 +45,14 @@ public static class Betrieb
 
     public const int MinJwtBytes = 32;
     public const int MinPushKey = 24;
+
+    /// <summary>
+    /// EB-1a-N (398): Rückgabe beim Abbruch des Starts wegen der Einstellungen (Einstellungsdatei, Startprüfung) bzw. der
+    /// Betriebsart („PROBEBETRIEB VERWEIGERT“) – 78 = EX_CONFIG. Ein Neustart hilft da nicht; vertretung.service hat
+    /// RestartPreventExitStatus=78. Fehler der Datenbank (z. B. beim Booten noch nicht bereit) enden weiter mit 1 und werden
+    /// von systemd neu versucht.
+    /// </summary>
+    public const int RueckgabeKonfiguration = 78;
 
     public sealed record Ergebnis(List<string> Fehler, List<string> Hinweise);
 

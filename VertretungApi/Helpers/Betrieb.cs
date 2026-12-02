@@ -28,6 +28,9 @@ namespace VertretungApi.Helpers;
 //  - Entscheidung 312: Ist die Umgebungsvariable VERTRETUNG_EINSTELLUNGEN gesetzt, liest die API diese JSON-Datei
 //    zusätzlich – nach appsettings.json und appsettings.<Umgebung>.json, vor Umgebungsvariablen und Befehlszeile
 //    (Linux: /etc/vertretung/appsettings.Production.json, bleibt bei jedem Update, wo sie ist).
+//
+//  EB-1a (372, 389 ff.): Echtbetrieb(), Einstellungsdatei und Hinweise der Startprüfung für die Seite „Betrieb“ der App;
+//  Betrieb:Sicherungsordner = Ordner der Sicherungen mit den Vermerk-Dateien (Linux: /var/backups/vertretung).
 // =====================================================================
 
 public static class Betrieb
@@ -67,6 +70,33 @@ public static class Betrieb
 
     /// <summary>Name der Betriebsart: „Entwicklung“, „Probebetrieb“ oder „Echtbetrieb“ (Startlog, Status für den Desktop).</summary>
     public static string Art(bool produktiv) => !produktiv ? "Entwicklung" : Probebetrieb ? "Probebetrieb" : "Echtbetrieb";
+
+    /// <summary>EB-1a: Echtbetrieb im engeren Sinn – produktiv und nicht im Probebetrieb (hier gehören echte Daten hin).</summary>
+    public static bool Echtbetrieb(bool produktiv) => produktiv && !Probebetrieb;
+
+    // -----------------------------------------------------------------
+    //  EB-1a (372, 389 ff.): Angaben für die Statusseite und den Umstellungs-Assistenten (Services/Betriebsstatus.cs)
+    // -----------------------------------------------------------------
+
+    /// <summary>Ordner der Sicherungen mit den Vermerken .letzte-sicherung, .letzter-volltest, .letzte-pruefung (leer = keiner).</summary>
+    public const string SicherungsordnerSchluessel = "Betrieb:Sicherungsordner";
+
+    /// <summary>„HTTPS erzwingen“ (Standard an) – Program.cs und Punkt „HTTPS und Startprüfung“.</summary>
+    public const string HttpsErzwingenSchluessel = "Betrieb:HttpsErzwingen";
+
+    /// <summary>Voller Pfad der Einstellungsdatei (VERTRETUNG_EINSTELLUNGEN) bzw. null – daneben liegen auf dem Server
+    /// „zweig“ und „adresse“ (/etc/vertretung).</summary>
+    public static string? Einstellungsdatei { get; private set; }
+
+    /// <summary>Hinweise der Startprüfung beim letzten Start (Statusseite, Punkt „HTTPS und Startprüfung“).</summary>
+    public static IReadOnlyList<string> StartHinweise { get; private set; } = Array.Empty<string>();
+
+    /// <summary>Beim Start (Program.cs): Einstellungsdatei und Hinweise der Startprüfung merken.</summary>
+    public static void StartMerken(string? einstellungsdatei, IEnumerable<string> hinweise)
+    {
+        Einstellungsdatei = einstellungsdatei;
+        StartHinweise = hinweise.ToList();
+    }
 
     // -----------------------------------------------------------------
     //  PB-1a (312): Einstellungsdatei außerhalb des Programmordners

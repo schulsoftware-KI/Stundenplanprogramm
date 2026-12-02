@@ -28,6 +28,9 @@ namespace VertretungApi.Controllers;
 //  P5b-1 (246–248): Jahreswechsel-Import – die Vorschau vergleicht Schüler ohne Zeile im Schuljahr mit dem Vorjahr
 //  („versetzt“, Abgänge zum Ende des Vorjahres); Warnung, wenn „Aktuelles Schuljahr“ noch das Vorjahr ist.
 //
+//  EB-1a (391): Der Status meldet im Echtbetrieb „umstellungOffen“ (echte Daten noch nicht freigegeben – der Import ist dann
+//  gesperrt) und die Zahl der offenen Punkte der Checkliste (Kontomenü → „Betrieb“ in der App).
+//
 //  Abgleich und Schreiben: Services/SchildImportService.cs. Das Log nennt nur Zahlen.
 // =====================================================================
 
@@ -40,15 +43,17 @@ public class SchildController : ControllerBase
     private readonly IHostEnvironment _env;
     private readonly ILogger<SchildController> _log;
     private readonly Schuleinstellungen _einst;
+    private readonly Betriebsstatus _betrieb;
 
     public SchildController(AppDbContext db, IConfiguration cfg, IHostEnvironment env, ILogger<SchildController> log,
-        Schuleinstellungen einst)
+        Schuleinstellungen einst, Betriebsstatus betrieb)
     {
         _db = db;
         _cfg = cfg;
         _env = env;
         _log = log;
         _einst = einst;
+        _betrieb = betrieb;
     }
 
     private bool Produktiv => Betrieb.Produktiv(_env);
@@ -92,6 +97,17 @@ public class SchildController : ControllerBase
 
         // P4a (206): wirksames „2. Halbjahr ab“ – die Einstellung bzw. der 1. Februar (vorher nur die Einstellung; mit
         // „Standard“ schlug der erste Import von Abschnitt 2 dann den Schuljahresbeginn vor).
+        // EB-1a (391): Im Echtbetrieb nimmt die API echte Daten erst nach der Freigabe in der App an – der Desktop kann das vorher
+        // anzeigen (umstellungOffen, Zahl der offenen Punkte der Checkliste; ohne Inhalte).
+        bool umstellungOffen = false;
+        int offenePunkte = 0;
+        if (Betrieb.Echtbetrieb(Produktiv))
+        {
+            var u = await Umstellung.StandAsync(_db, _einst, _betrieb, _cfg, Produktiv, Request.IsHttps, HttpContext.RequestAborted);
+            umstellungOffen = !u.Freigabe.Freigegeben;
+            offenePunkte = u.Offen;
+        }
+
         DateOnly? halbjahrAb = kal != null ? FehlzeitenService.HalbjahrAb(kal.Start, kal.Ende, werte.HalbjahrAb) : werte.HalbjahrAb;
         int abschnittVorschlag = halbjahrAb is DateOnly hv && heute >= hv ? 2 : 1;
 
@@ -112,6 +128,8 @@ public class SchildController : ControllerBase
             betrieb = Betrieb.Art(Produktiv),   // PB-1a (299): „Entwicklung“ | „Probebetrieb“ | „Echtbetrieb“
             pseudo,
             nimmt = pseudo ? "nur Pseudodaten" : "nur echte Daten",
+            umstellungOffen,   // EB-1a (391): echte Daten noch nicht freigegeben (nur im Echtbetrieb true)
+            offenePunkte,      // EB-1a: offene Punkte der Checkliste (nur im Echtbetrieb)
             schuljahr = sj,
             abschnitt = ab,
             schuljahre,

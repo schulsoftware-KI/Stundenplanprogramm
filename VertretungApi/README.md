@@ -789,6 +789,60 @@ bash installieren.sh
   `Via`, auch bei der Umleitung auf https (Befund 4 – übernommen mit `vertretung adresse <jetzige adresse>`); shellcheck
   ohne Meldung (Befund 13).
 
+## Echtbetrieb und Umstellung (EB-1a)
+
+Grundsatz (Entscheidungen 365–379, vereinfacht mit 389–396): Die API erzwingt nur, was die Daten technisch schützt bzw.
+Probe- und Echtdaten trennt; alles Organisatorische und Rechtliche ist eine **Checkliste**. Die **Freigabe der echten Daten**
+dokumentiert, dass die Schule die Verantwortung übernimmt (Protokoll der Einstellungen mit den offenen Punkten).
+
+**Ablauf:** Installiert wird immer im Probebetrieb. Umgeschaltet wird auf dem Server (`vertretung echtbetrieb`, EB-1b –
+bis dahin von Hand: `Betrieb:Probebetrieb = false`, Neustart). Danach in der App, Kontomenü → **„Betrieb“** (nur Admin):
+
+1. **„Probedaten entfernen…“** (Pflicht; nur im Echtbetrieb und nur, solange es keine echten Schüler bzw. keinen echten
+   SchILD-Import gibt): Rückfrage mit den Zahlen je Bereich, Passwort (Login-Bremse). **Behalten-Liste** statt Lösch-Liste:
+   Es bleiben `Benutzer` mit Rolle Admin (unverändert, mit zweitem Faktor), `Einstellungen` und `EinstellungsProtokolle`;
+   **alle übrigen Tabellen des EF-Modells werden geleert – auch künftige** (Reihenfolge nach den Fremdschlüsseln, eine
+   Transaktion). In der Entwicklung startet die API nicht, wenn die Einordnung nicht stimmt (Startlog „Probedaten entfernen:
+   28 Tabellen eingeordnet …“); TS prüft sie über `probedaten/zaehlen`.
+2. **Checkliste** (7 Punkte): Probedaten entfernt · HTTPS und Startprüfung · Sicherung und Rücksicherungstest (aus den
+   Vermerken) · Sicherung: Schlüssel, Kopie, Anbieter (Bestätigung) · SchILD-Schlüssel für echte Daten (Bestätigung, Kennung
+   freiwillig) · Fragen an die bzw. den DSB (aus den Einstellungen) · Zuständigkeit und Unterlagen (Bestätigung: AV-Vertrag,
+   Verzeichnis, DSFA, TOM, Art. 13, Personalrat, Nutzungsordnung + wer den Betrieb betreut). Bestätigungen gehen in jeder
+   Betriebsart und jederzeit (alles leer = zurücknehmen).
+3. **„Echte Daten freigeben…“** (nur Echtbetrieb, nur nach Punkt 1, Passwort; offene Punkte nur mit `verantwortung = true`).
+
+**Sperre:** Bis zur Freigabe nimmt der Echtbetrieb **keinen echten SchILD-Import** an – Sperre „Freigabe“ schon in der
+Vorschau, ohne Zeilen und ohne Namen. Vertretungen, Kalender und Grundplan sind nicht gesperrt. `GET api/schild/status`
+meldet im Echtbetrieb `umstellungOffen` und `offenePunkte`; `GET api/auth/me` meldet für Admins `betrieb` (Band in der App).
+
+**Rückweg:** Startet die API im Probebetrieb, nimmt sie Freigabe und Vermerk „Probedaten entfernt“ zurück (die Bestätigungen
+bleiben). Enthält die Datenbank echte Schüler bzw. einen echten SchILD-Import, startet sie im Probebetrieb **nicht**
+(`crit` „PROBEBETRIEB VERWEIGERT …“) – nicht beim Befehl `admin-anlegen`.
+
+**Zustand ohne Migration:** Schlüssel `Umstellung.*` in der Tabelle `Einstellungen` (Wert = JSON, „bestätigt am/von“ =
+`GeaendertAm/Von`); nicht im Katalog, also nicht in der Einstellungsmaske; `PUT api/einstellungen` lehnt sie ab.
+
+**„Volljährig ab“ im SchILD-Import:** `schueler[].volljaehrigAb` (nur der Monatserste, sonst 400; nie das Geburtsdatum).
+Ohne Angabe bleibt der Wert in der Datenbank; bei echten Daten ohne Feld ein Hinweis (keine Sperre) – der Elternzugang der
+Sek II ruht für diese Schüler (351). Eine Änderung steht ohne Datum bei „Status/Jahrgang geändert“, erstmals übernommen nur
+als Zahl im Hinweis. Das Feld gehört zur Prüfsumme der Vorschau, nicht zu den Prüfsummen der Schüler.
+
+**Statusseite** (Karte „Status“, `Services/Betriebsstatus.cs`): Version (`../COMMIT`, `../STAND` neben dem Programmordner) und
+Zweig (Datei `zweig` neben der Einstellungsdatei, sonst master), Betriebsart, letzte Sicherung, letzter Rücksicherungstest,
+Zertifikat (TLS zur Adresse aus der Datei `adresse` neben der Einstellungsdatei, höchstens alle 10 Minuten), freier
+Speicher, Hinweise der Startprüfung. Die Vermerke liegen im Ordner `Betrieb:Sicherungsordner` (Linux `/var/backups/vertretung`),
+je eine Zeile:
+
+```
+.letzte-sicherung   <Sekunden seit 1970> <ok|fehler> <Datei> <Bytes> <gpg|age> <Konten> <Schüler> <Stunden>
+.letzter-volltest   <Sekunden seit 1970> <ok|fehler> <Datei>
+.letzte-pruefung    <Sekunden seit 1970> <ok|fehler> <Datei>
+```
+
+Lokal zum Ausprobieren: `$env:Betrieb__Sicherungsordner = "C:\Vertretung\EB1"` und dort die Vermerke von Hand schreiben.
+Aufrufe (alle nur Admin): `GET api/betrieb/status`, `POST api/betrieb/umstellung/punkt`, `POST …/umstellung/freigeben`,
+`POST api/betrieb/probedaten/zaehlen`, `POST …/probedaten/entfernen`. Prüfung im Produktionstest: `pruefungen/api/EB-1.ps1`.
+
 ## Desktop: Server verbinden (PB-2)
 
 Knopf **„Server verbinden…“** im Wocheneditor und im SchILD-Fenster (Reiter „Import“; vorher „Online-Einstellungen…“).

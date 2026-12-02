@@ -104,8 +104,10 @@ function jahresablaufLeeren() {
   el("jaInfo").textContent = "";
 }
 
-/** Bereich schließen, wenn er offen ist (es gibt nichts zu speichern). */
+/** Bereich schließen, wenn er offen ist (es gibt nichts zu speichern). EB-1a: schließt auch die Seite „Betrieb“ (betrieb.js) –
+ *  alle Bereiche schließen beim Öffnen über die Einstellungen den Jahresablauf. */
 function jahresablaufZu() {
+  betriebZu();
   if (!jahresablaufOffen()) return;
   jahresablaufLeeren();
   el("jahresablauf").hidden = true;

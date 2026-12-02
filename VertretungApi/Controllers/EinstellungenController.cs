@@ -286,7 +286,8 @@ public class EinstellungenController : ControllerBase
         return Ok(new
         {
             eintraege = liste.Select(p => new EinstellungsProtokollDto(p.Id, p.Zeit, p.Akteur, p.Schluessel,
-                p.Schluessel == "*" ? "Alle Einstellungen" : K.Finde(p.Schluessel)?.Titel ?? p.Schluessel,
+                p.Schluessel == "*" ? "Alle Einstellungen"
+                    : K.Finde(p.Schluessel)?.Titel ?? Umstellung.Titel(p.Schluessel) ?? p.Schluessel,   // EB-1a: Checkliste
                 p.Alt, p.Neu, p.Details)).ToList(),
             gesamt
         });

@@ -11,6 +11,9 @@
 #    P7b-2: Krankmeldung durch Eltern und Eintraege zum Kind (Abschnitt H der Objekt-Tabelle); in den Sonderzustaenden "gilt als
 #      Entschuldigung" mit Ruecknahme, "sichtbar ab dem Einschalten", das volljaehrige Testkonto sVoll (selbst krank melden,
 #      Zustimmung "Meine Eltern duerfen weiter sehen"), Leseprotokoll und Auskunft (PDF) eines Elternkontos.
+#    EB-1a: Seite Betrieb (api/betrieb/...) in der Tor-Tabelle; in den Sonderzustaenden Status, Einordnung der Tabellen,
+#      Entfernen/Freigeben nur im Echtbetrieb (409), Checkliste mit Protokoll, ungueltige Eingaben, Band in api/auth/me,
+#      "volljaehrig ab" nur Monatserster. Die Faelle des Echtbetriebs prueft EB-1.ps1 im Produktionstest.
 #  Laeuft mit Windows PowerShell 5.1 und PowerShell 7. Nur ASCII (5.1 liest .ps1 ohne BOM als ANSI).
 #
 #  Lokaler Lauf (keine laufende API noetig, die Entwicklungs-API und vertretung.db bleiben unberuehrt):
@@ -1070,8 +1073,97 @@ function Sonderzustaende() {
   [void](Sonder "Meldung ab der 3. Stunde -> keine Entschuldigung (nur ganze Tage)" "POST" "api/meldungen" $ab3 $sek "200 json:entschuldigt=false" "")
   [void](Sonder "admin: Meldung gilt wieder nicht als Entschuldigung" "PUT" "api/einstellungen" (EinstellungKoerper @(,@("Sekretariat.GiltAlsEntschuldigung", "false"))) $admin "200" "admin")
 
+  BetriebSonder           # EB-1a
   ElternP7b2Sonder
   ElternSonderzustaende
+}
+
+# EB-1a (389-396): Seite Betrieb in der Entwicklung - Status, Einordnung aller Tabellen fuer "Probedaten entfernen", Entfernen und
+# Freigeben nur im Echtbetrieb (409), Checkliste bestaetigen / teilweise / zuruecknehmen mit Protokoll, ungueltige Eingaben (400),
+# Band in api/auth/me (nur Admin), SchILD-Status ohne Umstellung, "volljaehrig ab" nur Monatserster (400). Die Faelle des
+# Echtbetriebs (Entfernen, Freigabe, Sperre "Freigabe") prueft EB-1.ps1 im Produktionstest. Am Ende ist die Checkliste leer.
+function BtStand() {
+  $r = Anfrage "GET" "api/betrieb/status" $null (KopfFuer "admin")
+  if ($r.Status -ne 200) { return $null }
+  return , (JsonLesen $r.Text)
+}
+
+function BtPunkt($doc, [string]$id) {
+  if ($null -eq $doc) { return $null }
+  foreach ($p in (PfadWert $doc "umstellung.punkte")) { if ([string](Feld $p "id") -eq $id) { return , $p } }
+  return $null
+}
+
+# Ampel eines Punkts der Checkliste nach dem letzten Speichern (und optional: bestaetigt gesetzt bzw. leer)
+function BtPunktPruefen([string]$name, [string]$id, [string]$ampel, [string]$bestaetigt) {
+  $p = BtPunkt (BtStand) $id
+  $gut = ($null -ne $p -and [string](Feld $p "ampel") -eq $ampel)
+  $b = $null
+  if ($null -ne $p) { $b = Feld (Feld $p "bestaetigung") "bestaetigt" }
+  if ($gut -and $bestaetigt -eq "ja") { $gut = ($null -ne $b -and [string]$b -ne "") }
+  if ($gut -and $bestaetigt -eq "nein") { $gut = ($null -eq $b -or [string]$b -eq "") }
+  $info = "Punkt " + $id + ": ampel " + [string](Feld $p "ampel") + ", bestaetigt " + (Zeige $b)
+  Feststellen "Sonder" $name $gut $info
+  return , $p
+}
+
+function BetriebSonder() {
+  $admin = KopfFuer "admin"
+  $desktop = @{ "X-Api-Key" = $Schluessel }
+  $punkt = "api/betrieb/umstellung/punkt"
+  Write-Host "Seite Betrieb (EB-1a, Entwicklung):"
+  [void](Sonder "Betrieb: Status (Entwicklung, nicht freigegeben, 7 Punkte, 7 Zeilen)" "GET" "api/betrieb/status" $null $admin "200 json:status.betrieb=Entwicklung json:umstellung.betrieb=Entwicklung json:umstellung.freigabe.freigegeben=false json:umstellung.freigabe.moeglich=false anzahl:umstellung.punkte=7 anzahl:status.zeilen=7" "admin")
+  [void](Sonder "Betrieb: Probedaten zaehlen - jede Tabelle eingeordnet, entfernen nur im Echtbetrieb" "POST" "api/betrieb/probedaten/zaehlen" $null $admin "200 json:moeglich=false anzahl:probleme=0 json:behalten=3 T:Echtbetrieb" "admin")
+  [void](SonderFehler "Betrieb: Probedaten entfernen in der Entwicklung -> 409" "POST" "api/betrieb/probedaten/entfernen" '{"passwort":"ts-falsch","pruefsumme":"0"}' $admin 409 "Echtbetrieb" "")
+  [void](SonderFehler "Betrieb: echte Daten freigeben in der Entwicklung -> 409" "POST" "api/betrieb/umstellung/freigeben" '{"passwort":"ts-falsch","verantwortung":true}' $admin 409 "Echtbetrieb" "")
+  [void](Sonder "Betrieb: Band in api/auth/me fuer den Admin" "GET" "api/auth/me" $null $admin "200 json:betrieb.art=Entwicklung json:betrieb.umstellungOffen=false json:betrieb.sicherungFehlt=false" "admin")
+  [void](Sonder "Betrieb: kein Band fuer Lehrkraefte" "GET" "api/auth/me" $null (KopfFuer "lehrer") "200 json:betrieb=null" "lehrer")
+  [void](Sonder "Betrieb: SchILD-Status ohne Umstellung (Entwicklung)" "GET" "api/schild/status" $null $desktop "200 json:umstellungOffen=false json:offenePunkte=0" "desktop")
+
+  # Checkliste: Punkt 4 bestaetigen, teilweise, zuruecknehmen (Protokoll der Einstellungen)
+  $vor = BtStand
+  $offenVor = -1
+  if ($null -ne $vor) { $offenVor = [int](PfadWert $vor "umstellung.offen") }
+  [void](BtPunktPruefen "Betrieb: Punkt 4 vorher offen" "sicherungOrga" "gelb" "nein")
+  [void](Sonder "Betrieb: Punkt 4 mit allen drei Haken bestaetigen" "POST" $punkt '{"punkt":"sicherungOrga","haken":["schluessel","kopie","anbieter"],"text":"TS-Pruefung Tresor"}' $admin "200" "admin")
+  [void](BtPunktPruefen "Betrieb: Punkt 4 gruen und bestaetigt" "sicherungOrga" "gruen" "ja")
+  $nach = BtStand
+  $offenNach = -2
+  if ($null -ne $nach) { $offenNach = [int](PfadWert $nach "umstellung.offen") }
+  Feststellen "Sonder" "Betrieb: ein offener Punkt weniger" ($offenVor -ge 1 -and $offenNach -eq $offenVor - 1) ("vorher " + $offenVor + ", nachher " + $offenNach)
+  [void](Sonder "Betrieb: Punkt 4 nur mit einem Haken" "POST" $punkt '{"punkt":"sicherungOrga","haken":["schluessel"]}' $admin "200" "admin")
+  [void](BtPunktPruefen "Betrieb: Punkt 4 teilweise -> gelb, bestaetigt" "sicherungOrga" "gelb" "ja")
+  [void](Sonder "Betrieb: Aenderungen im Protokoll der Einstellungen" "GET" "api/einstellungen/protokoll" $null $admin "200 T:Umstellung.Sicherung" "admin")
+  [void](Sonder "Betrieb: Punkt 4 zuruecknehmen (alles leer)" "POST" $punkt '{"punkt":"sicherungOrga","haken":[]}' $admin "200" "admin")
+  [void](BtPunktPruefen "Betrieb: Punkt 4 wieder offen, nicht bestaetigt" "sicherungOrga" "gelb" "nein")
+
+  # Punkt 5 mit Kennung, Punkt 7 mit Pflichttext
+  [void](Sonder "Betrieb: Punkt 5 mit Kennung (klein geschrieben)" "POST" $punkt '{"punkt":"schild","haken":["gesichert"],"kennung":"7f2a-91c3"}' $admin "200" "admin")
+  $p5 = BtPunktPruefen "Betrieb: Punkt 5 gruen" "schild" "gruen" "ja"
+  $k = $null
+  if ($null -ne $p5) { $k = Feld (Feld $p5 "bestaetigung") "kennung" }
+  Feststellen "Sonder" "Betrieb: Kennung gross gespeichert" ([string]$k -ceq "7F2A-91C3") ("kennung " + (Zeige $k))
+  [void](Sonder "Betrieb: Punkt 7 alle Haken, ohne Zustaendigkeit" "POST" $punkt '{"punkt":"unterlagen","haken":["av","vvt","dsfa","tom","art13","personalrat","geraete"]}' $admin "200" "admin")
+  [void](BtPunktPruefen "Betrieb: Punkt 7 ohne Zustaendigkeit -> gelb" "unterlagen" "gelb" "ja")
+  [void](Sonder "Betrieb: Punkt 7 mit Zustaendigkeit" "POST" $punkt '{"punkt":"unterlagen","haken":["av","vvt","dsfa","tom","art13","personalrat","geraete"],"text":"TS: Schule (Verwaltung)"}' $admin "200" "admin")
+  [void](BtPunktPruefen "Betrieb: Punkt 7 gruen" "unterlagen" "gruen" "ja")
+  [void](Sonder "Betrieb: Punkt 5 zuruecknehmen" "POST" $punkt '{"punkt":"schild","haken":[],"kennung":""}' $admin "200" "admin")
+  [void](Sonder "Betrieb: Punkt 7 zuruecknehmen" "POST" $punkt '{"punkt":"unterlagen","haken":[],"text":""}' $admin "200" "admin")
+  [void](BtPunktPruefen "Betrieb: Punkt 7 wieder offen" "unterlagen" "gelb" "nein")
+
+  # Ungueltige Eingaben (400 mit Feld)
+  [void](SonderFehler "Betrieb: unbekannter Punkt -> 400" "POST" $punkt '{"punkt":"ts-gibt-es-nicht"}' $admin 400 '"feld":"punkt"' "")
+  [void](SonderFehler "Betrieb: Probedaten sind kein Punkt mit Bestaetigung -> 400" "POST" $punkt '{"punkt":"probedaten","haken":[]}' $admin 400 '"feld":"punkt"' "")
+  [void](SonderFehler "Betrieb: unbekannter Haken -> 400" "POST" $punkt '{"punkt":"sicherungOrga","haken":["ts-falsch"]}' $admin 400 '"feld":"haken"' "")
+  [void](SonderFehler "Betrieb: Kennung im falschen Format -> 400" "POST" $punkt '{"punkt":"schild","haken":["gesichert"],"kennung":"ZZZZ"}' $admin 400 '"feld":"kennung"' "")
+  [void](SonderFehler "Betrieb: Kennung bei Punkt 7 -> 400" "POST" $punkt '{"punkt":"unterlagen","kennung":"7F2A-91C3"}' $admin 400 '"feld":"kennung"' "")
+  $lang = "x" * 1001
+  [void](SonderFehler "Betrieb: Text zu lang -> 400" "POST" $punkt ('{"punkt":"sicherungOrga","text":"' + $lang + '"}') $admin 400 '"feld":"text"' "")
+
+  # SchILD-Import: "volljaehrig ab" nur der Monatserste (Pruefung der Nutzlast, vor allem anderen)
+  $imp = '{"probelauf":true,"schuljahr":' + (J $Schuljahr) + ',"abschnitt":1,"giltAb":' + (J $script:Werte["heute"]) +
+    ',"pseudo":true,"schueler":[{"extId":"TSEB1aPruefsumme0001","nachname":"Test","vorname":"Eins","stufe":"05","klasse":"05A","status":2,"volljaehrigAb":"2034-05-15"}]}'
+  [void](SonderFehler "SchILD: volljaehrig ab nicht am Monatsersten -> 400" "POST" "api/schild/import" $imp $desktop 400 "volljaehrigAb" "")
 }
 
 # P7b-2 (153, 154, 350, 362, 363; Nutzer 01.12.2026): Krankmeldung der Eltern mit "gilt als Entschuldigung" und Ruecknahme,

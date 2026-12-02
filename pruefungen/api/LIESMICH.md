@@ -9,6 +9,8 @@ PowerShell-Skripte ohne Installation (Windows PowerShell 5.1 und PowerShell 7), 
 | `TS_objekte.csv` | Stufe 2 „Objekte“: fremde Klasse/Stufe, eigener/fremder Unterricht, nur eigene Daten, Gründe, Export ≤ Ansicht, schreibende Fälle |
 | `TS_daten.json` | fester Datenstand (Kalender, kleiner Grundplan 05A/07A/Q1 mit L1–L4, ein Vertretungstag, Testkonten, Objekte, Datenstand TS-2) |
 | `PB-1a.ps1` | Prüfungen ohne Anmeldung (Betriebsart, lesbare 400, Seeds 404); läuft im lokalen Lauf mit, geht auch allein gegen eine laufende API |
+| `EB-1.ps1` | EB-1a: Prüfungen im **Produktionstest** über die Desktop-Schnittstelle, nur gegen localhost, erfundene Namen – `-Teil probe` (Probebetrieb: legt Probedaten an wie der Desktop – Kalender/Grundplan „TS-Plan“, Pseudo-Import von drei Schülern, leerer Vertretungstag; echte Vorschau → Sperre „Umgebung“), `-Teil vorher` (Echtbetrieb vor der Freigabe: Sperren „Umgebung“ und „Freigabe“ ohne Zeilen, Vertretungen frei) bzw. `-Teil nachher` (nach der Freigabe: Kalender/Grundplan, echte Vorschau ohne Sperre, Import, „volljährig ab“ geändert/erstmals/fehlt). Push-Schlüssel: Wegwerf-Schlüssel aus `-SchluesselDatei` (Standard `C:\Vertretung\eb1_wegwerf.txt`, dieselbe Datei bekommt die API über `$env:Api__PushKey`), sonst verdeckt abgefragt. Danach Rücksicherung der Datenbank. |
+| `EB-1_zaehlen.sql` | EB-1a: Zahlen vor/nach „Probedaten entfernen“ und nach dem Import (`psql -f`, nur Zahlen, Vornamen der erfundenen Testschüler und Schlüssel der Checkliste). |
 
 ## Aufruf
 
@@ -74,6 +76,11 @@ Schalter:
     Sek aus/an verbergen ältere, Abstimmung allein verschiebt nichts, Klasseneinträge nie); Leseprotokoll; sVoll: selbst krank
     melden (Schalter, minderjährig 403, doppelt 409, fremde Meldung 404, Rücknahme), Zustimmung (ohne kein Code, mit Code und
     Plan, Widerruf → 404 und „ruht“, Kontenprotokoll); Auskunft eines Elternkontos und des Kindes (PDF).
+    EB-1a (vor P7b-2): **Seite Betrieb** – Status in der Entwicklung (7 Punkte, 7 Zeilen), „Probedaten zählen“ mit leerer
+    Problemliste (jede Tabelle eingeordnet, 3 behalten), Entfernen und Freigeben → 409 (nur Echtbetrieb), Band in
+    `api/auth/me` nur für den Admin, SchILD-Status ohne Umstellung, Checkliste (Punkt 4 voll/teilweise/zurück mit
+    Protokoll, Punkt 5 mit Kennung, Punkt 7 mit Pflichttext), ungültige Eingaben (400 mit `feld`), „volljährig ab“ nur am
+    Monatsersten (400). Am Ende ist die Checkliste wieder leer.
     Danach API beenden, Bericht schreiben.
 
 Bericht: `C:\Vertretung\TS\bericht_<Datum_Uhrzeit>.csv` – je Zeile und Zugang Teil, Soll, Ist, OK/FEHL; bei FEHL die ersten

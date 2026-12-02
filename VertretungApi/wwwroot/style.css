@@ -2165,3 +2165,25 @@ main.themen { max-width: 720px; }
 .ke-eltern { margin: 4px 2px 0 2px; font-size: 0.85rem; color: var(--akzent); font-weight: 650; }
 .ke-eltern.aus { color: var(--leise); font-weight: 400; }
 
+/* EB-1a (367, 372, 390): Seite „Betrieb“ – Band für Admins im Echtbetrieb (Freigabe offen bzw. Sicherung fehlt) */
+.betrieb-band {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 12px;
+  margin: 0; padding: 4px 16px; font-size: 0.86rem; font-weight: 650; color: var(--tinte);
+  background: var(--entfall-t); border-bottom: 2px solid var(--entfall); overflow-wrap: anywhere;
+}
+.betrieb-band[hidden] { display: none; }
+.betrieb-band-knopf { min-height: 44px; font-weight: 700; }
+.betrieb-band-knopf[hidden] { display: none; }
+.bt-status .ja-punkt-text { font-variant-numeric: tabular-nums; }
+.bt-freigabe { margin: 12px 0 0 0; padding: 10px 12px; border-radius: 10px; background: var(--vertretung-t); overflow-wrap: anywhere; }
+.bt-freigeben { margin-top: 14px; }
+.bt-freigeben .ja-punkt-text { flex-basis: 100%; }
+.bt-haken-liste { list-style: none; padding-left: 0; }
+.bt-haken-liste .bt-aus { color: var(--leise); }
+.bt-haken-liste .bt-text { white-space: pre-line; font-style: italic; }
+.bt-haken-box { display: grid; gap: 2px; margin-top: 8px; }
+.bt-dialog .schalter.gross, .bt-verantwortung { display: flex; align-items: flex-start; min-height: 44px; }
+.bt-dialog .schalter.gross input, .bt-verantwortung input { margin-top: 2px; flex: none; }
+.bt-dialog .eingabe { width: 100%; box-sizing: border-box; }
+.bt-dialog .knopfreihe .hauptknopf, .bt-dialog .knopfreihe .textknopf { min-height: 44px; }
+.bt-verantwortung { margin-top: 10px; }

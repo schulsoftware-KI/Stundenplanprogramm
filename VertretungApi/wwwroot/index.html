@@ -41,6 +41,10 @@
   <p id="probebetriebBand" class="probe-band" role="note" hidden><strong>Probebetrieb – nur Testdaten.</strong>
     <span class="probe-band-zusatz">Bitte keine echten Namen oder Vorfälle eintragen.</span></p>
 
+  <!-- EB-1a (390): nur für Admins im Echtbetrieb – echte Daten noch nicht freigegeben bzw. Sicherung fehlt (betrieb.js) -->
+  <p id="betriebBand" class="betrieb-band" role="note" hidden><span id="betriebBandText"></span>
+    <button id="betriebBandKnopf" class="textknopf klein betrieb-band-knopf" type="button">Betrieb öffnen</button></p>
+
   <!-- P4a (Entscheidung 221): Testdatum der Entwicklung – die App rechnet mit diesem Tag als heute -->
   <p id="testdatumBand" class="testdatum-band" role="status" hidden></p>
 
@@ -561,6 +565,24 @@
     <div id="jaKarten" class="ja-karten"></div>
   </main>
 
+  <!-- EB-1a (367, 372, 389 ff.): Seite „Betrieb“, nur Admin – Status und Umstellung auf Echtbetrieb. Karten baut betrieb.js. -->
+  <main id="betrieb" class="verwaltung jahresablauf betrieb" hidden>
+    <div class="verw-kopf">
+      <button id="btZurueck" class="textknopf" type="button">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Zum Plan
+      </button>
+    </div>
+    <p class="kleingedruckt ohne-einzug">Wie es dem Server geht und was vor echten Daten zu tun ist. Umgeschaltet wird auf dem
+      Server; hier entfernst du die Probedaten, hakst die Checkliste ab und gibst die echten Daten frei.</p>
+    <div id="btMeldung" class="ja-meldung a-gruen" role="status" hidden>
+      <p id="btMeldungText"></p>
+      <button id="btMeldungZu" class="textknopf ja-meldung-zu" type="button" aria-label="Meldung schließen">×</button>
+    </div>
+    <p id="btInfo" class="such-info" role="status"></p>
+    <div id="btKarten" class="ja-karten"></div>
+  </main>
+
   <!-- Klassenbuch (Phase 3.1): Stundenblatt, Gruppe zusammenstellen, Meine Gruppen.
        Namen und Anwesenheiten nur im Arbeitsspeicher; beim Verlassen geleert. -->
   <main id="klassenbuch" class="verwaltung klassenbuch" hidden>
@@ -1031,6 +1053,7 @@
     <button id="kontenKnopf" class="menuepunkt" type="button" hidden>Konten verwalten</button>
     <button id="esKnopf" class="menuepunkt" type="button" hidden>Einstellungen</button>
     <button id="jaKnopf" class="menuepunkt" type="button" hidden>Jahresablauf</button>
+    <button id="btKnopf" class="menuepunkt" type="button" hidden>Betrieb</button>
     <button id="hilfeMenue" class="menuepunkt" type="button" aria-haspopup="dialog">Hilfe</button>
     <button id="pwAendernKnopf" class="menuepunkt" type="button">Passwort ändern</button>
     <button id="zfKnopf" class="menuepunkt" type="button" aria-haspopup="dialog" hidden>Zweiter Faktor …</button>
@@ -1456,6 +1479,76 @@
     </div>
   </dialog>
 
+  <!-- EB-1a (368, 394): Probedaten entfernen – Zahlen der API, Passwort (betrieb.js) -->
+  <dialog id="btPdDialog" class="fenster ja-dialog lj-dialog" aria-labelledby="btPdTitel">
+    <h2 id="btPdTitel" class="karte-titel">Probedaten entfernen?</h2>
+    <p class="lj-warnung" role="note"><strong>Das lässt sich nicht rückgängig machen</strong> – außer mit der Sicherung, die
+      „vertretung echtbetrieb“ vor dem Umstellen auf dem Server angelegt hat.</p>
+    <p id="btPdNeu" class="lj-neu" role="alert" hidden></p>
+    <p class="feld">Entfernt wird</p>
+    <ul id="btPdZahlen" class="ja-dliste lj-zahlen"></ul>
+    <p id="btPdGesamt" class="kleingedruckt ohne-einzug"></p>
+    <details class="lj-mehr">
+      <summary>Was bleibt</summary>
+      <ul id="btPdBleibt" class="ja-dliste"></ul>
+    </details>
+    <label class="feld" for="btPdPasswort">Dein Passwort</label>
+    <input id="btPdPasswort" class="eingabe" type="password" autocomplete="current-password" maxlength="200" />
+    <p id="btPdStand" class="kleingedruckt ohne-einzug" role="status"></p>
+    <p id="btPdFehler" class="fehler klein" role="alert" hidden></p>
+    <div class="knopfreihe">
+      <button id="btPdOk" class="hauptknopf gefahr" type="button" disabled>Endgültig entfernen</button>
+      <button id="btPdAbbrechen" class="textknopf" type="button">Abbrechen</button>
+    </div>
+  </dialog>
+
+  <!-- EB-1a (393, 395): Punkt der Checkliste bestätigen – Häkchen, Freitext, Kennung (betrieb.js) -->
+  <dialog id="btPkDialog" class="fenster ja-dialog bt-dialog" aria-labelledby="btPkTitel">
+    <h2 id="btPkTitel" class="karte-titel">Bestätigen</h2>
+    <p class="kleingedruckt ohne-einzug">Nur abhaken, was wirklich erledigt ist. Alles leer und „Speichern“ nimmt die
+      Bestätigung zurück. Jede Änderung steht im Protokoll der Einstellungen.</p>
+    <div id="btPkHaken" class="bt-haken-box"></div>
+    <div id="btPkKennungBox" hidden>
+      <label class="feld" for="btPkKennung">Kennung des Schlüssels (freiwillig, z. B. 7F2A-91C3)</label>
+      <input id="btPkKennung" class="eingabe" type="text" maxlength="9" autocomplete="off" spellcheck="false"
+             autocapitalize="characters" />
+    </div>
+    <div id="btPkTextBox" hidden>
+      <label class="feld" for="btPkText" id="btPkTextTitel"></label>
+      <textarea id="btPkText" class="eingabe" rows="3" maxlength="1000"></textarea>
+    </div>
+    <p id="btPkFehler" class="fehler klein" role="alert" hidden></p>
+    <div class="knopfreihe">
+      <button id="btPkOk" class="hauptknopf" type="button">Speichern</button>
+      <button id="btPkAbbrechen" class="textknopf" type="button">Abbrechen</button>
+    </div>
+  </dialog>
+
+  <!-- EB-1a (390): echte Daten freigeben – offene Punkte, „verantworte ich“, Passwort (betrieb.js) -->
+  <dialog id="btFgDialog" class="fenster ja-dialog lj-dialog" aria-labelledby="btFgTitel">
+    <h2 id="btFgTitel" class="karte-titel">Echte Daten freigeben?</h2>
+    <p class="kleingedruckt ohne-einzug">Danach nimmt die App echte SchILD-Daten an (Import im Desktop). Zurück in den
+      Probebetrieb geht es nur, solange noch keine echten Daten importiert sind.</p>
+    <div id="btFgOffenBox" hidden>
+      <p id="btFgOffenTitel" class="feld">Noch offen</p>
+      <ul id="btFgOffen" class="ja-dliste"></ul>
+      <label class="schalter gross bt-verantwortung">
+        <input id="btFgVerantwortung" type="checkbox" />
+        <span>Ich habe die offenen Punkte zur Kenntnis genommen. Die Schule übernimmt die Verantwortung für die Freigabe – die
+          offenen Punkte stehen im Protokoll der Einstellungen.</span>
+      </label>
+    </div>
+    <p id="btFgAlles" class="kleingedruckt ohne-einzug" hidden>Alle Punkte der Checkliste sind erledigt.</p>
+    <label class="feld" for="btFgPasswort">Dein Passwort</label>
+    <input id="btFgPasswort" class="eingabe" type="password" autocomplete="current-password" maxlength="200" />
+    <p id="btFgStand" class="kleingedruckt ohne-einzug" role="status"></p>
+    <p id="btFgFehler" class="fehler klein" role="alert" hidden></p>
+    <div class="knopfreihe">
+      <button id="btFgOk" class="hauptknopf" type="button" disabled>Echte Daten freigeben</button>
+      <button id="btFgAbbrechen" class="textknopf" type="button">Abbrechen</button>
+    </div>
+  </dialog>
+
   <!-- Plan: Thema und Hausaufgabe einer Stunde (nur lesen; Phase 3.3) -->
   <!-- P4b (5.3a, Entscheidungen 210–213): Fehlstunden für SchILD bereitstellen – Abholcode für den Desktop (nur Admin).
        Zahlen und Code baut jahresablauf.js; Namen kommen hier nie an. -->
@@ -1574,6 +1667,7 @@
   <script src="einstellungen.js"></script>
   <script src="jahresablauf.js"></script>
   <script src="archiv.js"></script>
+  <script src="betrieb.js"></script>
   <script src="zweiterfaktor.js"></script>
   <script src="zugriffe.js"></script>
   <script src="hilfe.js"></script>

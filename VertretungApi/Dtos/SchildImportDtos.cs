@@ -105,4 +105,12 @@ public class SchildSchuelerDto
     public DateOnly? Aufnahme { get; set; }
     /// <summary>Plan-Schlüssel der zugeordneten Kurse bzw. Sek-I-Gruppen (bei „gemeinsam“ der gemeinsame Plan-Kurs).</summary>
     public List<string>? Kurse { get; set; }
+
+    /// <summary>
+    /// EB-1a (154, 351, 373, 392): „volljährig ab“ – nur der Monat (immer der Erste, z. B. 2034-05-01), nie das Geburtsdatum
+    /// (72). Rechnet der Desktop ab EB-2 aus dem Geburtsdatum aus. null = keine Angabe (ältere Desktops): Der Wert in der
+    /// Datenbank bleibt dann, wie er ist; bei echten Daten gilt das Alter als unbekannt (Elternzugang der Sek II ruht).
+    /// Geht in die Prüfsumme der Vorschau ein, nicht in die Prüfsummen der Schüler.
+    /// </summary>
+    public DateOnly? VolljaehrigAb { get; set; }
 }

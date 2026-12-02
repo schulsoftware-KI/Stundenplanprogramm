@@ -34,6 +34,8 @@
 //  Eltern“ (nur mit state.schuelerSicht – nurSchueler: "krankmeldung" | "volljaehrig"); „Für die Eltern sichtbar“ bei den
 //  Einträgen; Meldungen der Eltern bei der Leitung; Einstellungen und Fristen ergänzt.
 //
+//  EB-1a: Thema „Betrieb und Umstellung auf Echtbetrieb“ (Admin) – Status, Probedaten entfernen, Checkliste, Freigabe.
+//
 //  Wird nach meldungen.js und VOR app.js geladen; Einstieg hilfeInit().
 //  Alle Namen mit Präfix „hi…" (klassische Skripte teilen sich einen
 //  Namensraum).
@@ -939,6 +941,45 @@ const HI_THEMEN = [
     ],
   },
   {
+    // EB-1a (Entscheidungen 367, 368, 372, 389–396)
+    id: "betrieb", gruppe: "admin", titel: "Betrieb und Umstellung auf Echtbetrieb",
+    inhalt: [
+      "Kontomenü → „Betrieb“: wie es dem Server geht und was vor echten Daten zu tun ist. Jede Zeile und jeder Punkt hat " +
+        "eine **Ampel**: grün in Ordnung bzw. erledigt, gelb prüfen bzw. offen, rot Fehler, grau nur ein Hinweis.",
+      { zwischen: "Status" },
+      { liste: [
+        "**Version** (Stand und Zweig des Programms), **Betriebsart** (Entwicklung, Probebetrieb, Echtbetrieb).",
+        "**Letzte Sicherung** und **letzter Rücksicherungstest** – aus den Vermerken der Sicherung auf dem Server. Im " +
+          "Echtbetrieb soll die Sicherung höchstens 26 Stunden alt sein, der Volltest mit dem privaten Schlüssel höchstens " +
+          "ein halbes Jahr.",
+        "**Zertifikat** (gelb unter drei Wochen), **freier Speicher** (gelb unter 15 %), **Startprüfung** (Hinweise beim " +
+          "letzten Start). Mehr zeigt auf dem Server „vertretung status“.",
+      ] },
+      { zwischen: "Umstellung auf Echtbetrieb" },
+      "Installiert wird immer im **Probebetrieb** (nur Testdaten). Umgeschaltet wird auf dem Server mit „vertretung " +
+        "echtbetrieb“. Danach hier, in dieser Reihenfolge:",
+      { liste: [
+        "**„Probedaten entfernen…“** (Pflicht): Die App zählt, was wegkommt – Schüler, Klassenbuch, Pläne, Vertretungen, " +
+          "Konten außer Admin, Protokolle. Es bleiben nur die **Admin-Konten** (mit Passwort und zweitem Faktor) und die " +
+          "**Einstellungen**. Mit deinem Passwort bestätigen. Geht nur, solange es noch keine echten Daten gibt.",
+        "**Checkliste** abarbeiten: HTTPS und Startprüfung, Sicherung (automatisch), Sicherung mit Schlüssel, Kopie und " +
+          "Anbieter, SchILD-Schlüssel für echte Daten, Fragen an die bzw. den Datenschutzbeauftragten (aus den " +
+          "Einstellungen), Zuständigkeit und Unterlagen (AV-Vertrag, Verzeichnis, DSFA, TOM, Datenschutzhinweise, " +
+          "Personalrat, Nutzungsordnung). Die Bestätigungen mit Häkchen und Text lassen sich jederzeit ändern bzw. " +
+          "zurücknehmen (alles leer) – jede Änderung steht im **Protokoll der Einstellungen**.",
+        "**„Echte Daten freigeben…“** mit deinem Passwort. Sind noch Punkte offen, geht das trotzdem – mit dem Häkchen, dass " +
+          "die Schule die Verantwortung übernimmt. Die offenen Punkte stehen dann im Protokoll.",
+      ] },
+      "**Bis zur Freigabe nimmt die App keine echten SchILD-Daten an** – schon die Vorschau im Desktop ist gesperrt. " +
+        "Kalender, Grundplan und Vertretungen gehen schon vorher. Bis zur Freigabe zeigt ein Band unter dem Kopf, wie viele " +
+        "Punkte offen sind; danach erscheint es nur noch, wenn die Sicherung fehlt.",
+      "Zurück in den Probebetrieb (auf dem Server „vertretung probebetrieb“) geht nur, solange keine echten Daten " +
+        "importiert sind – die Freigabe ist dann zurückgenommen, die Bestätigungen bleiben.",
+      "Im Probebetrieb und in der Entwicklung zeigt die Seite dieselbe Checkliste – zum Vorbereiten; entfernt und " +
+        "freigegeben wird dort nichts.",
+    ],
+  },
+  {
     // P4b (5.3a, Entscheidungen 210–213)
     id: "rueckweg", gruppe: "admin", titel: "Rückweg nach SchILD",
     inhalt: [
@@ -1087,6 +1128,7 @@ function hiKontext() {
     : et.reiter === "eintraege" ? ["elternEintraege", "eltern", "elternKonto"]
     : ["eltern", "elternPlan", "elternKonto"] };
   if (hiSichtbar("einstellungen")) return { themen: ["einstellungen", "zugriffe", "konten", "zweiterFaktor", "downloads"] };   // P3, P6a, P6b
+  if (hiSichtbar("betrieb")) return { themen: ["betrieb", "einstellungen", "zweiterFaktor", "schildImporte"] };   // EB-1a
   if (hiSichtbar("jahresablauf")) return { themen: ["jahresablauf", "rueckweg", "jahresarchiv", "einstellungen", "schildImporte"] };   // P4a/P4b, P5c-1
   if (hiSichtbar("verwaltung")) {
     if (r.admin && verw.reiter === "downloads") return { themen: ["downloads", "konten"] };

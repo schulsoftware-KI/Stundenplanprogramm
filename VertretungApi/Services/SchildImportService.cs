@@ -73,6 +73,13 @@ namespace VertretungApi.Services;
 //  - „dieselbe Person?“ geht nur über die Teil-Prüfsummen (die Klasse des neuen Jahres gibt es in der Datenbank noch nicht);
 //    als „gleiche Klasse“ zählt dann die Klasse, in die die Mehrheit der Mitschüler versetzt ist.
 //  Warnung (keine Sperre), wenn „Aktuelles Schuljahr“ noch das Vorjahr ist; Hinweis, wenn das Vorjahr nicht abgeschlossen ist.
+//
+//  EB-1a (Entscheidungen 369, 373, vereinfacht mit 391, 392):
+//  - Sperre „Freigabe“: Echte Daten nimmt der Echtbetrieb erst nach der Freigabe in der App an (Kontomenü → Betrieb,
+//    Services/Umstellung.cs) – schon die Vorschau ist gesperrt, ohne Zeilen und ohne Namen.
+//  - „volljährig ab“ (nur Monat): wird übernommen, wenn der Desktop es schickt; erstmals übernommen = nur eine Zahl im Hinweis,
+//    eine Änderung steht ohne Datum bei „Status/Jahrgang geändert“. Fehlt es bei echten Daten, gibt es einen Hinweis (keine
+//    Sperre) – der Elternzugang der Sek II ruht für diese Schüler (351). Ohne Angabe bleibt der Wert in der Datenbank.
 // =====================================================================
 
 public static class SchildImportService
@@ -234,6 +241,8 @@ public static class SchildImportService
                     : $"Schüler Nr. {nr}: unbekannter Status {s.Status} (erlaubt: 0, 2, 3, 6, 8, 9).");
             if (s.Kurse != null && (s.Kurse.Count > 100 || s.Kurse.Any(k => k.Length > 100)))
                 f.Add($"Schüler Nr. {nr}: zu viele oder zu lange Kurs-Schlüssel.");
+            if (s.VolljaehrigAb is DateOnly va && va.Day != 1)   // EB-1a (373): nur der Monat
+                f.Add($"Schüler Nr. {nr}: „volljährig ab“ (volljaehrigAb) muss der Erste eines Monats sein.");
             if (f.Count > vorher) gemeldet++;
         }
         return f;
@@ -391,6 +400,7 @@ public sealed class SchildImportLauf
     private readonly List<(int Id, string ExtId)> _angewendetePaare = new();   // 5.2c-1: Teil der Prüfsumme der Vorschau
     private string? _letzteKennung;                                             // Kennung beim letzten Import dieser Art
     private readonly DateOnly? _halbjahrAb;                                     // P4a: Einstellung „2. Halbjahr ab“
+    private int _volljaehrigErstmals;                                           // EB-1a: „volljährig ab“ erstmals übernommen
 
     // P5b-1 (246–248): Jahreswechsel – Schüler aus dem Vorjahr (Zugehörigkeiten nur in Schuljahr − 1)
     private readonly string? _aktuell;                                          // Einstellung „Aktuelles Schuljahr“
@@ -488,6 +498,15 @@ public sealed class SchildImportLauf
             Sperre("Umgebung", "Der Echtbetrieb nimmt keine Pseudodaten an (Entscheidung 83).");
         if (Gesperrt) return;
 
+        // ---- EB-1a (391): echte Daten erst nach der Freigabe in der App – schon die Vorschau, ohne Zeilen ----
+        if (!dto.Pseudo && !await Umstellung.FreigegebenAsync(db))
+        {
+            Sperre("Freigabe", "Echtbetrieb – die echten Daten sind in der App noch nicht freigegeben. Zuerst dort: Kontomenü → " +
+                               "„Betrieb“ → „Probedaten entfernen…“ und „Echte Daten freigeben…“ (die Checkliste zeigt, was noch " +
+                               "offen ist). Danach die Vorschau neu berechnen.");
+            return;
+        }
+
         // ---- P5a (215): abgeschlossenes Schuljahr – Listen ändern sich nicht mehr ----
         if (await SchuljahrRechte.DesktopSperreAsync(db, new[] { _sj }) is string jahrGesperrt)
         {
@@ -564,7 +583,7 @@ public sealed class SchildImportLauf
             Sperre("Datenbank", "Die Datenbank enthält echte Schüler – Pseudodaten werden nicht dazu importiert.");
         if (!dto.Pseudo && schueler.Any(s => s.IstPseudo))
             Sperre("Datenbank", "Die Datenbank enthält noch Pseudo-Schüler. Vor dem ersten echten Import müssen sie " +
-                                "entfernt werden („Pseudodaten entfernen“, Echtbetrieb-Paket 5.5).");
+                                "entfernt werden (App: Kontomenü → „Betrieb“ → „Probedaten entfernen…“).");
         int seed = schueler.Count(s => s.IstPseudo && string.IsNullOrEmpty(s.ExtId));
         if (seed > 0)
         {
@@ -866,6 +885,15 @@ public sealed class SchildImportLauf
                         ? " (das Konto bleibt gesperrt – der Admin kann es entsperren)" : ""));
             if (!Cmp.Equals(s.Stufe, e.D.Stufe) && vjGruppe == null)   // P5b-1: beim Jahreswechsel steckt das in „versetzt“
                 Merke(SchildImportService.Kategorie.StatusGeaendert, $"Jahrgang {s.Stufe} → {e.D.Stufe}");
+            // EB-1a (392): „volljährig ab“ – eine Änderung ohne Datum; erstmals übernommen zählt nur (Hinweis unten)
+            if (e.D.VolljaehrigAb is DateOnly vjNeu)
+            {
+                if (s.VolljaehrigAb is DateOnly vjAlt)
+                {
+                    if (vjAlt != vjNeu) Merke(SchildImportService.Kategorie.StatusGeaendert, "volljährig ab geändert");
+                }
+                else _volljaehrigErstmals++;
+            }
 
             DateOnly start = Start(e.D);
 
@@ -1106,6 +1134,15 @@ public sealed class SchildImportLauf
         }
         if (_giltAb > _heute && AbgangLautSchild + FehltImExport - abgangVj - fehltVj.Count > 0)
             Hinweise.Add($"Konten bestätigter Abgänge werden schon beim Import gesperrt; die Zugehörigkeiten enden am {D(_vortag)}.");
+        // EB-1a (392): „volljährig ab“ – erstmals übernommen bzw. (echte Daten) fehlt
+        if (_volljaehrigErstmals > 0)
+            Hinweise.Add($"„Volljährig ab“ wird bei {AnzahlSchueler(_volljaehrigErstmals, "Schüler", "Schülern")} erstmals " +
+                         "übernommen (nur der Monat).");
+        int ohneVolljaehrig = eingaenge.Count(x => !x.Abgang && x.D.VolljaehrigAb == null);
+        if (!dto.Pseudo && ohneVolljaehrig > 0)
+            Hinweise.Add($"Bei {AnzahlSchueler(ohneVolljaehrig, "Schüler", "Schülern")} fehlt „volljährig ab“ – dieser Desktop schickt " +
+                         "es noch nicht. Für sie gilt das Alter als unbekannt: Der Elternzugang der Sek II bleibt für sie geschlossen, " +
+                         "bis ein Import mit einem aktuellen Desktop das Feld bringt.");
         // P5b-1 (246–248): Jahreswechsel
         if (basisVj.Count > 0)
         {
@@ -1921,6 +1958,7 @@ public sealed class SchildImportLauf
         if (ersetzen || d.ExtIdSchild != null) s.ExtIdSchild = d.ExtIdSchild;
         if (ersetzen || d.ExtIdVornameGeb != null) s.ExtIdVornameGeb = d.ExtIdVornameGeb;
         if (ersetzen || d.ExtIdNachnameGeb != null) s.ExtIdNachnameGeb = d.ExtIdNachnameGeb;
+        if (d.VolljaehrigAb != null) s.VolljaehrigAb = d.VolljaehrigAb;   // EB-1a (392): ohne Angabe bleibt der Wert
     }
 
     private Lerngruppe NeueLerngruppe(SchildPlanEintrag p) => new()
@@ -2021,6 +2059,9 @@ public sealed class SchildImportLauf
 
     private static string D(DateOnly d) => SchildImportService.Datum(d);
 
+    /// <summary>EB-1a: „1 Schüler“ bzw. „3 Schülern“ (Dativ nach „bei“).</summary>
+    private static string AnzahlSchueler(int n, string eins, string mehrere) => n == 1 ? $"1 {eins}" : $"{n} {mehrere}";
+
     /// <summary>Prüfsumme des Datenbankstands (78): Schüler, Lerngruppen (seit 5.2c-2 mit Klassenleitung) und
     /// Zugehörigkeiten des Schuljahrs, Grundplan, Importe, seit 5.2c-2 die Namen der Lehrkräfte dieser Art.</summary>
     /// <remarks>P5b-1: mit Zugehörigkeiten im Vorjahr zusätzlich dessen Lerngruppen, Zeilen und Kalender-Ende (sonst wie bisher).</remarks>
@@ -2034,7 +2075,7 @@ public sealed class SchildImportLauf
             b.Append("S|").Append(s.Id).Append('|').Append(s.ExtId).Append('|').Append(s.ExtIdSchild).Append('|')
              .Append(s.Nachname).Append('|').Append(s.Vorname).Append('|').Append(s.Stufe).Append('|')
              .Append(s.Status).Append('|').Append(SchildImportService.Iso(s.AbgangAm)).Append('|')
-             .Append(s.IstPseudo ? '1' : '0').Append('\n');
+             .Append(s.IstPseudo ? '1' : '0').Append('|').Append(SchildImportService.Iso(s.VolljaehrigAb)).Append('\n');   // EB-1a
         foreach (var l in lerngruppen.OrderBy(x => x.Id))
             b.Append("L|").Append(l.Id).Append('|').Append((int)l.Typ).Append('|').Append(l.Bezeichnung).Append('|')
              .Append(l.Quelle).Append('|').Append(SchildImportService.Iso(l.SchildAb)).Append('|')
@@ -2080,6 +2121,7 @@ public sealed class SchildImportLauf
              .Append(SchildImportService.Iso(s.Aufnahme)).Append('|')
              .Append(string.Join(",", (s.Kurse ?? new List<string>()).Select(x => x.ToUpperInvariant()).Distinct()
                  .OrderBy(x => x, StringComparer.Ordinal)))
+             .Append('|').Append(SchildImportService.Iso(s.VolljaehrigAb))   // EB-1a: „volljährig ab“ gehört zur Vorschau
              .Append('\n');
         // 5.2c-2: Klassenleitungen und Namen der Lehrkräfte (null = keine Angabe, leer = leere Liste).
         if (dto.Klassenleitungen != null)

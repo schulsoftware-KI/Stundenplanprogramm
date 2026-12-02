@@ -28,6 +28,7 @@ namespace VertretungApi.Controllers;
 //  sichtbar). Elternkonten entstehen ohne Anmeldung über api/eltern/einrichten (ElternController).
 //  P7b-2: „schueler“ meldet dazu volljaehrig, krankmeldung (selbst) und eltern (Zahl der verknüpften Elternkonten); seed-konten
 //  legt dazu „sVoll“ an (der erste volljährige Pseudo-Schüler).
+//  EB-1a: me meldet für Admin-Konten „betrieb“ (Betriebsart, Freigabe, offene Punkte, Sicherung fehlt – Band der App).
 //  Zweiter Faktor einrichten/ausschalten: ZweiterFaktorController (api/auth/zweiter-faktor).
 //
 //  Schritt 5: Gesperrte Konten können sich nicht anmelden. Konten mit Startpasswort bzw.
@@ -62,14 +63,19 @@ public class AuthController : ControllerBase
     private readonly Anmeldedienst _anmeldung;
     private readonly Zugriffsschutz _zugriff;
     private readonly ILogger<AuthController> _log;
+    private readonly Betriebsstatus _betrieb;
+    private readonly IHostEnvironment _env;
 
     // Vergleichs-Hash für unbekannte Benutzernamen: Die Antwort dauert dann genauso lange
     // wie bei einem falschen Passwort, verrät also nicht, ob es das Konto gibt.
     private static readonly string Attrappe = PasswortHasher.Hash(Guid.NewGuid().ToString());
 
     public AuthController(AppDbContext db, IConfiguration cfg, LoginBremse bremse, Schuleinstellungen einst,
-        Anmeldedienst anmeldung, Zugriffsschutz zugriff, ILogger<AuthController> log)
+        Anmeldedienst anmeldung, Zugriffsschutz zugriff, ILogger<AuthController> log, Betriebsstatus betrieb,
+        IHostEnvironment env)
     {
+        _betrieb = betrieb;
+        _env = env;
         _db = db;
         _cfg = cfg;
         _bremse = bremse;
@@ -297,8 +303,20 @@ public class AuthController : ControllerBase
         lehrerKuerzel = Rollen.Kuerzel(User),
         mussPasswortAendern = User.HasClaim(Rollen.PasswortPflichtClaim, "1"),
         faktorEinrichten = User.FindFirst(Rollen.FaktorPflichtClaim)?.Value,   // P6a: „einrichten“ | „neu“ | null
-        schueler = await SchuelerSichtAsync()                                 // P7b-1 (361): nur Schülerkonten
+        schueler = await SchuelerSichtAsync(),                                // P7b-1 (361): nur Schülerkonten
+        betrieb = await BetriebSichtAsync()                                   // EB-1a: nur Admin (Band der App)
     });
+
+    /// <summary>
+    /// EB-1a (367, 390): für das Band der Admins – Betriebsart, echte Daten freigegeben, offene Punkte der Checkliste, Sicherung
+    /// fehlt (nur nach der Freigabe); für alle anderen null.
+    /// </summary>
+    private async Task<object?> BetriebSichtAsync()
+    {
+        if (!User.IsInRole(Rollen.Admin)) return null;
+        return await Umstellung.BandAsync(_db, _einst, _betrieb, _cfg, Betrieb.Produktiv(_env), Request.IsHttps,
+            HttpContext.RequestAborted);
+    }
 
     /// <summary>
     /// P7b-1 (361): Was das Schülerkonto sieht (Hausaufgaben, Themen – Schalter für Sek I bzw. Sek II); sonst null.

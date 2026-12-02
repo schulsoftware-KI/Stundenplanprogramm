@@ -5,6 +5,7 @@
 # Platzhalter im Pfad (seit TS-2): {heute} {schuljahr} und die Objekte aus TS_daten.json, Abschnitt "objekte":
 #   {klasse} {lehrer} {unr} {stunde} {datum} {kurs} (lokal 05A, L1, 101, 1, 30.11., DL1_Q1_L2 - im lesenden Lauf gegen den
 #   Testserver ermittelt TS.ps1 sie dort, siehe LIESMICH.md). Kein Semikolon im Koerper. Nur ASCII.
+# EB-1a: Seite Betrieb (api/betrieb/...) nur Admin; in der Entwicklung antworten Entfernen und Freigeben mit 409.
 # P7b-2: Krankmeldung und Eintraege zum Kind (api/eltern/kind/{id}/meldungen|eintraege), Meine Eltern (api/eltern/ich, Schueler),
 #   selbst krank melden (api/meldungen/ich, Schueler - Schalter Standard aus).
 # P7a: Spalte sekretariat (Konto sek). P7b-1: Spalte eltern (Konto eltern, verknuepft mit den Kindern von s05A und sQ1) -
@@ -33,6 +34,11 @@ GET;api/berichte/protokoll;;401;401;401;+;403A;403A;403A;403;403;403;403;Downloa
 GET;api/berichte/fehlzeiten-csv/pruefen?klasse={klasse};;401;401;401;+;403A;+;403A;403;403;403;403;Admin bzw. KL/SK der Klasse (46)
 GET;api/berichte/fehlzeiten-csv?klasse={klasse};;401;401;401;+;403A;+;403A;403;403;403;403;CSV - Admin bzw. KL/SK der Klasse (46)
 POST;api/berichte/archiv;{};401;401;401;+;403A;403A;403A;403;403;403;403;Jahresarchiv nur Admin (Pruefung in der Aktion) - ohne Kennwort -> 400
+GET;api/betrieb/status;;401;401;401;+;403;403;403;403;403;403;403;EB-1a: Seite Betrieb nur Admin
+POST;api/betrieb/umstellung/punkt;kaputt;401;401;401;+;403;403;403;403;403;403;403;EB-1a: Checkliste nur Admin - unlesbarer Koerper -> 400
+POST;api/betrieb/umstellung/freigeben;kaputt;401;401;401;+;403;403;403;403;403;403;403;EB-1a: echte Daten freigeben nur Admin (Entwicklung 409)
+POST;api/betrieb/probedaten/zaehlen;;401;401;401;+;403;403;403;403;403;403;403;EB-1a: nur Admin, nur lesen
+POST;api/betrieb/probedaten/entfernen;kaputt;401;401;401;+;403;403;403;403;403;403;403;EB-1a: nur Admin (Entwicklung 409)
 GET;api/einstellungen;;401;401;401;+;403;403;403;403;403;403;403;nur Admin
 GET;api/einstellungen/protokoll;;401;401;401;+;403;403;403;403;403;403;403;nur Admin
 PUT;api/einstellungen;kaputt;401;401;401;+;403;403;403;403;403;403;403;nur Admin

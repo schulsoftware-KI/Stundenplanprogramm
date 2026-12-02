@@ -1119,6 +1119,12 @@ function BetriebSonder() {
   [void](Sonder "Betrieb: Band in api/auth/me fuer den Admin" "GET" "api/auth/me" $null $admin "200 json:betrieb.art=Entwicklung json:betrieb.umstellungOffen=false json:betrieb.sicherungFehlt=false" "admin")
   [void](Sonder "Betrieb: kein Band fuer Lehrkraefte" "GET" "api/auth/me" $null (KopfFuer "lehrer") "200 json:betrieb=null" "lehrer")
   [void](Sonder "Betrieb: SchILD-Status ohne Umstellung (Entwicklung)" "GET" "api/schild/status" $null $desktop "200 json:umstellungOffen=false json:offenePunkte=0" "desktop")
+  # EB-1a-N (B1, 399): Punkt 1 hat den Knopf nur im Echtbetrieb ohne echte Daten vor der Freigabe - Gegenprobe in der Entwicklung
+  # (der Echtbetrieb selbst: EB-1.ps1 -Admin im Produktionstest)
+  $p1 = BtPunkt (BtStand) "probedaten"
+  $k1 = $null
+  if ($null -ne $p1) { $k1 = Feld $p1 "knopfMoeglich" }
+  Feststellen "Sonder" "Betrieb: Punkt 1 ohne Knopf in der Entwicklung (B1)" ($null -ne $p1 -and $k1 -eq $false -and [string](Feld $p1 "ampel") -eq "gelb") ("knopfMoeglich " + (Zeige $k1) + ", ampel " + [string](Feld $p1 "ampel"))
 
   # Checkliste: Punkt 4 bestaetigen, teilweise, zuruecknehmen (Protokoll der Einstellungen)
   $vor = BtStand

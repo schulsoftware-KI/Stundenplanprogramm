@@ -16,17 +16,25 @@
 #       "Status/Jahrgang geaendert" mit "volljaehrig ab geaendert", Hinweis "erstmals" fuer den dritten.
 #  Danach stehen in der Datenbank drei "echte" Testschueler - der Produktionstest endet deshalb mit der Ruecksicherung.
 #
+#  EB-1a-N (B1, B3, Entscheidung 399): Mit -Admin <name> fragt das Skript Passwort und Code dieses Admins verdeckt ab (nie
+#  angezeigt, nie gespeichert) und prueft zusaetzlich Punkt 1 der Checkliste ("Probedaten entfernt") ueber api/betrieb/status
+#  und api/betrieb/probedaten/zaehlen: Knopf und "moeglich" nur im Echtbetrieb ohne echte Daten vor der Freigabe; Text ohne
+#  "1 Datensaetze". probe: kein Knopf; vorher: Knopf da; nachher: vor dem Import kein Knopf (freigegeben), nach dem Import
+#  kein Knopf (echte Daten). Ohne -Admin entfallen diese Pruefungen.
+#
 #  Aufruf (Terminal 2, Ordner z64, API laeuft im Produktionstest in Terminal 1):
 #    powershell -ExecutionPolicy Bypass -File .\pruefungen\api\EB-1.ps1 -Teil probe
 #    powershell -ExecutionPolicy Bypass -File .\pruefungen\api\EB-1.ps1 -Teil vorher
 #    powershell -ExecutionPolicy Bypass -File .\pruefungen\api\EB-1.ps1 -Teil nachher
 #  -Adresse         Standard http://localhost:5080 (nur localhost, 127.0.0.1 oder ::1)
 #  -SchluesselDatei Standard C:\Vertretung\eb1_wegwerf.txt
+#  -Admin           (EB-1a-N) Benutzername eines Admins fuer die Pruefung von Punkt 1, z. B. -Admin admin
 # =====================================================================
 param(
   [ValidateSet("probe", "vorher", "nachher")][string]$Teil = "vorher",
   [string]$Adresse = "http://localhost:5080",
-  [string]$SchluesselDatei = "C:\Vertretung\eb1_wegwerf.txt"
+  [string]$SchluesselDatei = "C:\Vertretung\eb1_wegwerf.txt",
+  [string]$Admin = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -87,6 +95,70 @@ function Anfrage([string]$methode, [string]$pfad, $body = $null) {
   $json = $null
   try { if ($text) { $json = $text | ConvertFrom-Json } } catch { $json = $null }
   return [pscustomobject]@{ Status = [int]$antwort.StatusCode; Text = $text; Json = $json }
+}
+
+# EB-1a-N: Anfrage mit dem Token des Admins (ohne Push-Schluessel)
+function AdminAnfrage([string]$methode, [string]$pfad, $body = $null) {
+  $req = New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::new($methode), ($Adresse.TrimEnd("/") + "/" + $pfad))
+  if ($script:AdminToken) { [void]$req.Headers.TryAddWithoutValidation("Authorization", ("Bearer " + $script:AdminToken)) }
+  if ($null -ne $body) { $req.Content = New-Object System.Net.Http.StringContent($body, [Text.Encoding]::UTF8, "application/json") }
+  $antwort = $client.SendAsync($req).Result
+  $text = $antwort.Content.ReadAsStringAsync().Result
+  $json = $null
+  try { if ($text) { $json = $text | ConvertFrom-Json } } catch { $json = $null }
+  return [pscustomobject]@{ Status = [int]$antwort.StatusCode; Text = $text; Json = $json }
+}
+
+function Verdeckt([string]$frage) {
+  $sicher = Read-Host -AsSecureString $frage
+  return [Net.NetworkCredential]::new("", $sicher).Password
+}
+
+# EB-1a-N: Admin anmelden - Passwort und (bei zweitem Faktor) Code verdeckt; $true = Token da
+function AdminAnmelden() {
+  $script:AdminToken = ""
+  $pw = Verdeckt ("Passwort von " + $Admin + " (wird nicht angezeigt)")
+  $r = AdminAnfrage "POST" "api/auth/login" ('{"benutzername":' + (J $Admin) + ',"passwort":' + (J $pw) + '}')
+  $pw = $null
+  if ($r.Status -ne 200 -or $null -eq $r.Json) {
+    Write-Host ("Anmeldung " + $Admin + ": HTTP " + $r.Status + " " + (Kurz $r.Text)) -ForegroundColor Red
+    return $false
+  }
+  if ($r.Json.codeNoetig) {
+    $code = Verdeckt ("Code aus der Authenticator-App fuer " + $Admin + " (wird nicht angezeigt)")
+    $r = AdminAnfrage "POST" "api/auth/login/code" ('{"vorgang":' + (J ([string]$r.Json.vorgang)) + ',"code":' + (J $code) + '}')
+    $code = $null
+    if ($r.Status -ne 200 -or $null -eq $r.Json) {
+      Write-Host ("Code fuer " + $Admin + ": HTTP " + $r.Status + " " + (Kurz $r.Text)) -ForegroundColor Red
+      return $false
+    }
+  }
+  if (-not $r.Json.token) { Write-Host ("Anmeldung " + $Admin + ": kein Token in der Antwort.") -ForegroundColor Red; return $false }
+  $script:AdminToken = [string]$r.Json.token
+  return $true
+}
+
+# EB-1a-N (B1, B3, 399): Punkt 1 der Checkliste und "Probedaten zaehlen" pruefen.
+#   $knopf = erwarteter Knopf bzw. "moeglich"; $textTeil / $grundTeil = Teil des Punkttexts bzw. des Grunds (leer = egal)
+function Punkt1Pruefen([string]$name, [bool]$knopf, [string]$textTeil, [string]$grundTeil) {
+  $r = AdminAnfrage "GET" "api/betrieb/status"
+  $p = $null
+  if ($r.Status -eq 200 -and $null -ne $r.Json -and $null -ne $r.Json.umstellung) {
+    foreach ($x in @($r.Json.umstellung.punkte)) { if ([string]$x.id -eq "probedaten") { $p = $x } }
+  }
+  if ($null -eq $p) { Pruefe ($name + ": Punkt 1 lesbar") $false ("api/betrieb/status: HTTP " + $r.Status); return }
+  $t = [string]$p.text
+  $soll = "weg"
+  if ($knopf) { $soll = "da" }
+  Pruefe ($name + ": Knopf 'Probedaten entfernen' " + $soll) ($p.knopfMoeglich -eq $knopf) ("knopfMoeglich " + $p.knopfMoeglich + ", Text: " + (Kurz $t))
+  if ($textTeil) { Pruefe ($name + ": Text nennt '" + $textTeil + "'") ($t -like ("*" + $textTeil + "*")) ("Text: " + (Kurz $t)) }
+  Pruefe ($name + ": Text ohne '1 Datensaetze' (B3)") (-not ($t -match ("(^|[^0-9])1 Datens" + $ae + "tze"))) ("Text: " + (Kurz $t))
+  $z = AdminAnfrage "POST" "api/betrieb/probedaten/zaehlen" $null
+  $moeglich = $null
+  $grund = ""
+  if ($null -ne $z.Json) { $moeglich = $z.Json.moeglich; $grund = [string]$z.Json.grund }
+  Pruefe ($name + ": probedaten/zaehlen moeglich = " + $knopf) ($z.Status -eq 200 -and $moeglich -eq $knopf) ("HTTP " + $z.Status + ", moeglich " + $moeglich + ", Grund: " + (Kurz $grund))
+  if ($grundTeil) { Pruefe ($name + ": Grund nennt '" + $grundTeil + "'") ($grund -like ("*" + $grundTeil + "*")) ("Grund: " + (Kurz $grund)) }
 }
 
 function SperrenArten($o) {
@@ -187,6 +259,16 @@ if ([string]$st.Json.betrieb -ne $sollArt) {
 }
 Pruefe ("0 Betriebsart " + $sollArt) $true
 
+# EB-1a-N: Admin fuer die Pruefung von Punkt 1 (nur mit -Admin)
+$script:AdminToken = ""
+$mitAdmin = $false
+if ($Admin) {
+  $mitAdmin = AdminAnmelden
+  Pruefe ("0 Admin " + $Admin + " angemeldet (fuer Punkt 1)") $mitAdmin
+} else {
+  Write-Host "  (Punkt 1 der Checkliste wird nicht geprueft - dafuer: -Admin <name>)"
+}
+
 $schueler = @(
   , @("EB1aTestSchueler0001", "EB1-Test", "Anna", "05", "05A", "", "2034-05-01")
   , @("EB1aTestSchueler0002", "EB1-Test", "Ben", "07", "07A", "", "2032-11-01")
@@ -222,6 +304,7 @@ if ($Teil -eq "probe") {
   $sa = $d.ToString("yyyy-MM-dd", [Globalization.CultureInfo]::InvariantCulture)
   $r = Anfrage "POST" "api/plan/push" ('{"schuljahr":' + (J $script:Schuljahr) + ',"datum":' + (J $sa) + ',"eintraege":[]}')
   Pruefe ("6 Vertretungstag " + $sa + " (leer) angenommen") ($r.Status -eq 200) ("HTTP " + $r.Status + " " + (Kurz $r.Text))
+  if ($mitAdmin) { Punkt1Pruefen "7 (B1) Probebetrieb" $false "vertretung echtbetrieb" "Probebetrieb" }
 } elseif ($Teil -eq "vorher") {
   Pruefe "1 SchILD-Status: umstellungOffen = true" ($st.Json.umstellungOffen -eq $true) ("geliefert: " + $st.Json.umstellungOffen)
   Write-Host ("  offene Punkte der Checkliste: " + $st.Json.offenePunkte)
@@ -243,12 +326,14 @@ if ($Teil -eq "probe") {
   $sa = $d.ToString("yyyy-MM-dd", [Globalization.CultureInfo]::InvariantCulture)
   $r = Anfrage "POST" "api/plan/push" ('{"schuljahr":' + (J $script:Schuljahr) + ',"datum":' + (J $sa) + ',"eintraege":[]}')
   Pruefe ("4 Vertretungstag " + $sa + " (leer) wird angenommen - Vertretungen sind nicht gesperrt") ($r.Status -eq 200) ("HTTP " + $r.Status + " " + (Kurz $r.Text))
+  if ($mitAdmin) { Punkt1Pruefen "5 (B1) vor der Freigabe" $true "" "" }
 } else {
   Pruefe "1 SchILD-Status: umstellungOffen = false (freigegeben)" ($st.Json.umstellungOffen -eq $false) ("geliefert: " + $st.Json.umstellungOffen)
 
   # 2. Kalender und Grundplan wie der Desktop (TS_daten.json, wie TS.ps1)
   $r = GrundplanHochladen
   Pruefe "2 Kalender und Grundplan TS-Plan hochgeladen" ($r.Status -eq 200) ("HTTP " + $r.Status + " " + (Kurz $r.Text))
+  if ($mitAdmin) { Punkt1Pruefen "2b (399) freigegeben, noch kein Import" $false "freigegeben" "freigegeben" }
 
   # 3. Echte Vorschau
   $r = Anfrage "POST" "api/schild/import" (Nutzlast $false $schueler "")
@@ -267,6 +352,7 @@ if ($Teil -eq "probe") {
   } else {
     Pruefe "4 Import ausgefuehrt" $false "keine Vorschau ohne Sperre - Import uebersprungen"
   }
+  if ($mitAdmin) { Punkt1Pruefen "4b (B1) nach dem Import" $false "Inzwischen sind echte Daten da" "echte Daten" }
 
   # 5. Zweite Vorschau: Anna mit anderem Monat, Cem erstmals mit Feld
   $schueler2 = @(

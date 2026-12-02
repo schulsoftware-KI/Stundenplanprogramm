@@ -6,7 +6,10 @@
 #  Laden und starten im Browser-Terminal von Hostinger (zwei Zeilen, siehe LIESMICH.md):
 #      curl -fsSLO https://raw.githubusercontent.com/schulsoftware-KI/Stundenplanprogramm/master/VertretungApi/Betrieb/linux/installieren.sh
 #      bash installieren.sh
-#  Das Skript zeigt den neuesten Commit von master und fragt, ob dieser Stand installiert wird; danach läuft es mit
+#  Anderer Zweig (EB-1b, 341, 376 – z. B. Server 2 von „weiterbau“): in der ersten Zeile „master“ durch den Zweig ersetzen und
+#      bash installieren.sh --zweig weiterbau        (oder VERTRETUNG_ZWEIG=weiterbau bash installieren.sh)
+#  Der Zweig steht danach in /etc/vertretung/zweig (Updates folgen ihm; wechseln: vertretung zweig <name>).
+#  Das Skript zeigt den neuesten Commit des Zweigs und fragt, ob dieser Stand installiert wird; danach läuft es mit
 #  den Skripten genau dieses Commits weiter. Gefragt wird sonst nur die Adresse (Vorschlag mit Enter übernehmen) und –
 #  falls ein SSH-Schlüssel hinterlegt ist – ob die SSH-Passwortanmeldung abgeschaltet wird.
 #
@@ -16,8 +19,8 @@
 #      installieren.sh --adresse NAME       andere Adresse (AllowedHosts, Caddyfile, Zertifikat)
 #      installieren.sh --ssh-passwort-aus   SSH-Anmeldung nur noch mit Schlüssel
 #
-#  Schritte: 1 Prüfen · 2 Stand · 3 Adresse · 4 System (Zeitzone, Updates, Swap, Journal) · 5 Pakete (PostgreSQL 17,
-#  Caddy, .NET 10, ufw …) · 6 Benutzer und Ordner · 7 Programm bauen · 8 Datenbank · 9 Einstellungen und Schlüssel ·
+#  Schritte: 1 Prüfen · 2 Stand (und Zweig) · 3 Adresse · 4 System (Zeitzone, Updates, Swap, Journal) · 5 Pakete (PostgreSQL 17,
+#  Caddy, .NET 10, ufw, age …) · 6 Benutzer und Ordner · 7 Programm bauen · 8 Datenbank · 9 Einstellungen und Schlüssel ·
 #  10 Dienst · 11 Firewall · 12 Caddy (HTTPS) · 13 Sicherung · 14 SSH · 15 Abschluss (Schlüssel einmal, Admin-Konto)
 # =====================================================================
 set -euo pipefail
@@ -41,11 +44,32 @@ CADDY_SCHLUESSEL_URL="https://dl.cloudsmith.io/public/caddy/stable/gpg.key"
 #  und startet sich aus genau diesem Commit neu. Ist schon eine Version installiert, übernimmt deren Skript.
 # ---------------------------------------------------------------------
 vorlauf() {
-    local wurzel="${PRUEF_WURZEL:-}" opt quelle aktuell repo commit antwort ziel
+    local wurzel="${PRUEF_WURZEL:-}" opt quelle aktuell repo commit antwort ziel zweig="" i j
+    local -a weiter=()
     opt="$wurzel/opt/vertretung"; quelle="$opt/quelle"; aktuell="$opt/aktuell"
     repo="https://github.com/schulsoftware-KI/Stundenplanprogramm.git"
     if [[ -n "$wurzel" && -n "${PRUEF_REPO:-}" ]]; then repo="$PRUEF_REPO"; fi
     [[ $EUID -eq 0 ]] || { echo "FEHLER: Bitte als root ausführen." >&2; exit 1; }
+    # EB-1b: Zweig aus --zweig, VERTRETUNG_ZWEIG bzw. /etc/vertretung/zweig (sonst master)
+    for (( i=1; i<=$#; i++ )); do
+        if [[ "${!i}" == --zweig ]]; then
+            j=$((i + 1))
+            zweig="${!j:-}"
+            [[ -n "$zweig" ]] || { echo "FEHLER: --zweig braucht einen Namen (z. B. --zweig weiterbau)." >&2; exit 1; }
+        fi
+    done
+    if [[ -z "$zweig" ]]; then zweig="${VERTRETUNG_ZWEIG:-}"; fi
+    if [[ -z "$zweig" && -s "$wurzel/etc/vertretung/zweig" ]]; then
+        IFS= read -r zweig < "$wurzel/etc/vertretung/zweig" || true
+        zweig="${zweig%"${zweig##*[![:space:]]}"}"
+    fi
+    zweig="${zweig:-master}"
+    if [[ ! "$zweig" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$ || "$zweig" == *..* || "$zweig" == *.lock || "$zweig" == */ ]]; then
+        echo "FEHLER: „$zweig“ ist kein gültiger Zweig (Buchstaben, Ziffern, . _ - /)." >&2
+        exit 1
+    fi
+    weiter=("$@")
+    if [[ " $* " != *" --zweig "* ]]; then weiter+=(--zweig "$zweig"); fi
 
     if [[ -f "$aktuell/FERTIG" && -x "$aktuell/betrieb/installieren.sh" && ! "$aktuell/betrieb/installieren.sh" -ef "$SELBST" ]]; then
         exec "$aktuell/betrieb/installieren.sh" "$@"
@@ -61,16 +85,16 @@ vorlauf() {
     fi
     mkdir -p "$opt"
     if [[ -d "$quelle/.git" ]]; then
-        git -C "$quelle" fetch --quiet origin "+refs/heads/master:refs/remotes/origin/master" \
-            || { echo "FEHLER: Das Repo lässt sich nicht abrufen ($repo)." >&2; exit 1; }
+        git -C "$quelle" fetch --quiet origin "+refs/heads/$zweig:refs/remotes/origin/$zweig" \
+            || { echo "FEHLER: Das Repo bzw. der Zweig $zweig lässt sich nicht abrufen ($repo)." >&2; exit 1; }
     else
         rm -rf -- "$quelle"
-        git clone --quiet --filter=blob:none --no-checkout --branch master "$repo" "$quelle" \
-            || { echo "FEHLER: Das Repo lässt sich nicht klonen ($repo) – Internet bzw. GitHub prüfen." >&2; exit 1; }
+        git clone --quiet --filter=blob:none --no-checkout --branch "$zweig" "$repo" "$quelle" \
+            || { echo "FEHLER: Das Repo lässt sich nicht klonen ($repo, Zweig $zweig) – Internet, GitHub bzw. Name des Zweigs prüfen." >&2; exit 1; }
         git -C "$quelle" sparse-checkout set --cone VertretungApi
     fi
-    commit=$(git -C "$quelle" rev-parse --verify "origin/master^{commit}")
-    echo "   Neuester Stand von master:"
+    commit=$(git -C "$quelle" rev-parse --verify "origin/$zweig^{commit}")
+    echo "   Neuester Stand von $zweig:"
     git -C "$quelle" log -1 --date=format-local:'%d.%m.%Y %H:%M' --format='      %h · %cd · %s' "$commit"
     printf '   Diesen Stand installieren? [j/N] '
     read -r antwort || antwort=""
@@ -87,7 +111,7 @@ vorlauf() {
     mkdir -p "$ziel"
     git -C "$quelle" -c advice.detachedHead=false checkout --quiet --force --detach "$commit"
     git -C "$quelle" archive "$commit" VertretungApi/Betrieb | tar -x -C "$ziel"
-    exec bash "$ziel/VertretungApi/Betrieb/linux/installieren.sh" --aus-quelle "$commit" "$@"
+    exec bash "$ziel/VertretungApi/Betrieb/linux/installieren.sh" --aus-quelle "$commit" "${weiter[@]}"
 }
 
 if [[ ! -f "$HIER/gemeinsam.sh" ]]; then
@@ -109,11 +133,14 @@ DB_PASSWORT_NEU=0
 NEUE_SCHLUESSEL=0
 NEUE_PASSPHRASE=0
 HTTPS_OK=0
+NEUSTART_NOETIG=0   # EB-1b: Einstellungsdatei ergänzt – laufende API einmal neu starten
+ZWEIG_ANGABE=""     # EB-1b: --zweig
 
 aufruf() {
     cat <<'EOF'
 Aufruf (als root):
   bash installieren.sh                  einrichten bzw. Fehlendes ergänzen
+  bash installieren.sh --zweig NAME     dasselbe für einen anderen Zweig als master (nur bei der Erstinstallation)
   installieren.sh --adresse NAME        andere Adresse (bequemer: vertretung adresse NAME)
   installieren.sh --ssh-passwort-aus    SSH nur noch mit Schlüssel (bequemer: vertretung ssh-passwort-aus)
 EOF
@@ -442,11 +469,11 @@ pakete_einrichten() {
     apt_laufen update
     apt_laufen install --no-install-recommends "postgresql-$PG_VERSION" "postgresql-client-$PG_VERSION" caddy \
         dotnet-sdk-10.0 aspnetcore-runtime-10.0 ufw unattended-upgrades fontconfig fonts-dejavu-core fonts-liberation2 \
-        libicu74 tzdata openssl
+        libicu74 tzdata openssl age
     laufzeiten=$(dotnet --list-runtimes 2>/dev/null || true)
     grep -E '^Microsoft\.AspNetCore\.App 10\.' >/dev/null <<<"$laufzeiten" \
         || fehler "Die ASP.NET-Laufzeit 10 fehlt nach der Installation (dotnet --list-runtimes)."
-    ok "Pakete: PostgreSQL $PG_VERSION, Caddy $(caddy version 2>/dev/null | awk '{ print $1 }' || true), .NET SDK $(dotnet --version 2>/dev/null || true)"
+    ok "Pakete: PostgreSQL $PG_VERSION, Caddy $(caddy version 2>/dev/null | awk '{ print $1 }' || true), .NET SDK $(dotnet --version 2>/dev/null || true), age $(age --version 2>/dev/null || true)"
 
     if datei_setzen "$WURZEL/etc/apt/apt.conf.d/52vertretung-unattended-upgrades" 644 root:root <<EOF
 // Vertretung (PB-1b, 314, F7): Updates automatisch auch aus den Quellen von PostgreSQL und Caddy
@@ -542,7 +569,7 @@ einstellungen_schreiben() {
     tmp=$(mktemp "$EINSTELLUNGEN.XXXXXX")
     jwt=$(zufall 64); push=$(zufall 48)
     V_DB="Host=localhost;Port=$DB_PORT;Database=$DB_NAME;Username=$DB_ROLLE;Password=$DB_PASSWORT" \
-    V_JWT="$jwt" V_PUSH="$push" V_HOSTS="$ADRESSE;localhost" python3 - "$tmp" <<'PY'
+    V_JWT="$jwt" V_PUSH="$push" V_HOSTS="$ADRESSE;localhost" V_SICHERUNGEN="${SICHERUNGEN#"$WURZEL"}" python3 - "$tmp" <<'PY'
 import json, os, sys
 e = os.environ
 d = {
@@ -550,7 +577,8 @@ d = {
     "ConnectionStrings": {"Postgres": e["V_DB"]},
     "Api": {"PushKey": e["V_PUSH"]},
     "Jwt": {"Key": e["V_JWT"]},
-    "Betrieb": {"HttpsErzwingen": True, "Zeitzone": "Europe/Berlin", "Probebetrieb": True},
+    "Betrieb": {"HttpsErzwingen": True, "Zeitzone": "Europe/Berlin", "Probebetrieb": True,
+                "Sicherungsordner": e["V_SICHERUNGEN"]},
     "Proxy": {"Aktiv": True, "BekannteProxys": ["127.0.0.1", "::1"]},
     "Cors": {"Herkuenfte": []},
     "Zugriff": {"Schuladressen": [], "DesktopNurSchule": False, "AdminNurSchule": False},
@@ -578,6 +606,13 @@ einstellungen_einrichten() {
         esac
         chown root:"$DIENST_BENUTZER" "$EINSTELLUNGEN"
         chmod 640 "$EINSTELLUNGEN"
+        # EB-1b: Ordner der Vermerke für die Seite „Betrieb“ der App (fehlt in Dateien von vor EB-1b)
+        local so=0
+        sicherungsordner_eintragen || so=$?
+        case "$so" in
+            0) geaendert "Betrieb:Sicherungsordner eingetragen (Seite „Betrieb“ der App)"; NEUSTART_NOETIG=1 ;;
+            2) warnung "Betrieb:Sicherungsordner ließ sich nicht eintragen (Datei kein reines JSON?) – die Seite „Betrieb“ zeigt die Sicherung dann nicht." ;;
+        esac
         if (( DB_PASSWORT_NEU )); then
             JSON_WERT="Host=localhost;Port=$DB_PORT;Database=$DB_NAME;Username=$DB_ROLLE;Password=$DB_PASSWORT" \
                 json_setzen "$EINSTELLUNGEN" ConnectionStrings:Postgres \
@@ -603,7 +638,13 @@ einstellungen_einrichten() {
         NEUE_PASSPHRASE=1
         geaendert "Passphrase der Sicherung erzeugt"
     fi
-    if datei_setzen "$SICHERUNG_CONF" 640 root:"$DIENST_BENUTZER" <<EOF
+    # EB-1b: Der öffentliche Schlüssel (vertretung sicherungsschluessel), seine Vorgänger (Kommentare „# bis …“) und
+    # SICHERUNG_TAGE_RUECKWEG bleiben – sonst fiele die Sicherung nach einem zweiten Lauf still auf gpg zurück.
+    local conf behalten=""
+    if [[ -f "$SICHERUNG_CONF" ]]; then
+        behalten=$(grep -E '^(SICHERUNG_EMPFAENGER|SICHERUNG_TAGE_RUECKWEG)=|^# bis ' "$SICHERUNG_CONF" || true)
+    fi
+    conf=$(cat <<EOF
 # Vertretung – Einstellungen für Betrieb/sicherung.sh (angelegt von installieren.sh, PB-1b)
 PGHOST=localhost
 PGPORT=$DB_PORT
@@ -614,6 +655,9 @@ SICHERUNG_ORDNER=$SICHERUNGEN
 SICHERUNG_PASSPHRASE_DATEI=$PASSPHRASE
 SICHERUNG_TAGE=30
 EOF
+)
+    if [[ -n "$behalten" ]]; then conf+=$'\n'"$behalten"; fi
+    if printf '%s\n' "$conf" | datei_setzen "$SICHERUNG_CONF" 640 root:"$DIENST_BENUTZER"
     then geaendert "Einstellungen der Sicherung ($SICHERUNG_CONF)"; else ok "Einstellungen der Sicherung: vorhanden"; fi
 }
 
@@ -632,7 +676,11 @@ dienst_einrichten() {
         systemctl enable "$DIENST" >/dev/null 2>&1
         geaendert "Dienst startet mit dem Server"
     fi
-    if systemctl is-active --quiet "$DIENST" && gesund_lokal; then
+    if (( NEUSTART_NOETIG )) && systemctl is-active --quiet "$DIENST"; then
+        systemctl stop "$DIENST" 2>/dev/null || true
+        dienst_starten_pruefen || fehler "Die API startet nach der Ergänzung der Einstellungsdatei nicht (Meldung oben)."
+        geaendert "Dienst neu gestartet (Einstellungsdatei ergänzt)"
+    elif systemctl is-active --quiet "$DIENST" && gesund_lokal; then
         ok "Dienst läuft und antwortet."
     else
         systemctl stop "$DIENST" 2>/dev/null || true
@@ -839,6 +887,21 @@ adresse_aendern() {
 }
 
 # ---------------------------------------------------------------------
+#  EB-1b (341, 376): Zweig – bei der Erstinstallation aus --zweig (Vorlauf), sonst aus /etc/vertretung/zweig
+# ---------------------------------------------------------------------
+zweig_einrichten() {
+    if [[ -n "$ZWEIG_ANGABE" && -s "$ZWEIGDATEI" && "$ZWEIG_ANGABE" != "$REPO_ZWEIG" ]]; then
+        fehler "Dieser Server folgt $REPO_ZWEIG – wechseln mit: vertretung zweig $ZWEIG_ANGABE"
+    fi
+    if [[ -n "$ZWEIG_ANGABE" ]]; then REPO_ZWEIG="$ZWEIG_ANGABE"; fi
+    if datei_setzen "$ZWEIGDATEI" 640 root:"$DIENST_BENUTZER" <<<"$REPO_ZWEIG"; then
+        geaendert "Zweig: $REPO_ZWEIG ($ZWEIGDATEI)"
+    else
+        ok "Zweig: $REPO_ZWEIG"
+    fi
+}
+
+# ---------------------------------------------------------------------
 #  Einrichten
 # ---------------------------------------------------------------------
 einrichten() {
@@ -857,6 +920,7 @@ einrichten() {
     schritt "2/15 Stand"
     if (( erst )); then info "Erstinstallation"; else info "Eingerichtet – ein zweiter Lauf ergänzt nur, was fehlt (Update: vertretung aktualisieren)."; fi
     info "Stand: $(commit_text "$commit")"
+    zweig_einrichten
 
     schritt "3/15 Adresse"
     if [[ -s "$ADRESSDATEI" ]]; then
@@ -933,6 +997,7 @@ einrichten() {
         warnung "HTTPS steht noch nicht – siehe oben (vertretung adresse <name>, vertretung log caddy)."
     fi
     info "Befehle: vertretung hilfe · Zustand: vertretung status · Anleitung: Betrieb/linux/LIESMICH.md"
+    info "Echtbetrieb später: vertretung sicherungsschluessel, dann vertretung echtbetrieb (LIESMICH, „Umstellung auf Echtbetrieb“)."
 }
 
 main() {
@@ -940,6 +1005,8 @@ main() {
     while (( $# > 0 )); do
         case "$1" in
             --aus-quelle)       commit="${2:-}"; shift $(( $# > 1 ? 2 : 1 )) ;;
+            --zweig)            ZWEIG_ANGABE="${2:-}"; shift $(( $# > 1 ? 2 : 1 ))
+                                zweig_gueltig "$ZWEIG_ANGABE" || fehler "„$ZWEIG_ANGABE“ ist kein gültiger Zweig (Buchstaben, Ziffern, . _ - /)." ;;
             --adresse)          modus=adresse; name="${2:-}"; shift $(( $# > 1 ? 2 : 1 )) ;;
             --ssh-passwort-aus) modus=ssh; shift ;;
             -h|--hilfe)         aufruf; return 0 ;;

@@ -695,6 +695,16 @@ Skripte in `Betrieb/` (Einstellungen jeweils in einer Datei neben dem Skript, ni
   (z. B. `vor-update-<commit>`), eine Sperre gegen zwei gleichzeitige Läufe und ein eigener, leerer gpg-Ordner je Lauf.
   Auf dem Testserver ruft man es über `vertretung sicherung | pruefen | zurueckspielen` auf (Abschnitt „Testserver unter
   Linux (PB-1b)“).
+- **Linux mit öffentlichem Schlüssel (EB-1b, 179, 370):** Steht `SICHERUNG_EMPFAENGER="age1…"` in `sicherung.conf`
+  (`vertretung sicherungsschluessel`), wird jede Sicherung ohne Zusatz zuerst in `vertretung_pruefung` zurückgespielt und
+  gezählt, dann mit **age** für den öffentlichen Schlüssel verschlüsselt (`.dump.age`, Klartext mit `shred` gelöscht);
+  scheitert der Test, gibt es keine Sicherung und den Vermerk „fehler“. `--pruefen` ohne Datei meldet dann nur
+  „übersprungen“ (der Server kann die Sicherungen nicht lesen). Volltest bzw. Rücksicherung mit dem privaten Schlüssel:
+  root entschlüsselt (`vertretung pruefen|zurueckspielen … --schluessel <datei>`), das Skript spielt mit
+  `--volltest KLARTEXT NAME` bzw. `--zurueckspielen-klartext KLARTEXT NAME` zurück. **Rückweg-Sicherungen** mit Zusatz
+  (`vor-update-…` usw.) bleiben gpg, damit die Skripte sie ohne privaten Schlüssel zurückspielen können; mit age-Schlüssel
+  nach `SICHERUNG_TAGE_RUECKWEG` (7) Tagen gelöscht (397). Vermerke `.letzte-sicherung` (nur ohne Zusatz),
+  `.letzter-volltest`, `.letzte-pruefung` (Format: Abschnitt „Echtbetrieb und Umstellung“).
 
 Beide: ohne Angabe = neue Sicherung `vertretung_JJJJ-MM-TT_hhmmss.dump.7z|.gpg`, Sicherungen älter als
 `Tage` (30) werden gelöscht; bricht `pg_dump` ab, bleibt keine halbe Datei liegen. Mit `-Pruefen` bzw.
@@ -712,8 +722,8 @@ dropdb -U vertretung vertretung
 createdb -U vertretung vertretung
 pg_restore -U vertretung --no-owner --no-privileges -d vertretung C:\Temp\rueck\sicherung.dump
 ```
-(Linux: `gpg --decrypt datei.dump.gpg > sicherung.dump`, dann dieselben drei Befehle.) Danach die Datei
-`sicherung.dump` löschen und die API starten.
+(Linux: `gpg --decrypt datei.dump.gpg > sicherung.dump` bzw. `age -d -i <schlüsseldatei> -o sicherung.dump datei.dump.age`,
+dann dieselben drei Befehle.) Danach die Datei `sicherung.dump` löschen und die API starten.
 
 ## Probebetrieb, Zeitzone, Einstellungsdatei (PB-1a)
 
@@ -788,6 +798,22 @@ bash installieren.sh
   zeigt auch einen Rücksicherungstest von Hand (Vermerk `.letzte-pruefung`, Befund 8); Caddy ohne die Köpfe `Server` und
   `Via`, auch bei der Umleitung auf https (Befund 4 – übernommen mit `vertretung adresse <jetzige adresse>`); shellcheck
   ohne Meldung (Befund 13).
+- **EB-1b (Echtbetrieb auf dem Server):**
+  - **Zweig** (341, 376): `/etc/vertretung/zweig` (fehlt = master – Server 1 und die Vorabversion ändern sich nicht);
+    `bash installieren.sh --zweig weiterbau` (bzw. `VERTRETUNG_ZWEIG`) bei der Erstinstallation; `aktualisieren` folgt dem
+    Zweig; `vertretung zweig [name]` zeigt bzw. wechselt (nur, wenn der laufende Commit im neuen Zweig liegt).
+  - **`vertretung echtbetrieb`** (365, 396): Version, Zweig, Zahlen, Sicherung `vor-echtbetrieb`, **eine** Rückfrage (Wort
+    `ECHTBETRIEB`), `Betrieb:Probebetrieb = false` (JSON-Wahrheitswert), Neustart, Prüfung über `api/auth/optionen`;
+    startet der Echtbetrieb nicht, wird der Schalter zurückgesetzt. **`vertretung probebetrieb`** (366): nur ohne echte
+    Schüler/Importe (SQL), sonst Abbruch; verweigert die API den Start trotzdem, zurück in den Echtbetrieb.
+  - **`vertretung sicherungsschluessel`** (179, F5 a): `age-keygen | age -p` – der private Schlüssel liegt nie unverschlüsselt
+    auf der Platte; öffentlicher Schlüssel in `sicherung.conf`; erste age-Sicherung, Volltest (prüft das Kennwort), Abholen per
+    `scp`, `shred`. Ein zweiter Lauf von `installieren.sh` behält `SICHERUNG_EMPFAENGER`.
+  - `installieren.sh`: Paket `age`, `Betrieb:Sicherungsordner` (neu und in vorhandenen Dateien, danach ein Neustart);
+    `vertretung status`: Zweig, Art der Sicherung, Vermerke, im Echtbetrieb der Stand der Freigabe.
+  - `vertretung.service`: **`RestartPreventExitStatus=78`** – die API endet bei ungeeigneten Einstellungen und bei
+    „PROBEBETRIEB VERWEIGERT“ mit **78** (EX_CONFIG, 398) und wird dann nicht immer wieder neu gestartet; Fehler der Datenbank
+    (z. B. beim Booten noch nicht bereit) enden weiter mit 1 und werden neu versucht.
 
 ## Echtbetrieb und Umstellung (EB-1a)
 
@@ -795,11 +821,11 @@ Grundsatz (Entscheidungen 365–379, vereinfacht mit 389–396): Die API erzwing
 Probe- und Echtdaten trennt; alles Organisatorische und Rechtliche ist eine **Checkliste**. Die **Freigabe der echten Daten**
 dokumentiert, dass die Schule die Verantwortung übernimmt (Protokoll der Einstellungen mit den offenen Punkten).
 
-**Ablauf:** Installiert wird immer im Probebetrieb. Umgeschaltet wird auf dem Server (`vertretung echtbetrieb`, EB-1b –
-bis dahin von Hand: `Betrieb:Probebetrieb = false`, Neustart). Danach in der App, Kontomenü → **„Betrieb“** (nur Admin):
+**Ablauf:** Installiert wird immer im Probebetrieb. Umgeschaltet wird auf dem Server (`vertretung echtbetrieb`, EB-1b;
+lokal von Hand: `Betrieb:Probebetrieb = false`, Neustart). Danach in der App, Kontomenü → **„Betrieb“** (nur Admin):
 
-1. **„Probedaten entfernen…“** (Pflicht; nur im Echtbetrieb und nur, solange es keine echten Schüler bzw. keinen echten
-   SchILD-Import gibt): Rückfrage mit den Zahlen je Bereich, Passwort (Login-Bremse). **Behalten-Liste** statt Lösch-Liste:
+1. **„Probedaten entfernen…“** (Pflicht; nur im Echtbetrieb, nur vor der Freigabe (EB-1a-N, 399) und nur, solange es keine
+   echten Schüler bzw. keinen echten SchILD-Import gibt – Knopf und API prüfen dasselbe): Rückfrage mit den Zahlen je Bereich, Passwort (Login-Bremse). **Behalten-Liste** statt Lösch-Liste:
    Es bleiben `Benutzer` mit Rolle Admin (unverändert, mit zweitem Faktor), `Einstellungen` und `EinstellungsProtokolle`;
    **alle übrigen Tabellen des EF-Modells werden geleert – auch künftige** (Reihenfolge nach den Fremdschlüsseln, eine
    Transaktion). In der Entwicklung startet die API nicht, wenn die Einordnung nicht stimmt (Startlog „Probedaten entfernen:
@@ -817,7 +843,8 @@ meldet im Echtbetrieb `umstellungOffen` und `offenePunkte`; `GET api/auth/me` me
 
 **Rückweg:** Startet die API im Probebetrieb, nimmt sie Freigabe und Vermerk „Probedaten entfernt“ zurück (die Bestätigungen
 bleiben). Enthält die Datenbank echte Schüler bzw. einen echten SchILD-Import, startet sie im Probebetrieb **nicht**
-(`crit` „PROBEBETRIEB VERWEIGERT …“) – nicht beim Befehl `admin-anlegen`.
+(`crit` „PROBEBETRIEB VERWEIGERT …“, Rückgabe **78** – EB-1a-N, 398; ebenso bei Fehlern der Startprüfung) – nicht beim
+Befehl `admin-anlegen`. Texte mit Einzahl/Mehrzahl („1 Datensatz“, „1 Punkt“, „1 echter SchILD-Import“).
 
 **Zustand ohne Migration:** Schlüssel `Umstellung.*` in der Tabelle `Einstellungen` (Wert = JSON, „bestätigt am/von“ =
 `GeaendertAm/Von`); nicht im Katalog, also nicht in der Einstellungsmaske; `PUT api/einstellungen` lehnt sie ab.

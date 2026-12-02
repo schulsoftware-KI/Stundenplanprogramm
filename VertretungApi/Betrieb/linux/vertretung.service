@@ -33,6 +33,9 @@ Environment=DOTNET_EnableDiagnostics=0
 Environment=Logging__Console__FormatterName=systemd
 Restart=on-failure
 RestartSec=5
+# EB-1a-N/EB-1b (398): Rückgabe 78 = Konfigurationsfehler (Startprüfung, „PROBEBETRIEB VERWEIGERT“) – ein Neustart ändert daran
+# nichts, also keine Schleife. Fehler der Datenbank (z. B. beim Booten noch nicht bereit) enden mit 1 und werden neu versucht.
+RestartPreventExitStatus=78
 TimeoutStartSec=180
 TimeoutStopSec=30
 SyslogIdentifier=vertretung

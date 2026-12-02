@@ -50,6 +50,8 @@
 //  bleiben" kommen ohne Anmeldung aus /api/auth/optionen (Entscheidung 201):
 //  Name der App im Titel (appName()), Schulname auf der Anmeldeseite.
 //  Jahresablauf (P4a, Code in jahresablauf.js): Kontomenü „Jahresablauf" (nur Admin).
+//  Betrieb (EB-1a, Code in betrieb.js): Kontomenü „Betrieb" (nur Admin) – Status und Umstellung auf Echtbetrieb; dazu für
+//  Admins das Band „Echtbetrieb – echte Daten noch nicht freigegeben“ bzw. „Sicherung fehlt“ (aus /api/auth/me).
 //  Probebetrieb (PB-1a, Entscheidung 299): Läuft der Server im Probebetrieb (Testserver, nur erfundene Daten), meldet
 //  /api/auth/optionen „probebetrieb: true“ – die App zeigt dann dauerhaft das Band „Probebetrieb – nur Testdaten“.
 //  Testdatum (P4a, Entscheidung 221): Setzt die Entwicklungs-API „Entwicklung:Heute", meldet sie es über
@@ -1103,6 +1105,7 @@ function zeigeAnmeldung(hinweis) {
   thLeeren();                          // P7b-1
   krLeeren();                          // P7b-2
   etEinrichtenSchliessen();            // P7b-1
+  btBandAusblenden();                  // EB-1a
   el("sekretariat").hidden = true;
   el("themen").hidden = true;
   el("krank").hidden = true;           // P7b-2
@@ -1180,6 +1183,7 @@ function appStarten() {
     return;
   }
   if (istSchueler()) schuelerSichtLaden();   // P7b-1 (361): Hausaufgaben/Themen laut Einstellungen
+  btBandLaden();                             // EB-1a: Band für Admins (Echtbetrieb ohne Freigabe, Sicherung fehlt)
 
   state.auswahl = null;
   verwerfeAntwort();
@@ -1540,6 +1544,7 @@ function kontoOeffnen() {
   zfMenueAnpassen();             // P6a
   einstellungenMenueAnpassen();
   jahresablaufMenueAnpassen();   // P4a
+  betriebMenueAnpassen();        // EB-1a
   klassenbuchMenueAnpassen();
   fehlzeitenMenueAnpassen();
   hausaufgabenMenueAnpassen();
@@ -1651,6 +1656,7 @@ el("nurAenderungen").addEventListener("change", (e) => {
 el("aktualisieren").addEventListener("click", () => {
   if (einstellungenOffen()) { esAktualisieren(); return; }
   if (jahresablaufOffen()) { jaLaden(); return; }   // P4a
+  if (betriebOffen()) { btLaden(); return; }        // EB-1a
   if (verwaltungOffen()) { verwaltungAktualisieren(); return; }
   if (klassenbuchOffen()) { kbAktualisieren(); return; }
   if (fehlzeitenOffen()) { fzAktualisieren(); return; }
@@ -1728,6 +1734,10 @@ el("meinPlan").addEventListener("click", () => {
   }
   if (jahresablaufOffen()) {   // P4a
     jahresablaufZu();
+    el("inhalt").hidden = false;
+  }
+  if (betriebOffen()) {        // EB-1a
+    betriebZu();
     el("inhalt").hidden = false;
   }
   if (verwaltungOffen()) {
@@ -1840,6 +1850,7 @@ async function start() {
   einstellungenInit();
   jahresablaufInit();   // P4a
   archivInit();         // P5c-1
+  betriebInit();        // EB-1a
   zfInit();             // P6a
   zugriffeInit();       // P6a
   hilfeInit();

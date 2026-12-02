@@ -55,6 +55,8 @@ if (befehl == null && pruefung.Fehler.Count > 0)
 
 // PB-1a (Entscheidung 299): Betriebsart „Probebetrieb“ (nur im Echtbetrieb wirksam) – Pseudodaten statt echter Daten.
 Betrieb.ProbebetriebFestlegen(builder.Configuration, produktiv);
+// EB-1a (372): Einstellungsdatei (daneben „zweig“, „adresse“) und Hinweise der Startprüfung für die Seite „Betrieb“ der App.
+Betrieb.StartMerken(einstellungsdatei, pruefung.Hinweise);
 
 // P4a (Entscheidung 221): Testdatum „Entwicklung:Heute“ – nur in der Entwicklung (Helpers/Testdatum.cs).
 if (!produktiv)
@@ -213,12 +215,19 @@ builder.Services.AddHostedService<Aufraeumdienst>();
 // P5c-1 (262): Archive im Hintergrund (Archiv-Export, Jahresarchiv) – höchstens einer, Temp-Datei verschlüsselt, Reste beim Start weg
 builder.Services.AddSingleton<ArchivAuftraege>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<ArchivAuftraege>());
+builder.Services.AddSingleton<Betriebsstatus>();   // EB-1a (372): Statusseite (Vermerke, Zertifikat, Speicher)
 
 var app = builder.Build();
 
 // Datenbank anlegen bzw. auf den Stand des Programms bringen, Protokolle aufräumen
 // (Data/DatenbankStart.cs).
 if (!DatenbankStart.Ausfuehren(app, produktiv))
+    return 1;
+
+// EB-1a (366, 395, 396): Passen Betriebsart und Datenbank zusammen? Probebetrieb mit echten Daten startet nicht (Rückweg nur
+// ohne echte Daten); der Probebetrieb nimmt die Freigabe der echten Daten zurück; in der Entwicklung muss jede Tabelle für
+// „Probedaten entfernen“ eingeordnet sein (Services/Umstellung.cs). Nicht beim Befehl admin-anlegen (Notfall).
+if (befehl == null && !await Umstellung.BeimStartAsync(app, produktiv))
     return 1;
 
 if (befehl == Notfallzugang.Befehl)

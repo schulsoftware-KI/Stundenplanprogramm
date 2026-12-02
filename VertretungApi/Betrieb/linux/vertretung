@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC1111
 # =====================================================================
-#  vertretung – Befehl für den Alltag auf dem Testserver (PB-1b, Entscheidung 315). Liegt als Verweis in
-#  /usr/local/bin/vertretung (→ /opt/vertretung/aktuell/betrieb/vertretung), damit im Browser-Terminal kurze
-#  Wörter statt langer Pfade reichen. Alle Befehle als root; „vertretung hilfe“ zeigt die Übersicht.
+#  vertretung – Befehl für den Alltag auf dem Server (PB-1b, Entscheidung 315; EB-1b: Echtbetrieb, Sicherungsschlüssel,
+#  Zweig). Liegt als Verweis in /usr/local/bin/vertretung (→ /opt/vertretung/aktuell/betrieb/vertretung), damit im
+#  Browser-Terminal kurze Wörter statt langer Pfade reichen. Alle Befehle als root; „vertretung hilfe“ zeigt die Übersicht.
 # =====================================================================
 set -euo pipefail
 umask 022
@@ -13,17 +13,23 @@ HIER="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 
 hilfe() {
     cat <<'EOF'
-Vertretung – Befehle für den Testserver (als root):
-  vertretung status                   Dienst, Version, Betriebsart, Adresse, Zertifikat, Sicherungen
+Vertretung – Befehle für den Server (als root):
+  vertretung status                   Dienst, Version, Zweig, Betriebsart, Adresse, Zertifikat, Sicherungen
   vertretung log [n] [-f] [caddy|sicherung|pruefung]
                                       die letzten n Zeilen (Standard 50) bzw. laufend mitlesen (-f, Ende: Strg+C)
   vertretung admin-anlegen [name]     Admin-Konto anlegen bzw. neues Startpasswort (setzt auch den zweiten Faktor zurück)
   vertretung neustart                 API neu starten und prüfen (z. B. nach einer Änderung der Einstellungsdatei)
   vertretung sicherung                jetzt sichern
-  vertretung pruefen [datei]          Rücksicherungstest (neueste bzw. genannte Sicherung)
-  vertretung zurueckspielen [datei]   Datenbank auf den Stand einer Sicherung setzen (ohne Datei: Liste)
-  vertretung aktualisieren [commit]   Update auf den neuesten Stand von master bzw. einen Commit daraus
+  vertretung pruefen [datei] [--schluessel <datei>]
+                                      Rücksicherungstest (gpg) bzw. mit dem privaten Schlüssel Volltest einer age-Sicherung
+  vertretung zurueckspielen [datei] [--schluessel <datei>]
+                                      Datenbank auf den Stand einer Sicherung setzen (ohne Datei: Liste; age: mit Schlüssel)
+  vertretung aktualisieren [commit]   Update auf den neuesten Stand des Zweigs bzw. einen Commit daraus
   vertretung zurueck                  eine Version zurück
+  vertretung zweig [name]             Zweig anzeigen bzw. wechseln (Standard master)
+  vertretung echtbetrieb              Umstellen auf Echtbetrieb (Sicherung, Rückfrage, Neustart) – danach in der App: Betrieb
+  vertretung probebetrieb             zurück in den Probebetrieb (nur ohne echte Daten)
+  vertretung sicherungsschluessel     Schlüsselpaar für die Sicherung (age) – privater Schlüssel mit Kennwort zum Abholen
   vertretung schluessel               Push-Schlüssel und Passphrase der Sicherung noch einmal zeigen
   vertretung adresse <name>           andere Adresse (Caddy, Zertifikat, AllowedHosts)
   vertretung ssh-passwort-aus         SSH-Anmeldung nur noch mit Schlüssel (erst nach Test vom PC aus)
@@ -44,10 +50,19 @@ zertifikat_bis() {   # $1 = Adresse → Ablaufdatum des Zertifikats bzw. leer
     if [[ -n "$ende" ]]; then datum_de "$ende"; fi
 }
 
+groesse() {   # Bytes → lesbar (1,2 MB)
+    numfmt --to=iec --suffix=B "$1" 2>/dev/null || printf '%s B' "$1"
+}
+
 # Letzter Rücksicherungstest (PB-E Befund 8): Den Vermerk schreibt sicherung.sh --pruefen bei jedem Lauf – vom Timer
 # und von „vertretung pruefen“. Ohne Vermerk (Läufe vor dem Korrektur-Commit) zählt wie bisher nur der Timer.
+# EB-1b: Mit age entfällt die monatliche Prüfung (der Server kann die Sicherungen nicht lesen) – es zählt der Volltest.
 pruefung_zeigen() {
     local zeit="" ergebnis="" datei="" naechste
+    if [[ "$(sicherungsart)" == age ]]; then
+        info "Prüfung:      entfällt bei age (jede Sicherung wird vor dem Verschlüsseln geprüft) – es zählt der Volltest"
+        return 0
+    fi
     naechste=$(systemctl show -p NextElapseUSecRealtime --value vertretung-pruefung.timer 2>/dev/null || true)
     if [[ -n "$naechste" ]]; then naechste=$(datum_de "$naechste"); else naechste="?"; fi
     if [[ -s "$PRUEFVERMERK" ]]; then
@@ -73,8 +88,73 @@ pruefung_zeigen() {
     return 0
 }
 
+# EB-1b: Art der Sicherung, letzte Sicherung (Vermerk), Volltest
+sicherung_zeigen() {
+    local art empf naechste neueste jetzt text
+    art=$(sicherungsart)
+    jetzt=$(date +%s)
+    if [[ "$art" == age ]]; then
+        empf=$(conf_wert SICHERUNG_EMPFAENGER)
+        info "Sicherung:    age – öffentlicher Schlüssel ${empf:0:12}…${empf: -6} (privater Schlüssel offline)"
+    else
+        info "Sicherung:    gpg (Passphrase auf dem Server) – für den Echtbetrieb: vertretung sicherungsschluessel"
+    fi
+    naechste=$(datum_de "$(systemctl show -p NextElapseUSecRealtime --value vertretung-sicherung.timer 2>/dev/null || true)")
+    if vermerk_lesen "$SICHERUNGSVERMERK"; then
+        text="zuletzt $(datum_de "@$V_ZEIT") – "
+        if [[ "$V_ERG" == ok ]]; then
+            text+="in Ordnung (${V_DATEI:-?}"
+            if [[ "$V_BYTES" =~ ^[0-9]+$ ]]; then text+=", $(groesse "$V_BYTES")"; fi
+            if [[ -n "$V_ART" ]]; then text+=", $V_ART"; fi
+            if [[ "$V_KONTEN" =~ ^[0-9]+$ ]]; then text+="; geprüft: $V_KONTEN Konten, ${V_SCHUELER:-?} Schüler, ${V_STUNDEN:-?} Stunden"; fi
+            text+=")"
+            if (( jetzt - V_ZEIT > 26 * 3600 )); then
+                warnung "Letzte:       $text – älter als 26 Stunden; nächste: $naechste"
+            else
+                info "Letzte:       $text; nächste: $naechste"
+            fi
+        else
+            warnung "Letzte:       ${text}FEHLER (${V_DATEI:-?}) – vertretung log sicherung"
+        fi
+    else
+        neueste=$(neueste_sicherung)
+        if [[ -n "$neueste" ]]; then
+            info "Letzte:       $(basename "$neueste") ($(du -h "$neueste" | cut -f1)); nächste: $naechste"
+        else
+            warnung "Letzte:       noch keine – vertretung sicherung"
+        fi
+    fi
+    if vermerk_lesen "$VOLLTESTVERMERK"; then
+        if [[ "$V_ERG" == ok ]]; then
+            if (( jetzt - V_ZEIT > 183 * 86400 )); then
+                warnung "Volltest:     zuletzt $(datum_de "@$V_ZEIT") – in Ordnung (${V_DATEI:-?}), aber älter als ein halbes Jahr"
+            else
+                info "Volltest:     zuletzt $(datum_de "@$V_ZEIT") – in Ordnung (${V_DATEI:-?})"
+            fi
+        else
+            warnung "Volltest:     zuletzt $(datum_de "@$V_ZEIT") – FEHLER (${V_DATEI:-?})"
+        fi
+    elif [[ "$art" == age ]]; then
+        warnung "Volltest:     noch keiner – vertretung pruefen --schluessel <datei>"
+    fi
+    return 0
+}
+
+# EB-1b: Stand der Umstellung (nur im Echtbetrieb sinnvoll)
+umstellung_zeigen() {
+    if ! umstellung_lesen; then return 0; fi
+    if [[ -n "$U_FREIGABE" ]]; then
+        info "Umstellung:   echte Daten freigegeben am $(datum_de "@$U_FREIGABE") von ${U_FREIGABE_VON:-?}"
+    elif [[ -n "$U_ENTFERNT" ]]; then
+        warnung "Umstellung:   Probedaten entfernt, echte Daten noch NICHT freigegeben – App: Kontomenü → Betrieb"
+    else
+        warnung "Umstellung:   echte Daten noch NICHT freigegeben – App: Kontomenü → Betrieb → „Probedaten entfernen…“"
+    fi
+    return 0
+}
+
 status() {
-    local aktiv adresse betrieb bis neueste n
+    local aktiv adresse betrieb bis n
     aktiv=$(version_aktiv)
     schritt "Vertretung – Status"
     if systemctl is-active --quiet "$DIENST"; then
@@ -87,16 +167,21 @@ status() {
     else
         warnung "Keine Version installiert."
     fi
+    info "Zweig:        $REPO_ZWEIG"
     if gesund_lokal; then
         betrieb=$(api_option probebetrieb)
         case "$betrieb" in
             true)  info "Betriebsart:  Probebetrieb (nur Pseudodaten)" ;;
-            false) info "Betriebsart:  Echtbetrieb" ;;
+            false) info "Betriebsart:  Echtbetrieb"; umstellung_zeigen ;;
             *)     info "Betriebsart:  ?" ;;
         esac
         ok "Lebenszeichen (lokal): ok"
     else
         warnung "Lebenszeichen (lokal): keine Antwort"
+        case "$(betriebsart_datei)" in
+            true)  info "Betriebsart:  Probebetrieb (laut Einstellungsdatei)" ;;
+            false) info "Betriebsart:  Echtbetrieb (laut Einstellungsdatei)" ;;
+        esac
     fi
     if [[ -s "$ADRESSDATEI" ]]; then
         adresse=$(head -n 1 "$ADRESSDATEI")
@@ -106,12 +191,7 @@ status() {
     fi
     n=$(migrationen_in_db | wc -l)
     info "Datenbank:    $n Migration(en), $(anzahl_konten || true) Konto/Konten"
-    neueste=$(neueste_sicherung)
-    if [[ -n "$neueste" ]]; then
-        info "Sicherung:    $(basename "$neueste") ($(du -h "$neueste" | cut -f1)); nächste: $(datum_de "$(systemctl show -p NextElapseUSecRealtime --value vertretung-sicherung.timer 2>/dev/null || true)")"
-    else
-        warnung "Sicherung:    noch keine – vertretung sicherung"
-    fi
+    sicherung_zeigen
     pruefung_zeigen
     info "Platz:        $(df -h / | awk 'NR==2 { print $4 " frei von " $2 }') · Speicher: $(free -m | awk '/^Mem:/ { print $7 " MB frei von " $2 " MB" }')"
     if [[ -f /var/run/reboot-required ]]; then info "Neustart:     nötig nach Updates (automatisch um 04:30)"; fi
@@ -152,28 +232,148 @@ sicherung_befehl() {
     als_dienst env SICHERUNG_CONF="$SICHERUNG_CONF" "$(sicherungsskript)"
 }
 
+# Angaben von pruefen/zurueckspielen: [datei] [--schluessel <datei>] → A_DATEI, A_SCHLUESSEL
+sicherung_angaben() {
+    A_DATEI=""; A_SCHLUESSEL=""
+    while (( $# > 0 )); do
+        case "$1" in
+            --schluessel)
+                [[ -n "${2:-}" ]] || fehler "--schluessel braucht die Schlüsseldatei (z. B. /root/sicherungsschluessel_….age)."
+                A_SCHLUESSEL="$2"; shift 2 ;;
+            -*) fehler "Unbekannte Angabe „$1“." ;;
+            *)
+                [[ -z "$A_DATEI" ]] || fehler "Bitte nur eine Sicherung angeben."
+                A_DATEI="$1"; shift ;;
+        esac
+    done
+    return 0
+}
+
+# ---------------------------------------------------------------------
+#  EB-1b: age-Sicherung mit dem privaten Schlüssel öffnen. root entschlüsselt (age fragt das Kennwort des Schlüssels
+#  selbst, unsichtbar; der Schlüssel liegt nie entschlüsselt vor) in einen privaten Ordner im Sicherungsordner; sicherung.sh
+#  spielt als Dienstbenutzer zurück; danach shred. Reste eines abgebrochenen Laufs räumt der nächste Lauf auf.
+# ---------------------------------------------------------------------
+KLAR_ORDNER=""
+KLAR=""
+klar_aufraeumen() {
+    if [[ -n "$KLAR_ORDNER" && -d "$KLAR_ORDNER" ]]; then
+        find "$KLAR_ORDNER" -type f -exec shred -u {} + 2>/dev/null || true
+        rm -rf -- "$KLAR_ORDNER"
+    fi
+    KLAR_ORDNER=""; KLAR=""
+}
+klar_falle() {
+    local rc=$?
+    klar_aufraeumen
+    exit "$rc"
+}
+
+schluessel_pruefen() {   # $1 = Schlüsseldatei
+    [[ -f "$1" && -r "$1" ]] || fehler "Die Schlüsseldatei $1 gibt es nicht bzw. sie ist nicht lesbar (holen: scp … root@<server>:/root/)."
+    if head -c 40 "$1" | grep -E 'BEGIN AGE ENCRYPTED FILE|^age-encryption\.org/|^AGE-SECRET-KEY-|^# created' >/dev/null; then
+        return 0
+    fi
+    fehler "$1 sieht nicht wie ein Schlüssel von age aus (erzeugt mit „vertretung sicherungsschluessel“)."
+}
+
+# entschluesseln_klar SICHERUNG SCHLÜSSEL [weiter] → KLAR (Pfad des Klartexts, gehört dem Dienstbenutzer). Falsches Kennwort:
+# Abbruch – mit „weiter“ Rückgabe 1 (sicherungsschluessel fragt dann noch einmal).
+entschluesseln_klar() {
+    local datei="$1" schluessel="$2" alt frei
+    command -v age >/dev/null || age_installieren
+    for alt in "$SICHERUNGEN"/.entschluesselt.*; do   # Reste eines abgebrochenen Laufs (es läuft nur ein Vorgang zur Zeit)
+        if [[ -d "$alt" ]]; then
+            find "$alt" -type f -exec shred -u {} + 2>/dev/null || true
+            rm -rf -- "$alt"
+        fi
+    done
+    frei=$(df --output=avail -B1 "$SICHERUNGEN" 2>/dev/null | tail -n 1 | tr -d ' ' || true)
+    if [[ "$frei" =~ ^[0-9]+$ ]] && (( frei < 3 * $(stat -c %s "$datei") + 104857600 )); then
+        fehler "Zu wenig Platz in $SICHERUNGEN für den entschlüsselten Abzug ($(groesse "$frei") frei)."
+    fi
+    KLAR_ORDNER=$(mktemp -d "$SICHERUNGEN/.entschluesselt.XXXXXX")
+    trap klar_falle EXIT
+    trap 'exit 130' INT TERM
+    chown "$DIENST_BENUTZER:$DIENST_BENUTZER" "$KLAR_ORDNER"
+    chmod 700 "$KLAR_ORDNER"
+    KLAR="$KLAR_ORDNER/abzug.dump"
+    info "Entschlüsseln mit $(basename "$schluessel") – age fragt nach dem Kennwort des Schlüssels (Eingabe unsichtbar):"
+    if ! ( umask 077; age -d -i "$schluessel" -o "$KLAR" "$datei" ); then
+        klar_aufraeumen
+        if [[ "${3:-}" == weiter ]]; then
+            warnung "Entschlüsseln fehlgeschlagen – Kennwort falsch?"
+            return 1
+        fi
+        fehler "Entschlüsseln fehlgeschlagen – Kennwort falsch, oder der Schlüssel gehört nicht zu dieser Sicherung. Nichts geändert."
+    fi
+    chown "$DIENST_BENUTZER:$DIENST_BENUTZER" "$KLAR"
+    chmod 600 "$KLAR"
+    ok "Entschlüsselt ($(du -h "$KLAR" | cut -f1)) – liegt nur bis zum Ende dieses Befehls hier."
+}
+
+schluessel_loeschen_fragen() {   # $1 = Schlüsseldatei
+    if frage_jn "Schlüsseldatei $1 jetzt hier löschen (shred)? Sie gehört offline in die Schule." j; then
+        shred -u -- "$1" && ok "Schlüsseldatei gelöscht."
+    else
+        warnung "Die Schlüsseldatei bleibt in $(dirname "$1") – bitte bald löschen: shred -u $1"
+    fi
+    return 0
+}
+
 pruefen_befehl() {
     local datei
-    datei=$(sicherung_pfad "${1:-}")
-    if [[ -n "$datei" ]]; then
-        als_dienst env SICHERUNG_CONF="$SICHERUNG_CONF" "$(sicherungsskript)" --pruefen "$datei"
-    else
-        als_dienst env SICHERUNG_CONF="$SICHERUNG_CONF" "$(sicherungsskript)" --pruefen
+    sicherung_angaben "$@"
+    datei=$(sicherung_pfad "$A_DATEI")
+    if [[ -z "$A_SCHLUESSEL" ]]; then
+        if [[ -n "$datei" ]]; then
+            als_dienst env SICHERUNG_CONF="$SICHERUNG_CONF" "$(sicherungsskript)" --pruefen "$datei"
+        else
+            als_dienst env SICHERUNG_CONF="$SICHERUNG_CONF" "$(sicherungsskript)" --pruefen
+        fi
+        return 0
     fi
+    # Volltest mit dem privaten Schlüssel (EB-1b, Punkt 3 der Checkliste)
+    [[ -n "$(version_aktiv)" ]] || fehler "Hier ist noch nichts installiert."
+    schluessel_pruefen "$A_SCHLUESSEL"
+    if [[ -z "$datei" ]]; then datei=$(neueste_age_sicherung); fi
+    [[ -n "$datei" ]] || fehler "Es gibt noch keine age-Sicherung (zuerst: vertretung sicherung)."
+    [[ -f "$datei" ]] || fehler "Die Sicherung $datei gibt es nicht (Liste: vertretung zurueckspielen)."
+    [[ "$datei" == *.age ]] || fehler "$(basename "$datei") ist keine age-Sicherung – gpg-Sicherungen prüft „vertretung pruefen <datei>“ ohne Schlüssel."
+    sperren
+    schritt "Volltest mit dem privaten Schlüssel"
+    info "Sicherung: $(basename "$datei")"
+    entschluesseln_klar "$datei" "$A_SCHLUESSEL"
+    if ! als_dienst env SICHERUNG_CONF="$SICHERUNG_CONF" "$(sicherungsskript)" --volltest "$KLAR" "$(basename "$datei")"; then
+        klar_aufraeumen
+        fehler "Volltest fehlgeschlagen (Meldung oben) – vermerkt; die Seite „Betrieb“ zeigt ihn rot."
+    fi
+    klar_aufraeumen
+    ok "Volltest in Ordnung – vermerkt (Seite „Betrieb“, Punkt 3)."
+    schluessel_loeschen_fragen "$A_SCHLUESSEL"
 }
 
 zurueckspielen_befehl() {
     local datei aktiv fremd
-    if [[ -z "${1:-}" ]]; then
+    sicherung_angaben "$@"
+    if [[ -z "$A_DATEI" ]]; then
         schritt "Sicherungen (neueste zuerst)"
-        ls -1t "$SICHERUNGEN"/"$DB_NAME"_*.dump.gpg 2>/dev/null | head -n 20 | while IFS= read -r datei; do
-            info "$(basename "$datei")  ($(du -h "$datei" | cut -f1))"
-        done || true
-        info "Aufruf: vertretung zurueckspielen <dateiname>"
+        ls -1t "$SICHERUNGEN"/"$DB_NAME"_*.dump.gpg "$SICHERUNGEN"/"$DB_NAME"_*.dump.age 2>/dev/null | head -n 20 \
+            | while IFS= read -r datei; do
+                info "$(basename "$datei")  ($(du -h "$datei" | cut -f1))"
+            done || true
+        info "Aufruf: vertretung zurueckspielen <dateiname>   (age-Sicherung: … --schluessel <datei>)"
         return 0
     fi
-    datei=$(sicherung_pfad "$1")
+    datei=$(sicherung_pfad "$A_DATEI")
     [[ -f "$datei" ]] || fehler "Die Sicherung $datei gibt es nicht (Liste: vertretung zurueckspielen)."
+    if [[ "$datei" == *.age && -z "$A_SCHLUESSEL" ]]; then
+        fehler "$(basename "$datei") ist mit age verschlüsselt – zurückspielen nur mit dem privaten Schlüssel: vertretung zurueckspielen $(basename "$datei") --schluessel <datei>"
+    fi
+    if [[ "$datei" != *.age && -n "$A_SCHLUESSEL" ]]; then
+        fehler "$(basename "$datei") ist eine gpg-Sicherung – ohne --schluessel angeben."
+    fi
+    if [[ -n "$A_SCHLUESSEL" ]]; then schluessel_pruefen "$A_SCHLUESSEL"; fi
     aktiv=$(version_aktiv)
     [[ -n "$aktiv" ]] || fehler "Hier ist noch nichts installiert."
     sperren
@@ -184,9 +384,19 @@ zurueckspielen_befehl() {
         info "Abgebrochen – nichts geändert."
         return 0
     fi
+    # age: erst entschlüsseln (Kennwort), dann sichern und anhalten – ein falsches Kennwort ändert nichts
+    if [[ -n "$A_SCHLUESSEL" ]]; then entschluesseln_klar "$datei" "$A_SCHLUESSEL"; fi
     sicherung_anlegen "vor-rueckspielen" || fehler "Die Sicherung des jetzigen Stands ist fehlgeschlagen – nichts geändert."
     systemctl stop "$DIENST" 2>/dev/null || true
-    if ! rueckspielen "$datei"; then
+    local gut=1
+    if [[ -n "$A_SCHLUESSEL" ]]; then
+        als_dienst env SICHERUNG_CONF="$SICHERUNG_CONF" "$(sicherungsskript)" --zurueckspielen-klartext "$KLAR" "$(basename "$datei")" 2>&1 \
+            | sed 's/^/      /' || gut=0
+        klar_aufraeumen
+    else
+        rueckspielen "$datei" || gut=0
+    fi
+    if (( ! gut )); then
         warnung "Zurückspielen fehlgeschlagen – die Datenbank ist unverändert; die API startet wieder."
         dienst_starten_pruefen || true
         fehler "Zurückspielen fehlgeschlagen (Meldung oben)."
@@ -198,6 +408,7 @@ zurueckspielen_befehl() {
         warnung "Die Sicherung hat Migrationen, die dieses Programm nicht kennt ($fremd) – passende Version: vertretung aktualisieren <commit>"
     fi
     ok "Die Datenbank ist auf dem Stand von $(basename "$datei")."
+    if [[ -n "$A_SCHLUESSEL" ]]; then schluessel_loeschen_fragen "$A_SCHLUESSEL"; fi
 }
 
 schluessel() {
@@ -208,6 +419,259 @@ schluessel() {
     geheimnisse_zeigen "$adresse" "$push" "$pass"
 }
 
+# ---------------------------------------------------------------------
+#  EB-1b (179, 370; F5 a): Schlüsselpaar für die Sicherung. age-keygen gibt den privaten Schlüssel nur in eine Pipe an
+#  „age -p“, das ihn sofort mit einem Kennwort verschlüsselt (age fragt zweimal, unsichtbar) – unverschlüsselt liegt er nie
+#  auf der Platte. Der öffentliche Schlüssel kommt in sicherung.conf (SICHERUNG_EMPFAENGER); danach erste age-Sicherung,
+#  Volltest mit der neuen Datei (prüft das Kennwort), Abholen per scp, shred.
+# ---------------------------------------------------------------------
+sicherungsschluessel() {
+    local alt datei pubtmp pub adresse ordner neu
+    [[ -n "$(version_aktiv)" ]] || fehler "Hier ist noch nichts installiert."
+    [[ -f "$SICHERUNG_CONF" ]] || fehler "$SICHERUNG_CONF fehlt – zuerst installieren.sh."
+    sperren
+    schritt "Sicherungsschlüssel (age)"
+    age_installieren
+    alt=$(conf_wert SICHERUNG_EMPFAENGER)
+    if [[ -n "$alt" ]]; then
+        warnung "Es gibt schon einen Sicherungsschlüssel (öffentlich: ${alt:0:12}…${alt: -6})."
+        info "Die bisherigen age-Sicherungen bleiben nur mit dem bisherigen privaten Schlüssel lesbar – ihn also weiter aufheben."
+        if ! frage_jn "Trotzdem einen neuen Schlüssel erzeugen?" n; then
+            info "Abgebrochen – nichts geändert."
+            return 0
+        fi
+    fi
+    ordner="$WURZEL/root"
+    mkdir -p "$ordner"
+    datei="$ordner/sicherungsschluessel_$(date '+%Y-%m-%d_%H%M%S').age"
+    info "Erzeugt wird ein Schlüsselpaar: Der öffentliche Schlüssel bleibt auf dem Server (damit verschlüsselt die Sicherung),"
+    info "der private Schlüssel gehört offline in die Schule – nur er öffnet die Sicherungen."
+    info "Der private Schlüssel wird sofort mit einem Kennwort verschlüsselt. age fragt es zweimal (Eingabe unsichtbar)."
+    info "Kennwort: lang (z. B. 5 zufällige Wörter), nur im Passwortmanager bzw. versiegelt aufheben; nicht leer lassen"
+    info "(sonst erzeugt age selbst eins und zeigt es an)."
+    pubtmp=$(mktemp)
+    if ! ( umask 077; age-keygen 2>"$pubtmp" | age -p -a -o "$datei" ); then
+        rm -f -- "$pubtmp" "$datei"
+        fehler "Das Schlüsselpaar ließ sich nicht erzeugen (Meldung oben) – nichts geändert."
+    fi
+    pub=$(sed -n 's/^Public key: //p' "$pubtmp" | head -n 1)
+    rm -f -- "$pubtmp"
+    if [[ ! "$pub" =~ ^age1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{58}$ ]]; then
+        rm -f -- "$datei"
+        fehler "age-keygen hat keinen öffentlichen Schlüssel geliefert – nichts geändert."
+    fi
+    chmod 600 "$datei"
+    if [[ -n "$alt" ]]; then
+        printf '# bis %s: SICHERUNG_EMPFAENGER="%s" (alte age-Sicherungen: alter privater Schlüssel)\n' "$(date '+%d.%m.%Y %H:%M')" "$alt" \
+            >> "$SICHERUNG_CONF"
+    fi
+    conf_setzen SICHERUNG_EMPFAENGER "$pub"
+    ok "Öffentlicher Schlüssel eingetragen ($SICHERUNG_CONF): $pub"
+    ok "Privater Schlüssel (mit Kennwort verschlüsselt): $datei"
+
+    schritt "Erste Sicherung mit age"
+    if ! sicherung_befehl; then
+        warnung "Die erste age-Sicherung ist fehlgeschlagen (Meldung oben) – später: vertretung sicherung"
+    fi
+    neu=$(neueste_age_sicherung)
+    if [[ -n "$neu" ]]; then
+        schritt "Volltest mit dem neuen Schlüssel (prüft auch das Kennwort)"
+        local versuch entschluesselt=0
+        for versuch in 1 2 3; do
+            if entschluesseln_klar "$neu" "$datei" weiter; then entschluesselt=1; break; fi
+            if (( versuch < 3 )); then info "Noch einmal ($((versuch + 1)). von 3 Versuchen):"; fi
+        done
+        if (( entschluesselt )); then
+            if als_dienst env SICHERUNG_CONF="$SICHERUNG_CONF" "$(sicherungsskript)" --volltest "$KLAR" "$(basename "$neu")"; then
+                ok "Volltest in Ordnung – Schlüssel und Kennwort passen."
+            else
+                warnung "Volltest fehlgeschlagen (Meldung oben) – später: vertretung pruefen --schluessel $datei"
+            fi
+            klar_aufraeumen
+        else
+            warnung "Das Kennwort passte dreimal nicht. Der Schlüssel ist trotzdem eingetragen – ohne das richtige Kennwort ist er"
+            warnung "aber wertlos. Bitte gleich prüfen: vertretung pruefen --schluessel $datei (sonst: vertretung sicherungsschluessel neu)."
+        fi
+    fi
+
+    schritt "Privaten Schlüssel abholen"
+    adresse=$(head -n 1 "$ADRESSDATEI" 2>/dev/null || true)
+    info "Jetzt am PC (normales PowerShell-Fenster; Zielordner vorher anlegen, nie OneDrive):"
+    info "    scp root@${adresse:-<server>}:/root/$(basename "$datei") C:\\Vertretung\\Testserver2\\"
+    info "Mindestens zwei Kopien an getrennten Orten (z. B. USB-Stick im Tresor), Kennwort getrennt davon."
+    info "Ohne Schlüssel UND Kennwort ist keine age-Sicherung mehr lesbar."
+    if frage_jn "Abgeholt und Kopie geprüft? Dann wird die Datei hier mit shred gelöscht." n; then
+        shred -u -- "$datei"
+        ok "Privater Schlüssel auf dem Server gelöscht."
+    else
+        warnung "Die Datei bleibt, bis du sie holst – danach: shred -u $datei"
+    fi
+    info "Volltest später (halbjährlich): Schlüssel per scp nach /root/, dann  vertretung pruefen --schluessel /root/<datei>"
+}
+
+# ---------------------------------------------------------------------
+#  EB-1b (365, 366, 396): Betriebsart umstellen – nur per root, die App kann es nicht (Einstellungsdatei gehört root).
+# ---------------------------------------------------------------------
+zahlen_zeigen() {
+    if db_zahlen; then
+        info "Datenbank:    $Z_KONTEN Konten (davon $Z_ADMINS Admin), $Z_SCHUELER_PSEUDO Pseudo-Schüler, $Z_SCHUELER_ECHT echte Schüler, $Z_IMPORTE_ECHT echte SchILD-Importe"
+        return 0
+    fi
+    warnung "Die Zahlen der Datenbank sind nicht lesbar."
+    return 1
+}
+
+# neu_starten_als ART – Dienst neu starten und prüfen, ob die API in dieser Betriebsart läuft (true = Probebetrieb)
+neu_starten_als() {
+    systemctl stop "$DIENST" 2>/dev/null || true
+    if ! dienst_starten_pruefen; then return 1; fi
+    if [[ "$(api_option probebetrieb)" != "$1" ]]; then
+        warnung "Die API meldet eine andere Betriebsart als erwartet."
+        return 1
+    fi
+    return 0
+}
+
+echtbetrieb() {
+    local aktiv eingabe seit
+    aktiv=$(version_aktiv)
+    [[ -n "$aktiv" ]] || fehler "Hier ist noch nichts installiert."
+    sperren
+    schritt "Umstellen auf Echtbetrieb"
+    info "Version:      $(version_text "$aktiv")"
+    info "Zweig:        $REPO_ZWEIG"
+    case "$(betriebsart_datei)" in
+        false)
+            ok "Der Server läuft schon im Echtbetrieb (Betrieb:Probebetrieb = false)."
+            umstellung_zeigen
+            return 0 ;;
+        true) info "Betriebsart:  Probebetrieb" ;;
+        *)    fehler "In $EINSTELLUNGEN steht Betrieb:Probebetrieb weder true noch false – bitte prüfen (nano $EINSTELLUNGEN)." ;;
+    esac
+    gesund_lokal || fehler "Die API antwortet nicht – erst: vertretung status bzw. vertretung log 50."
+    zahlen_zeigen || true
+    if [[ "${Z_ADMINS:-}" == 0 ]]; then
+        warnung "Es gibt noch kein Admin-Konto – danach: vertretung admin-anlegen"
+    fi
+    if [[ "$(sicherungsart)" == age ]]; then
+        ok "Sicherung mit öffentlichem Schlüssel (age) ist eingerichtet."
+    else
+        warnung "Die Sicherung ist noch mit der Passphrase auf dem Server verschlüsselt (gpg) – Punkt 3 der Checkliste bleibt"
+        warnung "offen. Dafür (vorher oder danach): vertretung sicherungsschluessel"
+    fi
+    echo
+    info "Was passiert: Sicherung „vor-echtbetrieb“ → Betrieb:Probebetrieb = false → Neustart. Die Daten bleiben, wie sie sind."
+    info "Danach in der App (Admin): Kontomenü → Betrieb → „Probedaten entfernen…“ → Checkliste → „Echte Daten freigeben…“."
+    info "Bis zur Freigabe nimmt die App keinen echten SchILD-Import an."
+    info "Zurück geht es, solange keine echten Daten da sind: vertretung probebetrieb"
+    printf '   Zum Umstellen das Wort ECHTBETRIEB eintippen (sonst Abbruch): '
+    if ! read -r eingabe; then eingabe=""; echo; fi
+    if [[ "$eingabe" != ECHTBETRIEB ]]; then
+        info "Abgebrochen – nichts geändert."
+        return 0
+    fi
+
+    sicherung_anlegen "vor-echtbetrieb" || fehler "Die Sicherung ist fehlgeschlagen – nichts geändert."
+    ok "Sicherung: $(basename "$SICHERUNG_DATEI")"
+    probebetrieb_setzen false
+    local r=0
+    sicherungsordner_eintragen || r=$?
+    case "$r" in
+        0) ok "Betrieb:Sicherungsordner eingetragen (Seite „Betrieb“ der App)" ;;
+        2) warnung "Betrieb:Sicherungsordner ließ sich nicht eintragen – die Seite „Betrieb“ zeigt die Sicherung dann nicht." ;;
+    esac
+    ok "Einstellungsdatei: Betrieb:Probebetrieb = false"
+    seit=$(date +%s)
+    if ! neu_starten_als false; then
+        warnung "Der Echtbetrieb startet nicht – zurück in den Probebetrieb."
+        probebetrieb_setzen true
+        neu_starten_als true || warnung "Auch der Probebetrieb startet nicht – bitte: vertretung log 100"
+        fehler "Umstellung fehlgeschlagen (Meldung oben) – Betrieb:Probebetrieb steht wieder auf true."
+    fi
+    journal_seit "$seit" | grep -E 'ECHTBETRIEB:' | cut -c1-200 | sed 's/^/      /' || true
+    ok "Der Server läuft im Echtbetrieb – echte Daten sind noch NICHT freigegeben."
+    info "Weiter in der App: Kontomenü → Betrieb (Probedaten entfernen…, Checkliste, Echte Daten freigeben…)."
+}
+
+probebetrieb() {
+    local aktiv seit
+    aktiv=$(version_aktiv)
+    [[ -n "$aktiv" ]] || fehler "Hier ist noch nichts installiert."
+    sperren
+    schritt "Zurück in den Probebetrieb"
+    case "$(betriebsart_datei)" in
+        true)  ok "Der Server läuft schon im Probebetrieb."; return 0 ;;
+        false) info "Betriebsart:  Echtbetrieb" ;;
+        *)     fehler "In $EINSTELLUNGEN steht Betrieb:Probebetrieb weder true noch false – bitte prüfen (nano $EINSTELLUNGEN)." ;;
+    esac
+    zahlen_zeigen || fehler "Ohne Prüfung auf echte Daten geht es nicht zurück (Datenbank nicht lesbar)."
+    if (( Z_SCHUELER_ECHT + Z_IMPORTE_ECHT > 0 )); then
+        fehler "Es sind echte Daten da ($Z_SCHUELER_ECHT echte Schüler, $Z_IMPORTE_ECHT echte SchILD-Importe) – zurück in den Probebetrieb geht nur ohne echte Daten."
+    fi
+    ok "Keine echten Schüler und kein echter SchILD-Import – zurück geht."
+    info "Beim Start im Probebetrieb nimmt die API die Freigabe der echten Daten und den Vermerk „Probedaten entfernt“ zurück;"
+    info "die Bestätigungen der Checkliste bleiben. Konten, Grundplan und Vertretungen bleiben – sie gelten danach als Testdaten."
+    if ! frage_jn "Zurück in den Probebetrieb?" n; then
+        info "Abgebrochen – nichts geändert."
+        return 0
+    fi
+    sicherung_anlegen "vor-probebetrieb" || fehler "Die Sicherung ist fehlgeschlagen – nichts geändert."
+    ok "Sicherung: $(basename "$SICHERUNG_DATEI")"
+    probebetrieb_setzen true
+    ok "Einstellungsdatei: Betrieb:Probebetrieb = true"
+    seit=$(date +%s)
+    if ! neu_starten_als true; then
+        if journal_seit "$seit" | grep 'PROBEBETRIEB VERWEIGERT' >/dev/null; then
+            warnung "Die API verweigert den Probebetrieb (inzwischen echte Daten?) – zurück in den Echtbetrieb."
+        else
+            warnung "Der Probebetrieb startet nicht – zurück in den Echtbetrieb."
+        fi
+        probebetrieb_setzen false
+        neu_starten_als false || warnung "Auch der Echtbetrieb startet nicht – bitte: vertretung log 100"
+        fehler "Zurück in den Probebetrieb fehlgeschlagen (Meldung oben) – Betrieb:Probebetrieb steht wieder auf false."
+    fi
+    journal_seit "$seit" | grep -E 'zurückgenommen' | cut -c1-200 | sed 's/^/      /' || true
+    ok "Der Server läuft im Probebetrieb (Band „Probebetrieb – nur Testdaten“)."
+}
+
+# ---------------------------------------------------------------------
+#  EB-1b (341, 376): Zweig anzeigen bzw. wechseln
+# ---------------------------------------------------------------------
+zweig_befehl() {
+    local neu aktiv commit
+    if (( $# == 0 )); then
+        if [[ -s "$ZWEIGDATEI" ]]; then
+            info "Zweig: $REPO_ZWEIG ($ZWEIGDATEI)"
+        else
+            info "Zweig: $REPO_ZWEIG (ohne $ZWEIGDATEI gilt master)"
+        fi
+        info "Wechseln: vertretung zweig <name> – danach: vertretung aktualisieren"
+        return 0
+    fi
+    (( $# == 1 )) || fehler "Aufruf: vertretung zweig [name]"
+    neu="$1"
+    zweig_gueltig "$neu" || fehler "„$neu“ ist kein gültiger Zweig (Buchstaben, Ziffern, . _ - /)."
+    aktiv=$(version_aktiv)
+    [[ -n "$aktiv" ]] || fehler "Hier ist noch nichts installiert."
+    if [[ "$neu" == "$REPO_ZWEIG" ]]; then
+        ok "Der Server folgt schon $neu."
+        return 0
+    fi
+    sperren
+    schritt "Zweig wechseln: $REPO_ZWEIG → $neu"
+    [[ -d "$QUELLE/.git" ]] || fehler "Der Klon $QUELLE fehlt – bitte installieren.sh noch einmal starten."
+    git -C "$QUELLE" fetch --quiet origin "+refs/heads/$neu:refs/remotes/origin/$neu" \
+        || fehler "Den Zweig „$neu“ gibt es im Repo nicht (bzw. GitHub ist nicht erreichbar)."
+    commit=$(cat "$aktiv/COMMIT")
+    if ! git -C "$QUELLE" merge-base --is-ancestor "$commit" "origin/$neu"; then
+        fehler "Der laufende Stand ${commit:0:7} liegt nicht in $neu – der Wechsel ginge rückwärts. Erst wechseln, wenn $neu ihn enthält (z. B. nach dem Zusammenführen)."
+    fi
+    datei_setzen "$ZWEIGDATEI" 640 root:"$DIENST_BENUTZER" <<<"$neu" || true
+    ok "Der Server folgt jetzt $neu (vorher $REPO_ZWEIG)."
+    info "Neuester Stand von $neu: $(commit_text "origin/$neu")"
+    info "Update: vertretung aktualisieren"
+}
+
 main() {
     local befehl="${1:-hilfe}"
     if (( $# > 0 )); then shift; fi
@@ -216,19 +680,23 @@ main() {
     esac
     pruefe_root
     case "$befehl" in
-        status)           status ;;
-        log)              log "$@" ;;
-        admin-anlegen)    admin_anlegen "$@" ;;
-        neustart)         exec "$HIER/aktualisieren.sh" --neustart ;;
-        sicherung)        sicherung_befehl ;;
-        pruefen)          pruefen_befehl "${1:-}" ;;
-        zurueckspielen)   zurueckspielen_befehl "${1:-}" ;;
-        aktualisieren)    exec "$HIER/aktualisieren.sh" "$@" ;;
-        zurueck)          exec "$HIER/aktualisieren.sh" --zurueck ;;
-        schluessel)       schluessel ;;
-        adresse)          exec "$HIER/installieren.sh" --adresse "$@" ;;
-        ssh-passwort-aus) exec "$HIER/installieren.sh" --ssh-passwort-aus ;;
-        *)                hilfe >&2; fehler "Unbekannter Befehl „$befehl“." ;;
+        status)              status ;;
+        log)                 log "$@" ;;
+        admin-anlegen)       admin_anlegen "$@" ;;
+        neustart)            exec "$HIER/aktualisieren.sh" --neustart ;;
+        sicherung)           sicherung_befehl ;;
+        pruefen)             pruefen_befehl "$@" ;;
+        zurueckspielen)      zurueckspielen_befehl "$@" ;;
+        aktualisieren)       exec "$HIER/aktualisieren.sh" "$@" ;;
+        zurueck)             exec "$HIER/aktualisieren.sh" --zurueck ;;
+        zweig)               zweig_befehl "$@" ;;
+        echtbetrieb)         echtbetrieb ;;
+        probebetrieb)        probebetrieb ;;
+        sicherungsschluessel) sicherungsschluessel ;;
+        schluessel)          schluessel ;;
+        adresse)             exec "$HIER/installieren.sh" --adresse "$@" ;;
+        ssh-passwort-aus)    exec "$HIER/installieren.sh" --ssh-passwort-aus ;;
+        *)                   hilfe >&2; fehler "Unbekannter Befehl „$befehl“." ;;
     esac
 }
 

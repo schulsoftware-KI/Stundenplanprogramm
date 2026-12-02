@@ -11,9 +11,10 @@
 #    /opt/vertretung/versionen/<zeit>_<c>  gebaute Version: app/ (Programm), betrieb/ (Skripte und Units aus
 #                                          demselben Commit), COMMIT, MIGRATIONEN, STAND, FERTIG – die letzten 3 bleiben
 #    /opt/vertretung/aktuell               Verweis auf die laufende Version
-#    /etc/vertretung/                      appsettings.Production.json, sicherung.conf, sicherung-passphrase, adresse
-#                                          (root:vertretung, 640), pgpass (vertretung, 600)
-#    /var/backups/vertretung               Sicherungen (vertretung, 700)
+#    /etc/vertretung/                      appsettings.Production.json, sicherung.conf, sicherung-passphrase, adresse,
+#                                          zweig (EB-1b; root:vertretung, 640), pgpass (vertretung, 600)
+#    /var/backups/vertretung               Sicherungen (vertretung, 700) mit den Vermerken .letzte-sicherung,
+#                                          .letzte-pruefung, .letzter-volltest (EB-1b; Seite „Betrieb“ der App)
 #    /var/lib/vertretung, …-bau            Heimordner von Dienst- und Bau-Benutzer (700)
 #    /usr/local/bin/vertretung             Verweis auf aktuell/betrieb/vertretung
 #  Sicherheit: root holt den Quelltext; gebaut wird als „vertretung-bau“ in dessen eigenem Ordner; root übernimmt
@@ -24,7 +25,6 @@
 WURZEL="${PRUEF_WURZEL:-}"
 
 REPO_URL="https://github.com/schulsoftware-KI/Stundenplanprogramm.git"
-REPO_ZWEIG="master"
 if [[ -n "$WURZEL" && -n "${PRUEF_REPO:-}" ]]; then REPO_URL="$PRUEF_REPO"; fi
 
 OPT="$WURZEL/opt/vertretung"
@@ -53,6 +53,14 @@ BEFEHL="$WURZEL/usr/local/bin/vertretung"
 # shellcheck disable=SC2034
 CADDYFILE="$WURZEL/etc/caddy/Caddyfile"
 SPERRORDNER="$WURZEL/run/lock"
+# EB-1b (341, 376): Zweig, dem der Server folgt (Installieren, Aktualisieren) – eine Zeile; fehlt die Datei, gilt master
+# (Server 1 und die Vorabversion ändern sich nicht). Die Seite „Betrieb“ der App liest sie ebenfalls.
+ZWEIGDATEI="$ETC/zweig"
+# Vermerke der Sicherung (sicherung.sh): Sicherung, Volltest mit dem privaten Schlüssel (liest „vertretung status“)
+# shellcheck disable=SC2034
+SICHERUNGSVERMERK="$SICHERUNGEN/.letzte-sicherung"
+# shellcheck disable=SC2034
+VOLLTESTVERMERK="$SICHERUNGEN/.letzter-volltest"
 
 DIENST="vertretung.service"
 DIENST_BENUTZER="vertretung"
@@ -66,6 +74,27 @@ API_LOKAL="http://127.0.0.1:5080"
 VERSIONEN_BEHALTEN=3
 EINHEITEN=(vertretung.service vertretung-sicherung.service vertretung-sicherung.timer
            vertretung-pruefung.service vertretung-pruefung.timer)
+
+# zweig_gueltig NAME → 0 = als Zweig erlaubt (Buchstaben, Ziffern, . _ - /; Regeln von git check-ref-format)
+zweig_gueltig() {
+    if [[ ! "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$ || "$1" == *..* || "$1" == */ || "$1" == *//* || "$1" == *.lock ]]; then
+        return 1
+    fi
+    if command -v git >/dev/null && ! git check-ref-format --branch "$1" >/dev/null 2>&1; then
+        return 1
+    fi
+    return 0
+}
+
+REPO_ZWEIG="master"
+if [[ -s "$ZWEIGDATEI" ]]; then
+    IFS= read -r REPO_ZWEIG < "$ZWEIGDATEI" || true
+    REPO_ZWEIG="${REPO_ZWEIG%"${REPO_ZWEIG##*[![:space:]]}"}"   # Leerzeichen am Ende (CRLF) weg; innen bleiben sie ungültig
+    if ! zweig_gueltig "$REPO_ZWEIG"; then
+        printf 'FEHLER: In %s steht kein gültiger Zweig („%s“) – erlaubt: Buchstaben, Ziffern, . _ - /\n' "$ZWEIGDATEI" "$REPO_ZWEIG" >&2
+        exit 1
+    fi
+fi
 
 export LC_ALL=C.UTF-8
 export DEBIAN_FRONTEND=noninteractive
@@ -197,6 +226,7 @@ PY
 
 # json_setzen DATEI Abschnitt:Schlüssel – setzt den Wert aus der Umgebungsvariable JSON_WERT (nicht in der
 # Befehlszeile: kann ein Passwort sein); die übrigen Einträge bleiben. Rückgabe 1 = Datei ist kein reines JSON.
+# EB-1b: JSON_TYP=bool schreibt true/false als Wahrheitswert (Betrieb:Probebetrieb), sonst als Text.
 json_setzen() {
     local tmp
     tmp=$(mktemp "$1.XXXXXX")
@@ -213,7 +243,12 @@ for teil in teile[:-1]:
         knoten[k] = {}
     knoten = knoten[k]
 k = next((x for x in knoten if x.lower() == teile[-1].lower()), teile[-1])
-knoten[k] = os.environ["JSON_WERT"]
+wert = os.environ["JSON_WERT"]
+if os.environ.get("JSON_TYP") == "bool":
+    if wert.lower() not in ("true", "false"):
+        sys.exit(1)
+    wert = wert.lower() == "true"
+knoten[k] = wert
 with open(ziel, "w", encoding="utf-8") as f:
     json.dump(d, f, indent=2, ensure_ascii=False)
     f.write("\n")
@@ -256,7 +291,7 @@ quelle_holen() {
     fi
 }
 
-# commit_aufloesen [Angabe] → ZIEL_COMMIT (voller Hash). Ohne Angabe: neuester Stand von master.
+# commit_aufloesen [Angabe] → ZIEL_COMMIT (voller Hash). Ohne Angabe: neuester Stand des Zweigs (REPO_ZWEIG, EB-1b).
 commit_aufloesen() {
     local angabe="${1:-}" ref
     if [[ -z "$angabe" ]]; then
@@ -522,8 +557,121 @@ rueckspielen() {
     als_dienst env SICHERUNG_CONF="$SICHERUNG_CONF" "$(sicherungsskript)" --zurueckspielen "$1" 2>&1 | sed 's/^/      /'
 }
 
-neueste_sicherung() {
-    ls -1t "$SICHERUNGEN"/"$DB_NAME"_*.dump.gpg 2>/dev/null | head -n 1 || true
+neueste_sicherung() {   # beide Arten (gpg, EB-1b: age)
+    ls -1t "$SICHERUNGEN"/"$DB_NAME"_*.dump.gpg "$SICHERUNGEN"/"$DB_NAME"_*.dump.age 2>/dev/null | head -n 1 || true
+}
+
+neueste_age_sicherung() {
+    ls -1t "$SICHERUNGEN"/"$DB_NAME"_*.dump.age 2>/dev/null | head -n 1 || true
+}
+
+# ---------------------------------------------------------------------
+#  EB-1b: Betriebsart, Zahlen der Datenbank, Vermerke, Sicherungsschlüssel (age)
+# ---------------------------------------------------------------------
+
+# betriebsart_datei → true | false | leer (Schalter Betrieb:Probebetrieb in der Einstellungsdatei)
+betriebsart_datei() {
+    json_wert "$EINSTELLUNGEN" Betrieb:Probebetrieb 2>/dev/null || true
+}
+
+# probebetrieb_setzen true|false – Schalter in der Einstellungsdatei (Wahrheitswert; Rechte bleiben)
+probebetrieb_setzen() {
+    JSON_WERT="$1" JSON_TYP=bool json_setzen "$EINSTELLUNGEN" Betrieb:Probebetrieb \
+        || fehler "$EINSTELLUNGEN ist kein reines JSON – Betrieb:Probebetrieb lässt sich nicht setzen (von Hand: nano $EINSTELLUNGEN)."
+}
+
+# sicherungsordner_eintragen → 0 = Betrieb:Sicherungsordner neu eingetragen, 1 = war schon da, 2 = Datei kein reines JSON
+# (die Seite „Betrieb“ der App liest dort die Vermerke; wirkt nach einem Neustart der API)
+sicherungsordner_eintragen() {
+    local w r=0
+    w=$(json_wert "$EINSTELLUNGEN" Betrieb:Sicherungsordner 2>/dev/null) || r=$?
+    if (( r == 0 )) && [[ -n "$w" ]]; then return 1; fi
+    if (( r == 2 )); then return 2; fi
+    JSON_WERT="${SICHERUNGEN#"$WURZEL"}" json_setzen "$EINSTELLUNGEN" Betrieb:Sicherungsordner || return 2
+    return 0
+}
+
+# Die Werte der drei folgenden Funktionen lesen die einbindenden Skripte (vertretung) – daher je eine Direktive gegen SC2034.
+# db_zahlen → Z_SCHUELER_ECHT, Z_SCHUELER_PSEUDO, Z_IMPORTE_ECHT, Z_KONTEN, Z_ADMINS; Rückgabe 1 = nicht lesbar
+# shellcheck disable=SC2034
+db_zahlen() {
+    local zeile
+    Z_SCHUELER_ECHT=""; Z_SCHUELER_PSEUDO=""; Z_IMPORTE_ECHT=""; Z_KONTEN=""; Z_ADMINS=""
+    zeile=$(als_benutzer postgres psql -X -q -At -F ' ' -p "$(pg_port)" -d "$DB_NAME" -c \
+        'SELECT (SELECT count(*) FROM "Schueler" WHERE NOT "IstPseudo"), (SELECT count(*) FROM "Schueler" WHERE "IstPseudo"),
+                (SELECT count(*) FROM "SchildImportProtokolle" WHERE NOT "IstPseudo"), (SELECT count(*) FROM "Benutzer"),
+                (SELECT count(*) FROM "Benutzer" WHERE "Rolle" = 0)' 2>/dev/null) || return 1
+    read -r Z_SCHUELER_ECHT Z_SCHUELER_PSEUDO Z_IMPORTE_ECHT Z_KONTEN Z_ADMINS _ <<<"$zeile" || true
+    if [[ "$Z_SCHUELER_ECHT" =~ ^[0-9]+$ && "$Z_IMPORTE_ECHT" =~ ^[0-9]+$ && "$Z_ADMINS" =~ ^[0-9]+$ ]]; then return 0; fi
+    return 1
+}
+
+# umstellung_lesen → U_FREIGABE (Sekunden seit 1970 bzw. leer), U_FREIGABE_VON, U_ENTFERNT (Sekunden bzw. leer) aus der
+# Tabelle Einstellungen (EB-1a: Schlüssel Umstellung.*); Rückgabe 1 = nicht lesbar
+# shellcheck disable=SC2034
+umstellung_lesen() {
+    local zeilen schluessel zeit von sql
+    U_FREIGABE=""; U_FREIGABE_VON=""; U_ENTFERNT=""
+    sql=$(cat <<'SQL'
+SELECT "Schluessel", COALESCE(extract(epoch FROM "GeaendertAm")::bigint::text, ''), COALESCE("GeaendertVon", '')
+  FROM "Einstellungen"
+ WHERE "Schluessel" IN ('Umstellung.Freigabe', 'Umstellung.ProbedatenEntfernt') AND "Wert" IS NOT NULL
+SQL
+)
+    zeilen=$(als_benutzer postgres psql -X -q -At -F '|' -p "$(pg_port)" -d "$DB_NAME" -c "$sql" 2>/dev/null) || return 1
+    while IFS='|' read -r schluessel zeit von; do
+        case "$schluessel" in
+            Umstellung.Freigabe)            U_FREIGABE="${zeit:-0}"; U_FREIGABE_VON="$von" ;;
+            Umstellung.ProbedatenEntfernt)  U_ENTFERNT="${zeit:-0}" ;;
+        esac
+    done <<<"$zeilen"
+    return 0
+}
+
+# vermerk_lesen DATEI → V_ZEIT V_ERG V_DATEI V_BYTES V_ART V_KONTEN V_SCHUELER V_STUNDEN (Format: sicherung.sh);
+# Rückgabe 1 = fehlt bzw. unlesbar
+# shellcheck disable=SC2034
+vermerk_lesen() {
+    V_ZEIT=""; V_ERG=""; V_DATEI=""; V_BYTES=""; V_ART=""; V_KONTEN=""; V_SCHUELER=""; V_STUNDEN=""
+    if [[ ! -s "$1" ]]; then return 1; fi
+    read -r V_ZEIT V_ERG V_DATEI V_BYTES V_ART V_KONTEN V_SCHUELER V_STUNDEN _ < "$1" || true
+    if [[ "$V_ZEIT" =~ ^[0-9]+$ ]]; then return 0; fi
+    return 1
+}
+
+# conf_wert NAME → Wert aus sicherung.conf (ohne umschließende Anführungszeichen) bzw. leer
+conf_wert() {
+    local zeile=""
+    if [[ -r "$SICHERUNG_CONF" ]]; then
+        zeile=$(grep -E "^$1=" "$SICHERUNG_CONF" 2>/dev/null | tail -n 1 || true)
+    fi
+    zeile="${zeile#*=}"
+    zeile="${zeile#\"}"; zeile="${zeile%\"}"
+    printf '%s' "$zeile"
+}
+
+# conf_setzen NAME WERT – Zeile NAME="WERT" in sicherung.conf ersetzen bzw. anhängen (Kommentare und Rechte bleiben)
+conf_setzen() {
+    local tmp
+    tmp=$(mktemp "$SICHERUNG_CONF.XXXXXX")
+    { grep -vE "^$1=" "$SICHERUNG_CONF" 2>/dev/null || true; printf '%s="%s"\n' "$1" "$2"; } > "$tmp"
+    chown --reference="$SICHERUNG_CONF" "$tmp"; chmod --reference="$SICHERUNG_CONF" "$tmp"
+    mv -f "$tmp" "$SICHERUNG_CONF"
+}
+
+sicherungsart() {   # age, wenn ein öffentlicher Schlüssel eingetragen ist (vertretung sicherungsschluessel), sonst gpg
+    if [[ -n "$(conf_wert SICHERUNG_EMPFAENGER)" ]]; then printf 'age'; else printf 'gpg'; fi
+}
+
+age_installieren() {   # Paket age (Ubuntu universe, 1.1.x) – für Server, die vor EB-1b eingerichtet wurden
+    if command -v age >/dev/null && command -v age-keygen >/dev/null; then return 0; fi
+    info "Paket age wird installiert …"
+    if apt-get -q -o DPkg::Lock::Timeout=600 update >/dev/null 2>&1 \
+        && apt-get -y -q -o DPkg::Lock::Timeout=600 install --no-install-recommends age >/dev/null 2>&1; then
+        ok "Paket age installiert ($(age --version 2>/dev/null || echo '?'))."
+        return 0
+    fi
+    fehler "age lässt sich nicht installieren (apt-get install age)."
 }
 
 # ---------------------------------------------------------------------

@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC1111
 # =====================================================================
-#  Vertretung – Update des Testservers auf einen Commit aus master (PB-1b, Entscheidungen 301/313, 315, 316)
+#  Vertretung – Update des Servers auf einen Commit aus seinem Zweig (PB-1b, Entscheidungen 301/313, 315, 316; EB-1b: Zweig
+#  aus /etc/vertretung/zweig, ohne die Datei master – 341, 376)
 #
 #  Aufruf als root (bequemer über den Befehl „vertretung“):
-#    aktualisieren.sh [COMMIT]    neuester Stand von master bzw. der genannte Commit (muss in master liegen)
+#    aktualisieren.sh [COMMIT]    neuester Stand des Zweigs bzw. der genannte Commit (muss im Zweig liegen)
 #    aktualisieren.sh --zurueck   eine Version zurück (mit Rücksicherung, falls die Datenbank sonst nicht passt)
 #    aktualisieren.sh --neustart  Dienst neu starten und prüfen (z. B. nach einer Änderung der Einstellungsdatei)
 #
@@ -88,6 +89,7 @@ aktualisieren() {
     schritt "1/6 Stand holen"
     quelle_holen
     commit_aufloesen "$angabe"
+    info "Zweig: $REPO_ZWEIG"
     info "Jetzt: $(cat "$alt/STAND")"
     info "Neu:   $(commit_text "$ZIEL_COMMIT")"
     if [[ "$ZIEL_COMMIT" == "$alt_commit" ]]; then

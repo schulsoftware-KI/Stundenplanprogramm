@@ -19,8 +19,9 @@ namespace VertretungApi.Controllers;
 //                                              mit „offen“ und „verantwortungNoetig“). Falsches Passwort → 400 (feld „passwort“),
 //                                              zählt in der Login-Bremse (429).
 //    POST api/betrieb/probedaten/zaehlen     – was „Probedaten entfernen“ löschen würde (in jeder Betriebsart; nur lesen)
-//    POST api/betrieb/probedaten/entfernen   – { passwort, pruefsumme }: nur im Echtbetrieb ohne echte Daten; die API zählt neu
-//                                              (abweichend bzw. ohne Prüfsumme → 409 mit den Zahlen) und leert in EINER Transaktion.
+//    POST api/betrieb/probedaten/entfernen   – { passwort, pruefsumme }: nur im Echtbetrieb ohne echte Daten und (EB-1a-N, 399)
+//                                              vor der Freigabe; die API zählt neu (abweichend bzw. ohne Prüfsumme → 409 mit den
+//                                              Zahlen) und leert in EINER Transaktion.
 //  Logik und Texte: Services/Umstellung.cs (Checkliste, Freigabe, Probedaten), Services/Betriebsstatus.cs (Statusseite).
 // =====================================================================
 
@@ -99,13 +100,14 @@ public class BetriebController : ControllerBase
         if (await PasswortFehlerAsync(dto.Passwort) is IActionResult nein) return nein;
 
         await Umstellung.FreigabeSchreibenAsync(_db, _einst, offen, Ich, HttpContext.RequestAborted);
-        _log.LogWarning("ECHTE DATEN FREIGEGEBEN von {Akteur} – {Anzahl} Punkt(e) der Checkliste offen: {Offen}", Ich, offen.Count,
-            offen.Count == 0 ? "keine" : string.Join("; ", offen));
+        // EB-1a-N (B2): „1 Punkt“ bzw. „n Punkte“
+        _log.LogWarning("ECHTE DATEN FREIGEGEBEN von {Akteur} – {Anzahl} der Checkliste offen: {Offen}", Ich,
+            Umstellung.PunkteText(offen.Count), offen.Count == 0 ? "keine" : string.Join("; ", offen));
         return Ok(new BtAntwortDto(
             offen.Count == 0
                 ? "Die echten Daten sind freigegeben – alle Punkte der Checkliste sind erledigt. Jetzt kann der Desktop importieren."
-                : $"Die echten Daten sind freigegeben. Offen waren {offen.Count} Punkt(e) – sie stehen im Protokoll der Einstellungen. " +
-                  "Jetzt kann der Desktop importieren.",
+                : $"Die echten Daten sind freigegeben. Offen {(offen.Count == 1 ? "war" : "waren")} {Umstellung.PunkteText(offen.Count)} – " +
+                  $"{(offen.Count == 1 ? "er steht" : "sie stehen")} im Protokoll der Einstellungen. Jetzt kann der Desktop importieren.",
             await UebersichtAsync()));
     }
 
@@ -136,9 +138,10 @@ public class BetriebController : ControllerBase
             var ich = await _db.Benutzer.FindAsync(IchId);
             if (ich == null) return Unauthorized();
             var (gesamt, text) = await Umstellung.EntfernenAsync(_db, _einst, plan, ich, HttpContext.RequestAborted);
-            _log.LogWarning("Betrieb: Probedaten entfernt von {Akteur} – {Gesamt} Datensätze ({Text}).", Ich, gesamt, text);
-            return Ok(new BtAntwortDto($"Probedaten entfernt: {gesamt} Datensätze ({text}). Es bleiben die Admin-Konten und die " +
-                                       "Einstellungen.", await UebersichtAsync()));
+            // EB-1a-N (B3): „1 Datensatz“ bzw. „n Datensätze“
+            _log.LogWarning("Betrieb: Probedaten entfernt von {Akteur} – {Gesamt} ({Text}).", Ich, Umstellung.DatensaetzeText(gesamt), text);
+            return Ok(new BtAntwortDto($"Probedaten entfernt: {Umstellung.DatensaetzeText(gesamt)} ({text}). Es bleiben die Admin-Konten " +
+                                       "und die Einstellungen.", await UebersichtAsync()));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

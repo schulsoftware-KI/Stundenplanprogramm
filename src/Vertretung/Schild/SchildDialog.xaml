@@ -197,10 +197,14 @@
                         <TextBlock x:Name="TxtImGiltAb" VerticalAlignment="Center" Foreground="DimGray" Margin="0,0,18,0"
                                    TextWrapping="Wrap" MaxWidth="430"/>
                         <TextBlock x:Name="TxtImSchluessel" VerticalAlignment="Center" Margin="0,0,8,0" TextWrapping="Wrap"
-                                   MaxWidth="380"/>
+                                   MaxWidth="520"/>
+                        <!-- EB-2 (407): Schlüssel für echte Daten vor dem ersten Import anlegen – zuerst die Sicherung mit Kennwort -->
+                        <Button x:Name="BtnImAnlegen" Content="Schlüssel für echte Daten anlegen…" Padding="10,3" Margin="0,0,6,0"
+                                VerticalAlignment="Center" Visibility="Collapsed" Click="BtnImAnlegen_Click"
+                                ToolTip="Legt den Schlüssel für echte Daten schon vor dem ersten Import an: zuerst eine Sicherung (Datei mit Kennwort, USB-Stick bzw. Tresor), dann für diesen Windows-Benutzer. Die Kennung gehört in die Checkliste der App (Kontomenü → Betrieb → Punkt 5)."/>
                         <Button x:Name="BtnImSichern" Content="Schlüssel sichern…" Padding="10,3" Margin="0,0,6,0"
                                 VerticalAlignment="Center" IsEnabled="False" Click="BtnImSichern_Click"
-                                ToolTip="Schreibt den Schlüssel in eine Datei mit Kennwort (für einen neuen Rechner oder Windows-Benutzer). Auf USB-Stick bzw. im Tresor aufbewahren, nicht in OneDrive."/>
+                                ToolTip="Schreibt einen Schlüssel (Pseudodaten bzw. echte Daten) in eine Datei mit Kennwort – für einen neuen Rechner oder Windows-Benutzer. Auf USB-Stick bzw. im Tresor aufbewahren, nicht in OneDrive. Geht auch ohne geladenen Export."/>
                         <Button x:Name="BtnImEinlesen" Content="Schlüssel einlesen…" Padding="10,3" VerticalAlignment="Center"
                                 Click="BtnImEinlesen_Click"
                                 ToolTip="Liest eine Sicherung des Schlüssels ein (neuer Rechner oder anderer Windows-Benutzer)."/>

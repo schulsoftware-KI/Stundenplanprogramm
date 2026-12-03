@@ -310,7 +310,7 @@ namespace Stundenplan_V2.Vertretung
                     MessageBoxImage.Warning);
                 return;
             }
-            var client = ImClient();
+            var client = await ImClientAsync();
             if (client == null) return;
             var uri = client.AdresseUri!;
             if (!pseudo && uri.Scheme != Uri.UriSchemeHttps && !OnlineVerbindung.IstLokal(uri))
@@ -469,7 +469,7 @@ namespace Stundenplan_V2.Vertretung
 
             // Meldung an die App (ohne Namen) – für Download-Protokoll und Jahresablauf
             string? meldeFehler = null;
-            var client = ImClient();
+            var client = await ImClientAsync();
             if (client == null) meldeFehler = "Keine Server-Adresse.";
             else
             {

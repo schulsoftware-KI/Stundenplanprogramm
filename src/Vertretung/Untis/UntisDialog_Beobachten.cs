@@ -70,6 +70,11 @@ namespace Stundenplan_V2.Vertretung
         private string? _zuletztGesendet;
         /// <summary>PB-2 (302, F4): Verbindung beim letzten Senden – meldet eine Umstellung im Protokoll.</summary>
         private string? _letztesZiel;
+        /// <summary>
+        /// EB-2 (403): Betriebsart beim Einschalten bzw. zuletzt bestätigt. Zeigt die Verbindung danach auf einen Server im
+        /// Echtbetrieb, wird gehalten – gesendet erst nach „Geänderte Tage trotzdem senden…“ (nie eine Rückfrage).
+        /// </summary>
+        private string _beobBetrieb = "";
 
         /// <summary>Angehaltener Stand: geändert, aber aus Sicherheitsgründen nicht automatisch gesendet.</summary>
         private sealed class Gehalten
@@ -112,7 +117,7 @@ namespace Stundenplan_V2.Vertretung
             if (_laeuft) return;
             using (PauseBeobachten())
             {
-                if (!StarteBeobachten()) return;
+                if (!await StarteBeobachtenAsync()) return;
             }
             await TaktSicherAsync(sofort: true);
         }
@@ -130,7 +135,7 @@ namespace Stundenplan_V2.Vertretung
         }
 
         /// <summary>Fragt Datei bzw. Ordner, Plan und Server ab und schaltet den Takt ein. false = nicht gestartet.</summary>
-        private bool StarteBeobachten()
+        private async Task<bool> StarteBeobachtenAsync()
         {
             if (string.IsNullOrWhiteSpace(_schuljahr))
             {
@@ -178,7 +183,7 @@ namespace Stundenplan_V2.Vertretung
                 return false;
             }
 
-            var einst = HoleEinstellungenMitQuelle("beobachten");
+            var einst = await HoleEinstellungenMitQuelleAsync("beobachten");
             if (einst == null) return false;
 
             bool cloud = IstCloudOrdner(pfad);
@@ -186,7 +191,7 @@ namespace Stundenplan_V2.Vertretung
                 "Ordner beobachten?\n\n" +
                 $"Datei: {pfad}\n" +
                 $"Plan: „{plan.GewaehltePlanSpalte}“ – der veröffentlichte Grundplan muss zu diesem Plan passen.\n" +
-                $"Server: {einst.BaseUrl}\n\n" +
+                OnlineSync.ZielText(einst) + "\n\n" +   // EB-2 (405)
                 "Solange dieses Fenster offen ist (auch minimiert), prüft das Programm alle drei Sekunden, ob Untis die Datei neu " +
                 "geschrieben hat. Dann werden nur die Schultage veröffentlicht, die sich gegenüber dem zuletzt aus Untis " +
                 "gesendeten Stand geändert haben (Zeitraum: erster bis letzter Tag der Datei). Gleich nach dem Einschalten wird " +
@@ -198,8 +203,9 @@ namespace Stundenplan_V2.Vertretung
                       "und gehören nur auf diesen Rechner (z. B. C:\\Vertretung\\) – für Demo-Dateien ist es in Ordnung."
                     : "");
             if (MessageBox.Show(this, frage, "Ordner beobachten", MessageBoxButton.OKCancel,
-                    cloud ? MessageBoxImage.Warning : MessageBoxImage.Question) != MessageBoxResult.OK)
+                    cloud || einst.IstEchtbetrieb ? MessageBoxImage.Warning : MessageBoxImage.Question) != MessageBoxResult.OK)
                 return false;
+            _beobBetrieb = einst.Betriebsart;   // EB-2 (403): Betriebsart beim Einschalten
 
             _beobPfad = pfad;
             _beobPlan = plan;
@@ -219,7 +225,8 @@ namespace Stundenplan_V2.Vertretung
             _takt.Tick += async (_, __) => await TaktSicherAsync(sofort: false);
             _takt.Start();
 
-            Protokoll($"Beobachten eingeschaltet: {pfad} (Plan „{plan.GewaehltePlanSpalte}“, Server {einst.BaseUrl}).");
+            Protokoll($"Beobachten eingeschaltet: {pfad} (Plan „{plan.GewaehltePlanSpalte}“, Server {einst.BaseUrl}, " +
+                      $"{OnlineEinstellungen.BetriebsartText(einst.Betriebsart)}).");
             _log?.Invoke($"Untis: Ordner beobachten eingeschaltet ({pfad}, Plan „{plan.GewaehltePlanSpalte}“).");
             BtnBeobachten.Content = "Beobachten beenden";
             SetzeKnoepfe(!_laeuft);
@@ -393,6 +400,24 @@ namespace Stundenplan_V2.Vertretung
                 ZeigeBeobachtenStatus();
                 return;
             }
+            // EB-2 (403): Betriebsart ohne Fenster prüfen (höchstens alle 10 Minuten). Wechsel zum Echtbetrieb → halten.
+            await OnlineSync.BetriebsartPruefenAsync(_planOrdner, einst);
+            if (einst.IstEchtbetrieb && _beobBetrieb != OnlineEinstellungen.BetriebEcht)
+            {
+                if (!trotzdem)
+                {
+                    string warum = $"die Verbindung „{einst.Verbindung}“ zeigt jetzt auf einen Server im ECHTBETRIEB (beim " +
+                                   $"Einschalten: {OnlineEinstellungen.BetriebsartText(_beobBetrieb)}) – bitte prüfen";
+                    _gehalten = new Gehalten { Datei = datei, Ergebnis = erg, Grund = warum };
+                    Protokoll(kopf + $"{geaendert.Count} Tag(e) geändert ({tageText}), NICHT gesendet: {warum}.");
+                    _log?.Invoke($"Untis (Ordner beobachten): {geaendert.Count} geänderte Tag(e) nicht gesendet – {warum}.");
+                    BtnJetztSenden.Visibility = Visibility.Visible;
+                    ZeigeQuelle();
+                    ZeigeBeobachtenStatus();
+                    return;
+                }
+                _beobBetrieb = OnlineEinstellungen.BetriebEcht;   // mit „trotzdem senden“ bestätigt
+            }
             string ziel = $"{einst.Verbindung} ({einst.BaseUrl})";
             if (_letztesZiel != null && _letztesZiel != ziel)
                 Protokoll($"  Hinweis: Die Verbindung wurde umgestellt – gesendet wird jetzt an {ziel} (vorher {_letztesZiel}).");
@@ -406,7 +431,8 @@ namespace Stundenplan_V2.Vertretung
             var buchungsTage = _buchungsTageHolen();
             var mitBuchung = reihe.Where(t => buchungsTage.Contains(t)).ToList();
 
-            Protokoll(kopf + $"{geaendert.Count} Tag(e) geändert ({tageText}), {unveraendert} unverändert – sende …" +
+            Protokoll(kopf + $"{geaendert.Count} Tag(e) geändert ({tageText}), {unveraendert} unverändert – sende an " +
+                      $"{OnlineSync.ZielKurz(einst)} …" +
                       (mitBuchung.Count > 0 ? $" ⚠ ersetzt Buchungen des Vertretungsmoduls am {TageText(mitBuchung)}." : "") +
                       (fehler > 0 ? $" ⚠ {fehler} Zeile(n) mit Fehlern fehlen." : ""));
             var r = await SendeTageAsync(einst, datei, erg, reihe, von, bis, automatisch: true, unveraendert: unveraendert);

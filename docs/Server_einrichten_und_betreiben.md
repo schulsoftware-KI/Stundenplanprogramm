@@ -1,0 +1,878 @@
+# Server einrichten und betreiben – Anleitung für Schulen
+
+**Stundenplanprogramm mit Vertretungsmodul und digitalem Klassenbuch** · Entwurf SA-1 mit Paketen (PK), Stand 03.12.2026
+(Zweig `weiterbau`) · noch nicht auf einem frischen Server durchgespielt – Rückmeldungen bitte an die Entwicklung.
+
+Diese Anleitung führt dich vom leeren Konto bei einem Server-Anbieter bis zum laufenden Betrieb mit echten Daten. Sie ist für
+die Person geschrieben, die in der Schule den Server betreut (Admin, IT-Beauftragte:r oder ein Dienstleister). Du brauchst
+**keine Linux-Kenntnisse** – nur Browser, Windows und Kopieren/Einfügen. Teil 1 richtet sich an Schulleitung und
+Datenschutzbeauftragte:n (DSB).
+
+Was es noch nicht gibt, steht als **„folgt“** an der Stelle, an der es später hingehört (Übersicht in Anhang E).
+
+---
+
+## Inhalt
+
+- [0 Auf einen Blick](#0-auf-einen-blick)
+- [1 Vorher klären (Schulleitung, DSB)](#1-vorher-klären-schulleitung-dsb)
+- [2 Server mieten](#2-server-mieten)
+- [3 Installieren](#3-installieren)
+- [4 Erste Anmeldung in der App](#4-erste-anmeldung-in-der-app)
+- [5 Desktop verbinden](#5-desktop-verbinden)
+- [6 Probebetrieb](#6-probebetrieb)
+- [7 SSH vom PC und Sicherungsschlüssel](#7-ssh-vom-pc-und-sicherungsschlüssel)
+- [8 Umstellung auf Echtbetrieb](#8-umstellung-auf-echtbetrieb)
+- [9 Laufender Betrieb](#9-laufender-betrieb)
+- [10 Ende und Notfall](#10-ende-und-notfall)
+- [Anhang A – Befehle](#anhang-a--befehle)
+- [Anhang B – Meldungen und was zu tun ist](#anhang-b--meldungen-und-was-zu-tun-ist)
+- [Anhang C – Begriffe](#anhang-c--begriffe)
+- [Anhang D – Notizblatt „Was liegt wo“](#anhang-d--notizblatt-was-liegt-wo)
+- [Anhang E – Folgt](#anhang-e--folgt)
+
+---
+
+## 0 Auf einen Blick
+
+```
+  Verwaltungsrechner (Windows)            gemieteter Server (Linux)              Lehrkräfte, Schüler, Eltern
+  ┌───────────────────────────┐  HTTPS   ┌──────────────────────────────┐  HTTPS  ┌─────────────────────────┐
+  │ Desktop-Programm          │ ───────► │ App (API + Datenbank)        │ ◄────── │ Browser / Handy (App)   │
+  │ Stundenplan, Vertretungen │  Push-   │ Sicherung jede Nacht         │         │                         │
+  │ SchILD-Export, Untis      │ Schlüssel│ Befehl „vertretung …“ (root) │         │                         │
+  └───────────────────────────┘          └──────────────────────────────┘         └─────────────────────────┘
+```
+
+Der **Desktop** schickt Grundplan, Vertretungen und SchILD-Daten an den **Server**; alle anderen benutzen nur die **App** im
+Browser. Der Server läuft zuerst immer im **Probebetrieb** (nur erfundene Daten) und wird erst nach Teil 8 auf
+**Echtbetrieb** umgestellt.
+
+Das Programm für den Server kommt als **fertiges Paket** aus den
+[Releases](https://github.com/schulsoftware-KI/Stundenplanprogramm/releases) des Projekts: Der Server lädt es selbst, prüft die
+Prüfsumme und richtet es ein. Du brauchst dafür kein GitHub-Konto und lädst nichts von Hand herunter.
+
+### Die Schritte
+
+| | Schritt | Wer | Zeit |
+|---|---|---|---|
+| ☐ | **1** Vorher klären: Anbieter, Vertrag, Zuständigkeit | Schulleitung, DSB | Tage bis Wochen |
+| ☐ | **2** Server mieten | Betreuer:in | 30 Min. |
+| ☐ | **3** Installieren | Betreuer:in | 30 Min. (davon 10–20 Min. warten) |
+| ☐ | **4** Erste Anmeldung, zweiter Faktor | Admin | 15 Min. |
+| ☐ | **5** Desktop verbinden | Admin bzw. Vertretungsplanung | 15 Min. |
+| ☐ | **6** Probebetrieb – ausprobieren | alle, die mögen | beliebig |
+| ☐ | **7** SSH vom PC, Sicherungsschlüssel | Betreuer:in | 45 Min. |
+| ☐ | **8** Umstellung auf Echtbetrieb | Betreuer:in + Admin | 1–2 Std. (ohne Unterlagen) |
+| ☐ | **9** Laufender Betrieb | Betreuer:in | ≈ 15 Min. je Woche |
+
+### Bereitlegen
+
+- Ein **Windows-PC** mit dem Desktop-Programm (für Teil 5 und 7) und Firefox, Edge oder Chrome.
+- Ein **Handy mit einer Authenticator-App** (z. B. Microsoft Authenticator) für den zweiten Faktor.
+- Ein **Ort für Geheimnisse:** Passwortmanager der Schule oder ein versiegelter Umschlag im Tresor.
+- **Zwei USB-Sticks** für den Sicherungsschlüssel (Teil 7).
+- Ein Ordner auf dem PC **außerhalb von OneDrive**, z. B. `C:\Vertretung\Sicherung\` (Sicherungen und Schlüssel gehören nicht
+  in eine Cloud).
+- Das **Notizblatt** aus [Anhang D](#anhang-d--notizblatt-was-liegt-wo) (ausgedruckt oder als Datei).
+
+### Regeln
+
+> **Geheimnisse** – Root-Passwort, Push-Schlüssel, Passphrase der Sicherung, Startpasswörter, Kennwörter von Schlüsseln, QR-Codes
+> und Wiederherstellungscodes des zweiten Faktors – gehören **nie** in einen Chat, eine E-Mail, ein Foto oder einen Screenshot.
+> Steht so etwas auf dem Bildschirm: erst `clear` (Server) bzw. Fenster schließen, dann ein Bildschirmfoto.
+>
+> **Zwischenablage:** Windows merkt sich kopierte Texte, wenn der Zwischenablageverlauf an ist (Einstellungen → System →
+> Zwischenablage). Für die Einrichtung ausschalten oder danach Win+V → „Alle löschen“. „Geräteübergreifend synchronisieren“ muss aus
+> sein.
+>
+> **Echte Daten** (Namen von Schüler:innen, Lehrkräften, Eltern) kommen erst nach der Freigabe in Teil 8 auf den Server.
+
+### Zwei Fenster – nicht verwechseln
+
+| Fenster | erkennbar an | wofür |
+|---|---|---|
+| **Server-Konsole** (Browser-Terminal des Anbieters oder SSH) | Zeile endet mit `root@srv…:~#` | alle Befehle `vertretung …`, `bash …`, `clear` |
+| **PowerShell** am PC (Start → „PowerShell“) | Zeile beginnt mit `PS C:\…>` | `ssh`, `scp`, `ssh-keygen`, `New-Item`, `Get-Content` |
+
+Jeder Befehl dieser Anleitung steht in einem eigenen Kasten; auf GitHub kopiert die Taste oben rechts im Kasten genau diesen
+Befehl. Teile in spitzen Klammern (`<adresse>`) ersetzt du durch deinen Wert – ohne die Klammern.
+
+---
+
+## 1 Vorher klären (Schulleitung, DSB)
+
+Diese Punkte entscheidet nicht die Technik. Sie tauchen später als **Checkliste in der App** wieder auf (Teil 8) – wer sie jetzt
+klärt, ist dort schnell fertig.
+
+### 1.1 Anbieter
+
+Das Programm braucht einen **eigenen virtuellen Server (VPS)** mit Linux – reines Webhosting genügt nicht. Mindestkriterien für
+den Echtbetrieb:
+
+- Sitz und Rechenzentrum in Deutschland, mindestens in der EU bzw. im EWR;
+- **kein Mutterkonzern in einem Drittland** (sonst drohen Herausgabepflichten nach dortigem Recht, z. B. dem US CLOUD Act);
+- **Vertrag zur Auftragsverarbeitung (AV-Vertrag)** nach Art. 28 DSGVO mit Liste der Unterauftragnehmer;
+- Zertifizierung nach ISO 27001 (besser auf Basis von IT-Grundschutz) oder ein BSI-C5-Testat;
+- dokumentierte Löschung bei Vertragsende; Zugriff des Supports auf den Server nur nach Freigabe.
+
+Orientierung: Datenschutzkonferenz (DSK), „Kriterien für Souveräne Clouds“. **Ob ein Anbieter diese Kriterien erfüllt, klärt die
+Schule mit ihrer bzw. ihrem DSB.** In dieser Anleitung dient **Hostinger** nur als Beispiel für die Klickwege, weil das
+Programm dort erprobt wurde – das ist keine Empfehlung.
+
+**Größe:** Erprobt mit 1 vCPU, 4 GB Arbeitsspeicher, 50 GB Platte (Hostinger „KVM 1“) und den erfundenen Daten einer Schule mit
+rund 1000 Schüler:innen. Für den Echtbetrieb eher 2 vCPU. Betriebssystem: **Ubuntu 24.04 LTS**.
+
+### 1.2 Adresse
+
+Der Server braucht einen Namen, unter dem er erreichbar ist – z. B. `klassenbuch.<schule>.de` (ein DNS-Eintrag, den der
+Schulträger bzw. wer die Domain der Schule verwaltet, auf die Adresse des Servers setzt). Ohne eigene Domain geht auch der Name,
+den der Anbieter dem Server gibt (bei Hostinger `srv….hstgr.cloud`). Das HTTPS-Zertifikat holt der Server selbst.
+
+### 1.3 Sicherungen des Anbieters
+
+Viele Anbieter sichern den ganzen Server von sich aus (Hostinger: wöchentlich). Darin stecken dann auch alle Daten der App –
+unverschlüsselt aus Sicht des Anbieters und mit dessen Fristen. Die Schule entscheidet: **abschalten** (wenn möglich) oder
+**ins Löschkonzept aufnehmen**. Das Programm sichert sich selbst jede Nacht verschlüsselt (Teil 7).
+
+### 1.4 Wer betreut was
+
+Vor dem Echtbetrieb steht fest, wer zuständig ist für: Updates des Servers (laufen automatisch, aber jemand schaut nach),
+Updates des Programms, Überwachung (läuft der Server?), Kontrolle der Sicherung und die Kopie in der Schule – jeweils Schule,
+Schulträger oder Dienstleister **mit Namen**. Das ist später Punkt 7 der Checkliste.
+
+### 1.5 Unterlagen
+
+Für den Echtbetrieb braucht die Schule (Punkt 7 der Checkliste): AV-Vertrag mit dem Anbieter · Eintrag im Verzeichnis der
+Verarbeitungstätigkeiten · Datenschutz-Folgenabschätzung (bzw. Begründung, warum keine nötig ist) · geprüfte technische und
+organisatorische Maßnahmen (TOM) des Anbieters · Datenschutzhinweise nach Art. 13 DSGVO für Schüler:innen, Eltern und Lehrkräfte ·
+Dienstvereinbarung bzw. Beteiligung des Personalrats · Nutzungsordnung, auch für private Geräte (Genehmigung nach § 2 Abs. 2
+VO-DV I). Dazu kommen die **Fragen an die bzw. den DSB** zu den Einstellungen der App (Punkt 6, siehe Teil 8.5).
+
+*Folgt:* ein Datenschutz-Steckbrief und Vorlagen für diese Unterlagen.
+
+### 1.6 Kosten
+
+Monatliche Miete des Servers (bei Hostinger KVM 1 je nach Laufzeit etwa 5–18 € netto im Monat, Stand Ende 2026), ggf. eine
+Domain. Das Programm selbst ist kostenlos (Lizenz EUPL-1.2).
+
+---
+
+## 2 Server mieten
+
+Am Beispiel **Hostinger**; bei anderen Anbietern heißen die Schritte ähnlich. Bezeichnungen im Kundenbereich (hPanel) können
+sich ändern.
+
+1. **Tarif wählen** (hostinger.com → VPS) und Laufzeit. Zusatzangebote (Domain, E-Mail, „Daily Backup“, KI-Assistent) nicht
+   dazunehmen, wenn sie nicht gebraucht werden.
+2. **Konto anlegen** und bezahlen. Im Konto sofort den **zweiten Faktor** einschalten (Kontoeinstellungen → Sicherheit →
+   Zwei-Faktor-Authentifizierung). Wiederherstellungscodes an den Ort für Geheimnisse.
+3. **Server einrichten** (Assistent nach dem Kauf bzw. hPanel → VPS → „Einrichten“):
+   - **Standort: Deutschland.**
+   - **Betriebssystem: Ubuntu 24.04 als reines Betriebssystem** („Plain OS“) – **keine** Vorlage mit Control Panel oder App
+     (kein cPanel, Plesk, CyberPanel, Coolify, Docker …). Sie belegen sonst die Ports, die das Programm braucht.
+   - **Root-Passwort:** lang und zufällig, an den Ort für Geheimnisse. (Hostinger erlaubt nicht jedes Sonderzeichen.) Du brauchst
+     es nur im Notfall.
+   - **SSH-Schlüssel:** jetzt überspringen – kommt in Teil 7.
+   - **Malware-Scanner** und ähnliche Zusätze: aus.
+   - Hostname so lassen (`srv….hstgr.cloud`).
+4. **Übersicht des Servers** (hPanel → VPS → „Verwalten“): Hostname und IPv4-Adresse aufs **Notizblatt**.
+5. **Firewall des Anbieters: aus** (hPanel → VPS → Sicherheit/Firewall → keine Regeln, nicht aktiviert). Das Programm richtet
+   auf dem Server selbst eine Firewall ein (nur SSH, 80, 443).
+6. **Sicherung des Anbieters** (hPanel → VPS → Sicherungen): ansehen und nach der Entscheidung aus 1.3 handeln.
+7. KI-Assistenten des Anbieters (bei Hostinger „Kodee“ bzw. „Agent“, auch der Knopf unten rechts im Browser-Terminal) für diesen
+   Server **nicht** benutzen – sie bekämen Zugriff auf den Server.
+
+Eigene Domain? Jetzt den DNS-Eintrag (A-Eintrag auf die IPv4-Adresse) setzen lassen – bis er überall bekannt ist, kann es dauern.
+
+---
+
+## 3 Installieren
+
+### 3.1 Konsole öffnen
+
+**Weg 1 – Browser-Terminal (empfohlen für den Anfang):** hPanel → VPS → „Verwalten“ → **„Browser-Terminal“** (bei Hostinger auch
+„Webkonsole“). Es öffnet sich ein schwarzes Fenster, angemeldet als `root` – ohne Passwort.
+
+**Weg 2 – SSH vom PC:** erst nach Teil 7.1 (SSH-Schlüssel). Für die Installation reicht Weg 1.
+
+**Einfügen in das Browser-Terminal:** Strg+Umschalt+V oder Rechtsklick → „Einfügen“. **Kopieren** aus dem Browser-Terminal:
+markieren, dann Strg+Umschalt+C. Text aus einem PowerShell-Fenster kommt manchmal nur als `^V` an – dann über den Editor gehen
+(Text im Editor markieren, Strg+C, im Browser-Terminal Rechtsklick → „Einfügen“). Hängt das Fenster danach (`^M`): Strg+C, dann
+`stty sane` eintippen und Enter.
+
+Kurzer Test – zeigt Namen, Datum und Ubuntu-Version:
+
+```bash
+hostname -f; date; lsb_release -ds
+```
+
+→ `srv….hstgr.cloud`, das Datum und `Ubuntu 24.04.x LTS`.
+
+### 3.2 Installation starten
+
+Skript des neuesten Releases laden (keine Ausgabe ist richtig):
+
+```bash
+curl -fsSLO https://github.com/schulsoftware-KI/Stundenplanprogramm/releases/latest/download/installieren.sh
+```
+
+Starten:
+
+```bash
+bash installieren.sh
+```
+
+Das Skript kennt sein Paket: Es lädt `vertretung-server-<version>.tar.gz` aus demselben Release, prüft die Prüfsumme und
+richtet dann alles ein. Auf dem Server wird nichts gebaut.
+
+> **Anderer Stand (nur für Tests):** Ein **Vorab-Release** (Name mit Bindestrich, z. B. `v0.9.0-wb.1`) lädt man über seinen
+> Namen: in der ersten Zeile `latest/download` durch `download/<version>` ersetzen – also
+> `…/releases/download/v0.9.0-wb.1/installieren.sh` –, Start wie oben. Der Server folgt danach dem Kanal „vorab“ (Teil 9.2).
+> Bau aus dem Quellcode statt Paket: `VertretungApi/Betrieb/linux/LIESMICH.md`.
+
+### 3.3 Die drei Fragen
+
+1. **„Diesen Stand installieren? [j/N]“** – darüber stehen „Lade vertretung-server-… “ mit einem Fortschrittsbalken, „✓ Prüfsumme
+   in Ordnung (SHA-256 …)“ und „Paket: v… · <Kurzform des Commits> · <Datum>“. `j` und Enter. (Bei Großbuchstaben in eckigen
+   Klammern ist das die Vorgabe, wenn du nur Enter drückst – hier also „nein“.) Passt die Prüfsumme nicht, bricht das Skript ab,
+   bevor es etwas installiert – dann einfach noch einmal laden.
+2. **Adresse** (Schritt „3/15 Adresse“) – das Skript zeigt die öffentliche IPv4-Adresse und einen **Vorschlag**: den Namen des
+   Servers beim Anbieter oder, wenn der nicht passt, einen Namen über `sslip.io`. Hast du eine eigene Domain mit DNS-Eintrag,
+   tippst du sie ein; sonst **Enter** für den Vorschlag. Erwartet: „✓ … zeigt auf diesen Server“. Zeigt der Name noch nicht
+   hierher, fragt es „Trotzdem nehmen …?“ – bei einem gerade erst angelegten DNS-Eintrag `j`, sonst `n` und den Namen prüfen.
+3. **„SSH-Passwortanmeldung abschalten …? [j/N]“** (Schritt „14/15 SSH“) – kommt nur, wenn schon ein SSH-Schlüssel hinterlegt
+   ist. Jetzt **`n`** (das kommt in Teil 7.2).
+
+Dazwischen läuft alles allein: 15 Schritte, **etwa 5–15 Minuten** (Updates des Systems, Pakete, Programm, Datenbank, Firewall,
+HTTPS, Sicherung). Nichts tippen, Fenster offen lassen.
+
+### 3.4 Was am Ende einmal angezeigt wird
+
+In einem Kasten (zwischen zwei Linien):
+
+- **Adresse** – `https://…` → aufs Notizblatt.
+- **Push-Schlüssel** – verbindet den Desktop mit dem Server (Teil 5) → an den Ort für Geheimnisse.
+- **Passphrase der Sicherung** – öffnet die Sicherungen bis zur Umstellung auf den Sicherungsschlüssel (Teil 7) → an den Ort für
+  Geheimnisse.
+
+Darunter: „Erstes Admin-Konto (Benutzername admin) – das Startpasswort steht nur hier:“ mit dem **Startpasswort** → aufschreiben
+(nur bis zur ersten Anmeldung gebraucht).
+
+Zum Übernehmen: markieren, Strg+Umschalt+C, im Passwortmanager einfügen. **Kein Foto, kein Screenshot.** Push-Schlüssel und
+Passphrase zeigt `vertretung schluessel` später noch einmal; das Startpasswort nicht (dann: neues mit `vertretung admin-anlegen`).
+
+Am Ende: „✓ Fertig (n Änderung(en)).“ und „Nächste Schritte: Browser → https://…“. Jetzt den Bildschirm leeren:
+
+```bash
+clear
+```
+
+Und einmal den Zustand ansehen:
+
+```bash
+vertretung status
+```
+
+→ „✓ Dienst läuft“, Version, „Bezug: Pakete, Kanal stabil (Paket v…, gebaut aus master)“, „Betriebsart: Probebetrieb (nur
+Pseudodaten)“, „✓ https://…: ok“, Zertifikat, Datenbank, Sicherung, Platz, Firewall. Paket (z. B. `v1.0.0`) und Datum aufs
+Notizblatt.
+
+**Noch einmal starten** (`bash installieren.sh`) ist ungefährlich: Ein zweiter Lauf ergänzt nur, was fehlt – keine neuen
+Schlüssel, keine neue Datenbank, kein neues Admin-Konto.
+
+**Klappt HTTPS nicht** („HTTPS steht noch nicht“): siehe [Anhang B](#anhang-b--meldungen-und-was-zu-tun-ist), „https://… antwortet
+nicht“.
+
+---
+
+## 4 Erste Anmeldung in der App
+
+1. Browser: die Adresse aus 3.4. Oben steht das Band **„Probebetrieb – nur Testdaten“**.
+2. Anmelden als `admin` mit dem Startpasswort → **eigenes Passwort** festlegen (lang; an den Ort für Geheimnisse).
+3. **Zweiten Faktor einrichten** – für Admins Pflicht. QR-Code mit der Authenticator-App scannen, Code eingeben.
+   **Wiederherstellungscodes** an den Ort für Geheimnisse. Kein Screenshot vom QR-Code.
+4. Kontomenü → **„Einstellungen“**: Name der Schule und die übrigen Werte. Jede Einstellung erklärt sich selbst (Hilfetext,
+   Standard); Einstellungen mit Datenschutzwirkung haben eine **Frage an die bzw. den DSB** und das Feld „abgestimmt am / mit“ –
+   das wird in Teil 8 gebraucht.
+5. Ein **zweites Admin-Konto** für eine Vertretung ist sinnvoll (Kontomenü → Konten verwalten → „Neues Konto“, Rolle „Verwaltung
+   (Admin)“). Fällt ein Admin aus, geht es über `vertretung admin-anlegen` auf dem Server weiter (Teil 9.5).
+
+Hilfe zu jeder Seite gibt der Knopf **„?“**; alle Themen stehen im Kontomenü unter „Hilfe“.
+
+*Folgt:* eine Anleitung für Admins (Einstellungen, Konten, Rechte, Jahresablauf).
+
+---
+
+## 5 Desktop verbinden
+
+Am Verwaltungsrechner im Desktop-Programm (*folgt:* fertiges Installationspaket):
+
+1. Hauptfenster → **„24. Tages-Vertretungseditor“** (der Wocheneditor) → **„Server verbinden…“**.
+2. **„Neu…“** → Name der Verbindung, z. B. `Schulserver` (1–30 Zeichen: Buchstaben, Ziffern, Leerzeichen, `-`, `_`).
+3. Rechts **„Adresse:“** `https://<adresse>` · **„Schlüssel:“** den Push-Schlüssel (Feld zuerst anklicken, dann einfügen –
+   „Nur den Schlüssel selbst einfügen.“). Auf dem Server zeigt ihn `vertretung schluessel`.
+4. **„Verbindung testen“** → vier Zeilen:
+   „1. Lebenszeichen: ok …“ · „2. Schule: …“ · „3. Schlüssel: gültig.“ · „4. Betriebsart: Probebetrieb – nimmt nur Pseudodaten …“.
+5. **„Diese Verbindung benutzen“** → **OK**. Der Schlüssel liegt danach verschlüsselt für deinen Windows-Benutzer auf diesem
+   Rechner – nicht in der Datei neben dem Plan. Lösche ihn überall sonst (Zettel, Nachricht, Zwischenablage).
+
+Die Werkzeugleiste des Wocheneditors (ebenso das SchILD- und das Untis-Fenster) zeigt jetzt „veröffentlicht nach: …“ in der
+**Farbe der Betriebsart**:
+
+| Farbe | Bedeutung |
+|---|---|
+| grau | Entwicklung (nur auf einem Entwicklungsrechner) |
+| **violett** „(Probebetrieb)“ | Server im Probebetrieb – nur erfundene Daten |
+| **weiß auf Dunkelrot „ECHTBETRIEB – veröffentlicht nach: …“** | echte Lehrkräfte, Schüler:innen und Eltern sehen, was gesendet wird |
+| orange | Betriebsart noch nicht festgestellt („Verbindung testen“) oder ein Problem |
+
+6. **Grundplan und Kalender:** Schuljahreskalender in „22. Vertretung: Schuljahreskalender“ pflegen, dann im Wocheneditor
+   **„Grundplan veröffentlichen…“** – das schickt den Kalender mit. Danach einzelne Tage mit „Online veröffentlichen“ bzw.
+   „Zeitraum veröffentlichen…“. Einzelheiten: [Anleitung für die Vertretungsplanung](Anleitung_Vertretungsplaner.docx), Teil 4.
+
+---
+
+## 6 Probebetrieb
+
+Im Probebetrieb nimmt der Server **nur erfundene Daten** an (SchILD-Daten nur mit dem Kennzeichen „Pseudodaten“; ein echter
+SchILD-Export wird abgelehnt). Alles andere funktioniert wie später: Anmeldung, zweiter Faktor, HTTPS, Sicherung, Updates.
+
+- **Pseudodaten:** im Wocheneditor „SchILD-Daten…“ → „Pseudo-Export erzeugen…“ → Ordner → „Prüflauf“ → Reiter „Import“ →
+  „Vorschau berechnen“ → „Importieren…“. Danach gibt es erfundene Schüler:innen, Klassen und Kurse.
+- **Ausprobieren lassen:** Kolleg:innen bekommen Konten mit einem Kürzel aus den Pseudodaten (z. B. `L88`), **nie** mit echten
+  Namen; in Textfelder keine echten Namen oder Vorfälle.
+- Der Probebetrieb kann beliebig lange dauern. Teil 7 lässt sich schon jetzt erledigen.
+
+---
+
+## 7 SSH vom PC und Sicherungsschlüssel
+
+**Warum SSH?** Installieren geht ganz im Browser-Terminal. Für den Betrieb musst du aber Dateien vom Server auf den PC holen –
+den Sicherungsschlüssel und Kopien der Sicherung. Das geht mit `scp`, und `scp` braucht einen SSH-Zugang vom PC. Windows 10 und 11
+bringen `ssh` und `scp` mit.
+
+### 7.1 SSH-Schlüssel am PC
+
+Normales PowerShell-Fenster (Start → „PowerShell“). Schlüssel erzeugen:
+
+```powershell
+ssh-keygen -t ed25519 -C "vertretung-server"
+```
+
+- „Enter file in which to save the key“ → **Enter** (Standardort `C:\Users\<du>\.ssh\id_ed25519`). Fragt es „Overwrite?“, gibt
+  es schon einen Schlüssel – dann `n` und den vorhandenen benutzen.
+- **Passphrase** zweimal – **tippen, nie einfügen**: Unter Windows nehmen `ssh` und `ssh-keygen` eingefügte Passphrasen falsch
+  an. Nimm eine tippbare, z. B. mehrere Wörter mit Bindestrich. An den Ort für Geheimnisse.
+
+Sofort prüfen (zeigt den öffentlichen Schlüssel nur bei richtiger Passphrase):
+
+```powershell
+ssh-keygen -y -f "$env:USERPROFILE\.ssh\id_ed25519"
+```
+
+→ eine Zeile `ssh-ed25519 AAAA… vertretung-server`. Die Datei `id_ed25519` (ohne `.pub`) ist **privat** und bleibt auf diesem PC.
+
+Den **öffentlichen** Schlüssel in die Zwischenablage legen:
+
+```powershell
+Get-Content "$env:USERPROFILE\.ssh\id_ed25519.pub" | Set-Clipboard
+```
+
+Beim Anbieter hinterlegen: hPanel → VPS → „Verwalten“ → Einstellungen → **„SSH-Schlüssel“** → hinzufügen, Name z. B.
+`vertretung-server`, Inhalt einfügen. Die Seite zeigt danach die Schlüssel des Servers.
+
+Anmelden vom PC (ersetze `<adresse>`):
+
+```powershell
+ssh root@<adresse>
+```
+
+Beim ersten Mal: „Are you sure you want to continue connecting“ → `yes`. Passphrase **tippen**. Es erscheint `root@srv…:~#` – ab
+jetzt geht alles auch hier statt im Browser-Terminal. Abmelden mit `exit`.
+
+### 7.2 SSH nur noch mit Schlüssel
+
+Erst wenn 7.1 geklappt hat – in der Server-Konsole:
+
+```bash
+vertretung ssh-passwort-aus
+```
+
+Es zeigt die hinterlegten Schlüssel. Darunter kann der vorübergehende Schlüssel des Browser-Terminals stehen (Kommentar
+`hostinger-managed-key`) – er bleibt, das Browser-Terminal geht weiter. Rückfrage mit `j` bestätigen. Danach kann sich niemand mehr
+mit dem Root-Passwort per SSH anmelden.
+
+### 7.3 Sicherung – wie sie funktioniert
+
+Der Server sichert die Datenbank **jede Nacht um 01:30** und hebt die Sicherungen **30 Tage** auf
+(`/var/backups/vertretung`).
+
+- **Nach der Installation** sind sie mit der Passphrase verschlüsselt, die auch auf dem Server liegt („gpg“) – gut genug für den
+  Probebetrieb.
+- **Für den Echtbetrieb** stellst du auf einen **Sicherungsschlüssel** um („age“): Der Server bekommt nur den **öffentlichen**
+  Schlüssel. Jede Sicherung wird **vor** dem Verschlüsseln probeweise zurückgespielt und gezählt, dann verschlüsselt – danach kann
+  der Server sie selbst nicht mehr lesen. Öffnen kann sie nur der **private** Schlüssel, und der liegt offline in der Schule.
+
+> **Ohne privaten Schlüssel UND sein Kennwort ist keine Sicherung mehr lesbar.** Zwei Kopien an getrennten Orten, das Kennwort
+> getrennt davon.
+
+### 7.4 Sicherungsschlüssel erzeugen
+
+Am PC vorher den Zielordner anlegen (PowerShell, nie OneDrive):
+
+```powershell
+New-Item -ItemType Directory -Force -Path C:\Vertretung\Sicherung
+```
+
+In der Server-Konsole:
+
+```bash
+vertretung sicherungsschluessel
+```
+
+1. Es erklärt, was passiert, und **age fragt zweimal nach einem Kennwort** für den privaten Schlüssel (Eingabe unsichtbar). Lang,
+   z. B. fünf zufällige Wörter, **tippen** – und **nicht leer lassen** (sonst erzeugt age selbst eins und zeigt es an). An den Ort
+   für Geheimnisse.
+2. „✓ Öffentlicher Schlüssel eingetragen …“ und „✓ Privater Schlüssel (mit Kennwort verschlüsselt): /root/sicherungsschluessel_<datum>.age“.
+3. Es legt gleich eine Sicherung an und macht den **Volltest**: Kennwort noch einmal tippen → „✓ Volltest in Ordnung – Schlüssel
+   und Kennwort passen.“ (bis zu drei Versuche).
+4. Es zeigt eine Zeile zum Abholen mit `scp` (Zielordner `C:\Vertretung\Sicherung\` – hast du einen anderen angelegt, ersetze
+   ihn). Die Frage „Abgeholt und Kopie geprüft?“ jetzt **noch nicht** beantworten.
+
+Am PC (zweites Fenster, PowerShell) – Dateinamen aus der Zeile des Servers übernehmen:
+
+```powershell
+scp root@<adresse>:/root/sicherungsschluessel_<datum>.age C:\Vertretung\Sicherung\
+```
+
+Prüfen – die erste Zeile der Datei:
+
+```powershell
+Get-Content C:\Vertretung\Sicherung\sicherungsschluessel_<datum>.age -TotalCount 1
+```
+
+→ `-----BEGIN AGE ENCRYPTED FILE-----`. Die Datei auf **zwei USB-Sticks** kopieren (getrennt aufbewahren, z. B. Tresor der
+Schulleitung und Sekretariat), das Kennwort getrennt davon.
+
+Zurück in der Server-Konsole die Frage „Abgeholt und Kopie geprüft?“ mit `j` → „✓ Privater Schlüssel auf dem Server gelöscht.“
+
+Ab jetzt ist jede nächtliche Sicherung eine age-Sicherung. `vertretung status` zeigt „Sicherung: age – öffentlicher Schlüssel
+age1…“. Die Rückweg-Sicherungen vor Updates bleiben gpg (damit ein Update auch ohne privaten Schlüssel zurückkann) und werden
+nach 7 Tagen gelöscht.
+
+*Notweg, wenn `scp` gar nicht geht:* Der private Schlüssel ist Text. `cat /root/sicherungsschluessel_<datum>.age` zeigt ihn im
+Browser-Terminal; markieren, kopieren, im Editor als Datei mit derselben Endung speichern. Für Kopien der Sicherungen selbst gibt
+es keinen solchen Notweg.
+
+### 7.5 Kopie einer Sicherung holen
+
+Liste der Sicherungen (ohne Dateiangabe ändert der Befehl nichts):
+
+```bash
+vertretung zurueckspielen
+```
+
+Die neueste Datei `vertretung_<datum>_<zeit>.dump.age` am PC holen:
+
+```powershell
+scp root@<adresse>:/var/backups/vertretung/<datei>.dump.age C:\Vertretung\Sicherung\
+```
+
+Ohne privaten Schlüssel ist diese Datei wertlos – sie darf deshalb in der Schule auch auf einem normalen Laufwerk liegen (das
+bestätigt die bzw. der DSB). Regel: **mindestens monatlich** eine Kopie holen (Teil 9). *Folgt:* ein automatischer zweiter
+Speicherort.
+
+---
+
+## 8 Umstellung auf Echtbetrieb
+
+**Voraussetzungen:** Teil 1 ist geklärt (mindestens Anbieter, AV-Vertrag, Zuständigkeit), Teil 7 ist erledigt, der Desktop ist
+verbunden.
+
+### 8.1 Server umstellen
+
+In der Server-Konsole:
+
+```bash
+vertretung echtbetrieb
+```
+
+Es zeigt Version, Zweig, Betriebsart und die Zahlen der Datenbank (Konten, Admins, Pseudo- und echte Schüler, echte SchILD-Importe)
+und ob die Sicherung schon mit Sicherungsschlüssel läuft. Dann: „Zum Umstellen das Wort ECHTBETRIEB eintippen (sonst Abbruch):“ →
+`ECHTBETRIEB` tippen, Enter.
+
+Es sichert („vor-echtbetrieb“), stellt um, startet neu und prüft. Erwartet: „✓ Der Server läuft im Echtbetrieb – echte Daten sind
+noch NICHT freigegeben.“ Das Band in der App wechselt: Admins sehen rot „Echtbetrieb – echte Daten noch nicht freigegeben …“ mit
+dem Knopf „Betrieb öffnen“.
+
+**Zurück** geht es, solange keine echten Daten da sind: `vertretung probebetrieb`.
+
+### 8.2 Desktop bestätigt den Wechsel
+
+Beim nächsten Senden fragt der Desktop: „Die Verbindung „…“ (…) zeigt jetzt auf einen Server im ECHTBETRIEB (bisher Probebetrieb).
+… Weiter senden?“ → **Ja**. Die Anzeige wird **weiß auf Dunkelrot „ECHTBETRIEB“**. Ab jetzt nennt jede Bestätigung das Ziel mit ⚠.
+
+### 8.3 SchILD-Schlüssel für echte Daten
+
+Der Desktop schickt SchILD-Daten nie im Klartext: Statt Geburtsdatum und SchILD-ID gehen nur Prüfsummen an den Server. Dafür
+braucht er einen eigenen Schlüssel für echte Daten, der **auf dem Verwaltungsrechner** liegt.
+
+Wocheneditor → „SchILD-Daten…“ → Reiter „Import“ → **„Schlüssel für echte Daten anlegen…“**:
+
+1. Erklärung lesen → **Speicherort** für die Sicherungsdatei wählen: ein USB-Stick oder ein Ordner außerhalb von OneDrive (bei
+   einem Cloud-Ordner warnt das Programm). Datei: `SchILD-Schluessel_<Kennung>_<Datum>.schluessel`.
+2. **Kennwort** zweimal (mindestens 12 Zeichen) → an den Ort für Geheimnisse.
+3. Das Programm schreibt die Sicherung, liest sie zur Probe wieder ein und meldet die **Kennung** (Form `1A2B-3C4D`) → aufs
+   Notizblatt.
+
+Die Sicherungsdatei getrennt vom Verwaltungsrechner aufbewahren. Geht der Rechner kaputt, stellt sie den Schlüssel auf einem neuen
+Rechner wieder her (Reiter „Import“ → „Schlüssel einlesen…“) – ohne sie passen die Daten auf dem Server nicht mehr zu den neuen
+Exporten.
+
+### 8.4 In der App: „Betrieb“
+
+App → Kontomenü → **„Betrieb“**. Zwei Karten:
+
+- **„Status“** – Version, Betriebsart, letzte Sicherung, letzter Rücksicherungstest, Zertifikat, freier Speicher, Hinweise der
+  Startprüfung (Teil 9).
+- **„Umstellung auf Echtbetrieb“** – sieben Punkte und unten „Echte Daten freigeben…“.
+
+**Zuerst Punkt 1: „Probedaten entfernen…“** – Pflicht. Alles aus dem Probebetrieb kommt weg: Schüler:innen, Klassenbuch, Pläne,
+Vertretungen, Konten (außer Admin) und Protokolle. Es bleiben nur die Admin-Konten (mit Passwort und zweitem Faktor) und die
+Einstellungen. Der Dialog zeigt die Zahlen je Bereich und aufklappbar „Was bleibt“; mit deinem Passwort → **„Endgültig
+entfernen“**. Das geht nur vor der Freigabe und nur, solange keine echten Daten da sind.
+
+### 8.5 Die Checkliste
+
+Grün = erledigt, gelb = teilweise, grau/rot = offen. Punkte 4, 5 und 7 bestätigst du mit „Bestätigen…“ (später „Ändern…“);
+jede Änderung steht im Protokoll der Einstellungen.
+
+| Nr. | Punkt | gemeint ist | erledigt, wenn … |
+|---|---|---|---|
+| 1 | **Probedaten entfernt** (Pflicht) | 8.4 | der Knopf gelaufen ist |
+| 2 | **HTTPS und Startprüfung** | die App läuft verschlüsselt, die Einstellungsdatei ist sicher | automatisch – nach der Installation in der Regel grün; sonst nennt der Punkt, was zu prüfen ist |
+| 3 | **Sicherung und Rücksicherungstest** | age-Sicherung höchstens 26 Stunden alt, Volltest höchstens ein halbes Jahr alt | automatisch – nach 7.4 grün |
+| 4 | **Sicherung: Schlüssel, Kopie, Anbieter** | drei Häkchen: „Schlüssel offline“ · „Kopie außerhalb“ (7.5, regelmäßig) · „Sicherung des Anbieters“ (1.3); Feld „Wo liegen Schlüssel und Kopie, wer holt die Kopie?“ – **Orte, keine Kennwörter** | bestätigt |
+| 5 | **SchILD-Schlüssel für echte Daten** | 8.3; Feld „Kennung“ (freiwillig) | bestätigt |
+| 6 | **Fragen an die bzw. den Datenschutzbeauftragten** | jede Einstellung mit Datenschutzwirkung hat „abgestimmt am / mit“ – **auch die, die auf Standard stehen**; der Punkt listet die offenen mit Sprung zu „Einstellungen“ | automatisch |
+| 7 | **Zuständigkeit und Unterlagen** | sieben Häkchen (AV-Vertrag, Verzeichnis, DSFA, TOM, Art. 13, Personalrat, Nutzungsordnung – 1.5) und das Feld „Wer betreut den Betrieb?“ (1.4) | bestätigt |
+
+### 8.6 Freigabe
+
+**„Echte Daten freigeben…“** → Dialog „Echte Daten freigeben?“ mit den offenen Punkten. Sind noch Punkte offen, braucht die Freigabe
+den Haken „Ich habe die offenen Punkte zur Kenntnis genommen. Die Schule übernimmt die Verantwortung für die Freigabe …“ – die
+offenen Punkte stehen dann im Protokoll und auf der Karte. Passwort → **„Echte Daten freigeben“**. Das rote Band verschwindet.
+
+Erst ab jetzt nimmt der Server echte SchILD-Daten an. Die Checkliste bleibt sichtbar; Bestätigungen lassen sich weiter ändern.
+
+### 8.7 Erster echter Import
+
+1. **Desktop:** „Grundplan veröffentlichen…“ noch einmal (Punkt 1 hat Grundplan und Kalender entfernt).
+2. **SchILD-NRW 3:** die Textdateien der Schnittstelle in einen Ordner **außerhalb von OneDrive** exportieren (welche Dateien:
+   im SchILD-Fenster des Desktops „Welche Dateien?“).
+3. **Desktop:** „SchILD-Daten…“ → „Ordner wählen…“ → **„Prüflauf“** (liest nur, sendet nichts) → Reiter „Zuordnung“ (Kurse des
+   Plans zu Kursen aus SchILD) → Reiter „Import“: „Status abfragen“ zeigt grün „echte Daten freigegeben“ → **„Änderungen gelten
+   ab:“** auf den Tag setzen, ab dem Klassen und Kurse gelten (meist heute) → **„Vorschau berechnen“** → prüfen → **„Importieren…“**
+   (die Bestätigung nennt das Ziel mit ⚠ „(Echtbetrieb)“).
+4. **App:** Konten für Lehrkräfte und Schüler:innen anlegen und Startpasswörter verteilen (*folgt:* Admin-Anleitung; Hilfe in der
+   App).
+
+Der Desktop schickt zu jeder Schülerin und jedem Schüler nur den **Monat der Volljährigkeit** – das Geburtsdatum bleibt auf dem
+Verwaltungsrechner.
+
+---
+
+## 9 Laufender Betrieb
+
+### 9.1 Routine
+
+| Wann | Was | Wie |
+|---|---|---|
+| täglich | nichts – die App meldet Probleme | Admins sehen ein rotes Band, wenn die letzte Sicherung fehlt, fehlgeschlagen oder älter als 26 Stunden ist |
+| wöchentlich | Zustand ansehen | App → „Betrieb“ → Karte „Status“ (alles grün?) bzw. `vertretung status` |
+| monatlich | Kopie der Sicherung in die Schule | 7.5; ältere Kopien nach der Frist der Schule löschen |
+| halbjährlich | **Volltest** mit dem privaten Schlüssel | 9.3 |
+| bei einem neuen Paket | Programm-Update | 9.2 |
+| bei Bedarf | Rücksicherung, Admin-Zugang, Adresse | 9.4–9.6 |
+
+Updates von Ubuntu laufen **automatisch**; ist ein Neustart nötig, geschieht er um **04:30** (`vertretung status` zeigt „Neustart:
+nötig …“). Das HTTPS-Zertifikat erneuert sich selbst. Die **Statusseite** zeigt das Zertifikat gelb, wenn es in weniger als 21 Tagen
+abläuft, und den Speicher gelb unter 15 % bzw. rot unter 5 % frei.
+
+### 9.2 Programm-Update
+
+Neue Pakete erscheinen unter [Releases](https://github.com/schulsoftware-KI/Stundenplanprogramm/releases). Wer ein GitHub-Konto
+hat, kann sich benachrichtigen lassen (oben auf der Seite des Projekts „Watch“ → „Custom“ → „Releases“). Aktualisieren, wenn ein
+neues Paket da ist und die Statusseite grün ist:
+
+```bash
+vertretung aktualisieren
+```
+
+Es zeigt „Bezug: Pakete, Kanal stabil“, das installierte und das neueste Paket. Gibt es nichts Neues: „✓ Dieses Paket ist schon
+installiert – nichts zu tun.“ Sonst: Paket laden und Prüfsumme prüfen (scheitert das, bleibt alles, wie es ist) → die **neuen
+Migrationen** (Änderungen der Datenbank) → „Weiter? [j/N]“ → `j` → **Sicherung** → anhalten → umstellen → starten → prüfen.
+Erwartet: „✓ Update fertig: …“. Startet die neue Version nicht, geht das Skript **selbst** zurück; hat das Update schon die
+Datenbank geändert, fragt es, ob die Sicherung von eben zurückgespielt wird – **Ja** (empfohlen).
+
+Ein bestimmtes Paket statt des neuesten: `vertretung aktualisieren v1.2.0`.
+
+**Kanal:** Schulen folgen dem Kanal „stabil“ (nur freigegebene Releases). Ein Testserver, der mit einem Vorab-Release eingerichtet
+wurde, folgt „vorab“. Anzeigen bzw. wechseln: `vertretung kanal` bzw. `vertretung kanal stabil`.
+
+Danach in der App zweimal Strg+F5 (neue Version laden) und im Desktop „Verbindung testen“.
+
+**Eine Version zurück:**
+
+```bash
+vertretung zurueck
+```
+
+Kennt die vorige Version eine Änderung der Datenbank nicht, geht das nur mit der Sicherung von vor dem Update – alles seitdem
+Eingetragene geht dann verloren (Rückfrage).
+
+### 9.3 Volltest (halbjährlich)
+
+Der Volltest beweist, dass Schlüssel und Kennwort die Sicherungen wirklich öffnen. Schlüsseldatei vom USB-Stick auf den Server
+legen (PowerShell):
+
+```powershell
+scp C:\Vertretung\Sicherung\sicherungsschluessel_<datum>.age root@<adresse>:/root/
+```
+
+In der Server-Konsole (prüft die neueste age-Sicherung):
+
+```bash
+vertretung pruefen --schluessel /root/sicherungsschluessel_<datum>.age
+```
+
+Kennwort tippen → „✓ Volltest in Ordnung – vermerkt (Seite „Betrieb“, Punkt 3).“ Am Ende fragt es, ob die Schlüsseldatei wieder
+gelöscht wird → **Enter** (ja). Der Schlüssel gehört nicht auf den Server.
+
+### 9.4 Rücksicherung
+
+Wenn Daten versehentlich gelöscht oder verfälscht wurden. **Alles, was seit der Sicherung eingetragen wurde, geht verloren** – vorher
+mit der Schulleitung abstimmen.
+
+Liste:
+
+```bash
+vertretung zurueckspielen
+```
+
+Schlüssel wie in 9.3 nach `/root/` legen, dann (Datei aus der Liste):
+
+```bash
+vertretung zurueckspielen <datei> --schluessel /root/sicherungsschluessel_<datum>.age
+```
+
+Es sichert den jetzigen Stand, fragt „Zurückspielen?“, hält die App an, spielt die Sicherung in eine neue Datenbank, prüft sie und
+tauscht erst dann (falsches Kennwort = nichts geändert). Erwartet: „✓ Die Datenbank ist auf dem Stand von …“. Rückweg-Sicherungen
+(`…_vor-update-…`, gpg) gehen ohne `--schluessel`.
+
+### 9.5 Admin-Zugang verloren
+
+Passwort vergessen oder Handy mit dem zweiten Faktor weg:
+
+```bash
+vertretung admin-anlegen admin
+```
+
+Setzt für das Konto `admin` ein neues Startpasswort, entsperrt es und setzt den zweiten Faktor zurück. Mit einem anderen Namen
+gilt das für dieses Admin-Konto bzw. legt ein neues an (Konten anderer Rollen ändert der Befehl nicht). Danach wie in Teil 4. Hat
+noch ein zweiter Admin Zugang, kann er das Passwort und den zweiten Faktor auch in der App zurücksetzen.
+
+### 9.6 Andere Adresse
+
+Neue Domain bzw. neuer DNS-Eintrag:
+
+```bash
+vertretung adresse <neuer-name>
+```
+
+Prüft den DNS-Eintrag, stellt HTTPS und die erlaubte Adresse um und holt ein Zertifikat. Danach im Desktop die Adresse der
+Verbindung ändern und „Verbindung testen“.
+
+### 9.7 Einstellungsdatei
+
+Was vor dem Start feststehen muss (Datenbank, Schlüssel, Adresse, Schuladressen für die Adressbeschränkung …), steht in
+`/etc/vertretung/appsettings.Production.json`; alles andere (Name der Schule, Fristen …) in der App unter „Einstellungen“. Die Datei
+nur ändern, wenn eine Anleitung es sagt – danach `vertretung neustart` (meldet Tippfehler). Die Betriebsart **nur** mit
+`vertretung echtbetrieb` bzw. `vertretung probebetrieb` umstellen.
+
+---
+
+## 10 Ende und Notfall
+
+### 10.1 Server kaputt oder Anbieter weg
+
+*Folgt:* Aufbau auf einem neuen Server und Einspielen der letzten Sicherung mit dem privaten Schlüssel – wird vor der ersten
+Schule im Echtbetrieb beschrieben und erprobt. Bis dahin gilt: **Sicherungsschlüssel, Kennwort und die monatlichen Kopien
+aufheben** (7.4, 7.5) – das ist alles, was es für eine Wiederherstellung braucht. Den Support des Anbieters nur nach
+Rücksprache auf den Server lassen.
+
+### 10.2 Kündigen bzw. Anbieter wechseln
+
+1. Letzte Kopie der Sicherung holen (7.5) und einmal mit dem Volltest prüfen (9.3).
+2. Beim Anbieter das **Betriebssystem neu installieren** (hPanel → VPS → „Betriebssystem neu installieren“) – das löscht den Server.
+3. Sicherungen und Snapshots des Anbieters löschen (1.3); Löschbestätigung nach AV-Vertrag anfordern.
+4. Vertrag kündigen, automatische Verlängerung abschalten.
+5. Kopien in der Schule nach der Frist des Löschkonzepts löschen.
+
+*Folgt:* Archiv-Export der Jahresakten (Aufbewahrung unabhängig vom Mietvertrag).
+
+---
+
+## Anhang A – Befehle
+
+Alle Befehle in der Server-Konsole als `root`. `vertretung hilfe` zeigt die Übersicht.
+
+**Oft gebraucht**
+
+| Befehl | Wirkung |
+|---|---|
+| `vertretung status` | Dienst, Version, Bezug (Paket und Kanal), Betriebsart (im Echtbetrieb mit Stand der Freigabe), Adresse, Zertifikat, Datenbank, Sicherung, Volltest, Platz, Firewall |
+| `vertretung sicherung` | jetzt sichern |
+| `vertretung aktualisieren` | Update auf das neueste Paket (9.2); `vertretung aktualisieren v1.2.0` auf ein bestimmtes |
+| `vertretung log` | die letzten 50 Zeilen des Protokolls der App; `vertretung log 200` mehr; `vertretung log -f` laufend (Ende mit Strg+C); `vertretung log caddy` HTTPS, `… sicherung`, `… pruefung` |
+| `clear` | Bildschirm leeren |
+
+**Selten**
+
+| Befehl | Wirkung |
+|---|---|
+| `vertretung pruefen --schluessel <datei>` | Volltest der neuesten age-Sicherung (9.3) |
+| `vertretung zurueckspielen` | Liste der Sicherungen; mit Datei (und `--schluessel`) Rücksicherung (9.4) |
+| `vertretung zurueck` | eine Version zurück (9.2) |
+| `vertretung admin-anlegen [name]` | Admin-Konto anlegen bzw. neues Startpasswort, zweiter Faktor zurückgesetzt (9.5) |
+| `vertretung schluessel` | Push-Schlüssel und Passphrase noch einmal zeigen (danach `clear`) |
+| `vertretung neustart` | App neu starten und prüfen |
+| `vertretung adresse <name>` | andere Adresse (9.6) |
+
+**Nur mit dieser Anleitung**
+
+| Befehl | Wirkung |
+|---|---|
+| `bash installieren.sh` | Installation (Teil 3); ein zweiter Lauf ergänzt nur, was fehlt |
+| `vertretung ssh-passwort-aus` | SSH nur noch mit Schlüssel (7.2) |
+| `vertretung sicherungsschluessel` | Sicherungsschlüssel erzeugen (7.4); ein zweites Mal nur, wenn der alte verloren ist – alte Sicherungen öffnet nur der alte Schlüssel |
+| `vertretung echtbetrieb` | Umstellung auf Echtbetrieb (8.1) |
+| `vertretung probebetrieb` | zurück in den Probebetrieb – nur ohne echte Daten |
+| `vertretung kanal [stabil\|vorab]` | Kanal der Pakete anzeigen bzw. wechseln (9.2) |
+| `vertretung zweig [name]` | nur beim Bau aus dem Quellcode (Tests): Zweig anzeigen bzw. wechseln |
+
+---
+
+## Anhang B – Meldungen und was zu tun ist
+
+**In der Server-Konsole**
+
+| Meldung | Bedeutung, was tun |
+|---|---|
+| „https://… antwortet nicht“ bzw. „HTTPS steht noch nicht“ | Der Name zeigt nicht auf den Server (DNS), Port 80/443 ist zu (Firewall des Anbieters an?) oder Let's Encrypt hat eine Mengengrenze erreicht (bei `sslip.io` häufig; je Name höchstens 5 neue Zertifikate in 7 Tagen). Ansehen: `vertretung log caddy`. Später bzw. mit anderem Namen: `vertretung adresse <name>` |
+| „Die Prüfsumme von … passt nicht“ | Download unvollständig oder verändert – es wurde nichts installiert bzw. geändert. Noch einmal versuchen; bleibt es so, der Entwicklung melden |
+| „Das Paket … lässt sich nicht laden“ bzw. „Kein Paket gefunden“ | Internet bzw. GitHub nicht erreichbar, oder den genannten Release gibt es nicht (Name prüfen: `v1.2.0`) |
+| „Port 80 bzw. 443 ist von einem anderen Programm belegt“ | Es wurde eine Vorlage mit Panel gewählt – Betriebssystem neu installieren (Ubuntu 24.04 ohne Panel) |
+| „… zeigt (noch) nicht auf …“ | DNS-Eintrag fehlt oder ist noch nicht überall bekannt – warten bzw. Eintrag prüfen |
+| `fail: … Failed executing DbCommand` (`__EFMigrationsHistory`) beim allerersten Start | erwartet (leere Datenbank), kein Fehler |
+| „Die API startet nicht“, `status=78/CONFIG` | meist ein Tippfehler in der Einstellungsdatei – die Zeilen darüber nennen ihn; nach der Korrektur `vertretung neustart` |
+| „PROBEBETRIEB VERWEIGERT“ (`vertretung log`) | Die Datei steht auf Probebetrieb, die Datenbank enthält aber echte Daten. Zurück: `vertretung echtbetrieb` |
+| „Es läuft schon ein anderer Vorgang“ | Installieren, Update, Zurück, Zurückspielen, Umstellen und Schlüssel laufen nie gleichzeitig – warten |
+| „Entschlüsseln fehlgeschlagen – Kennwort falsch …“ | Kennwort **tippen** (nicht einfügen); passt der Schlüssel zur Sicherung? (`vertretung status` zeigt den Anfang des öffentlichen Schlüssels) |
+| „Volltest: … älter als ein halbes Jahr“ | Volltest fällig (9.3) |
+| „Letzte: … älter als 26 Stunden“ bzw. „FEHLER“ bei der Sicherung | `vertretung log sicherung` ansehen, `vertretung sicherung` von Hand; Platz prüfen |
+| „Neustart: nötig nach Updates“ | geschieht automatisch um 04:30 |
+| Browser-Terminal reagiert nicht mehr (`^M`) | Strg+C, dann `stty sane` |
+
+**In der App**
+
+| Meldung | Bedeutung, was tun |
+|---|---|
+| rotes Band „Echtbetrieb – echte Daten noch nicht freigegeben …“ | Teil 8.4–8.6 |
+| rotes Band „… die letzte Sicherung fehlt bzw. ist älter als 26 Stunden …“ | wie oben „Letzte: …“ |
+| „Es sind schon echte Daten da …“ bei „Probedaten entfernen“ | richtig – nach dem ersten echten Import wird nichts mehr entfernt |
+| Seite sieht alt aus nach einem Update | zweimal Strg+F5 |
+
+**Im Desktop**
+
+| Meldung | Bedeutung, was tun |
+|---|---|
+| „3. Schlüssel: passt nicht zu „Api:PushKey“ dieses Servers (HTTP 401).“ | Push-Schlüssel neu eintragen (`vertretung schluessel`) |
+| „… zeigt jetzt auf einen Server im ECHTBETRIEB … Weiter senden?“ | nach der Umstellung erwartet (8.2); kam es unerwartet: **Nein** und klären |
+| „Nicht gesendet: Echtbetrieb – die echten Daten sind in der App noch nicht freigegeben …“ | Teil 8.4–8.6, danach „Vorschau berechnen“ |
+| Anzeige orange „Betriebsart noch nicht festgestellt“ | „Server verbinden…“ → „Verbindung testen“ → OK |
+
+---
+
+## Anhang C – Begriffe
+
+| Begriff | Bedeutung |
+|---|---|
+| **VPS** | virtueller Server, den die Schule mietet; darauf laufen App und Datenbank |
+| **root** | Verwalter des Servers; alle Befehle dieser Anleitung laufen als root |
+| **Browser-Terminal** | Konsole des Servers im Kundenbereich des Anbieters (Hostinger: „Webkonsole“) |
+| **SSH, scp** | sichere Verbindung vom PC zum Server bzw. Kopieren von Dateien darüber |
+| **SSH-Schlüssel** | Paar aus privatem (bleibt am PC) und öffentlichem Schlüssel (liegt auf dem Server) statt eines Passworts |
+| **DNS** | Telefonbuch des Internets: ordnet dem Namen des Servers seine Adresse zu |
+| **Zertifikat, HTTPS** | macht die Verbindung verschlüsselt; der Server holt es selbst bei Let's Encrypt |
+| **Push-Schlüssel** | Geheimnis, mit dem sich der Desktop beim Server ausweist |
+| **Passphrase der Sicherung** | Geheimnis für die gpg-Sicherungen; liegt auch auf dem Server |
+| **Sicherungsschlüssel (age)** | öffentlicher Schlüssel auf dem Server, privater mit Kennwort offline in der Schule; nur der private öffnet die Sicherungen |
+| **Volltest** | Probe, ob der private Schlüssel eine Sicherung wirklich öffnet |
+| **SchILD-Schlüssel** | Schlüssel des Desktops, mit dem er Geburtsdatum und SchILD-ID in Prüfsummen verwandelt; einer für Pseudodaten, einer für echte Daten |
+| **Kennung** | Kurzname eines SchILD-Schlüssels (`1A2B-3C4D`) |
+| **Probebetrieb** | Server nimmt nur erfundene Daten an |
+| **Echtbetrieb** | Server für echte Daten; echte SchILD-Daten erst nach der Freigabe |
+| **Freigabe** | Schritt in der App, ab dem echte SchILD-Daten angenommen werden |
+| **Migration** | Änderung am Aufbau der Datenbank, die ein Update mitbringt |
+| **Release, Paket** | veröffentlichter Stand des Programms (z. B. `v1.0.0`) mit dem fertigen Paket für den Server, `installieren.sh` und den Prüfsummen |
+| **Prüfsumme** | „Fingerabdruck“ einer Datei (SHA-256); der Server vergleicht ihn vor dem Einrichten mit der Liste im Release |
+| **Kanal** | welche Pakete der Server nimmt: „stabil“ (Schulen) bzw. „vorab“ (Testserver, auch Vorab-Releases) |
+| **Zweig** | Entwicklungslinie im Repo; Pakete für Schulen kommen aus `master` |
+| **DSB** | Datenschutzbeauftragte:r der Schule |
+
+---
+
+## Anhang D – Notizblatt „Was liegt wo“
+
+Hier stehen **Orte, keine Geheimnisse**. Das Blatt selbst ist nicht geheim, aber nicht öffentlich.
+
+| Angabe | Wert bzw. Ort |
+|---|---|
+| Anbieter, Tarif, Vertragsnummer | |
+| Zugang zum Kundenbereich (wer, Ort des Passworts, zweiter Faktor auf welchem Gerät) | |
+| Adresse der App (`https://…`) | |
+| Hostname, IPv4-Adresse | |
+| Installiert am, Paket (z. B. `v1.0.0`) | |
+| Root-Passwort – Ort | |
+| Push-Schlüssel – Ort | |
+| Passphrase der Sicherung (gpg) – Ort | |
+| Sicherungsschlüssel (age) – Orte der zwei Kopien | |
+| Kennwort des Sicherungsschlüssels – Ort | |
+| SSH-Schlüssel – auf welchem PC, Ort der Passphrase | |
+| SchILD-Schlüssel für echte Daten – Kennung, Ort der Sicherungsdatei | |
+| Kennwort des SchILD-Schlüssels – Ort | |
+| Admin-Konten (Namen) und wer sie hat | |
+| Ordner für Kopien der Sicherung | |
+| Zuständig: Server-Updates / Programm-Updates / Überwachung / Sicherung | |
+| Umgestellt auf Echtbetrieb am, freigegeben am, von | |
+
+---
+
+## Anhang E – Folgt
+
+Was spätere Versionen bringen bzw. diese Anleitung noch ergänzt:
+
+- **Einrichten ohne Konsole:** Befehl `einrichten` (Name der Schule, Admin) und weitere Wege – Einrichtung im Browser mit einmaligem
+  Code, Skript beim Anbieter gleich bei der Bestellung.
+- **Verbindungscode** für den Desktop statt des Push-Schlüssels.
+- **Fertiges Paket für den Desktop** (heute als Zip von der Entwicklung) und eine **Signatur** der Pakete zusätzlich zur Prüfsumme.
+- **Zweiter Sicherungsort** automatisch (anderes Rechenzentrum).
+- **Wiederherstellung auf einem neuen Server** (10.1) und **Archiv-Export** der Jahresakten.
+- **Datenschutz-Steckbrief und Vorlagen** (Verzeichnis, DSFA, TOM, Art. 13, AV-Hinweise).
+- **Anleitung für Admins** (Einstellungen, Konten, Rechte, Jahresablauf) und Installationspaket des Desktops.
+- Bilder zu den Schritten.
+
+Technische Einzelheiten (Aufbau auf dem Server, Dateien, Sicherheit, Prüfwerkzeuge):
+[`VertretungApi/Betrieb/linux/LIESMICH.md`](../VertretungApi/Betrieb/linux/LIESMICH.md).

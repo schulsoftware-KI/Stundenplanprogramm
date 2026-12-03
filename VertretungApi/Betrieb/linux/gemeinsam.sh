@@ -7,18 +7,23 @@
 #  sind gewollt. Variablen, die nur die einbindenden Skripte lesen, tragen je eine Direktive gegen SC2034.
 #  Prüfen: shellcheck -S warning -x /opt/vertretung/aktuell/betrieb/*.sh /opt/vertretung/aktuell/betrieb/vertretung
 #  Aufbau auf dem Server (Entscheidungen 300, 312–317):
-#    /opt/vertretung/quelle                Klon des öffentlichen Repos (root; nur VertretungApi, ohne alte Inhalte)
-#    /opt/vertretung/versionen/<zeit>_<c>  gebaute Version: app/ (Programm), betrieb/ (Skripte und Units aus
-#                                          demselben Commit), COMMIT, MIGRATIONEN, STAND, FERTIG – die letzten 3 bleiben
+#    /opt/vertretung/quelle                Klon des öffentlichen Repos (root; nur VertretungApi, ohne alte Inhalte) –
+#                                          nur beim Bezug „Quelle“ (Bau auf dem Server, für Tests)
+#    /opt/vertretung/versionen/<zeit>_<c>  Version: app/ (Programm), betrieb/ (Skripte und Units aus demselben Commit),
+#                                          COMMIT, MIGRATIONEN, STAND, FERTIG; beim Bezug „Paket“ (PK) zusätzlich VERSION
+#                                          (Name des Releases, z. B. v0.9.0) – die letzten 3 Versionen bleiben
 #    /opt/vertretung/aktuell               Verweis auf die laufende Version
 #    /etc/vertretung/                      appsettings.Production.json, sicherung.conf, sicherung-passphrase, adresse,
-#                                          zweig (EB-1b; root:vertretung, 640), pgpass (vertretung, 600)
+#                                          zweig (EB-1b), kanal, paketquelle (PK; root:vertretung, 640), pgpass (vertretung, 600)
 #    /var/backups/vertretung               Sicherungen (vertretung, 700) mit den Vermerken .letzte-sicherung,
 #                                          .letzte-pruefung, .letzter-volltest (EB-1b; Seite „Betrieb“ der App)
 #    /var/lib/vertretung, …-bau            Heimordner von Dienst- und Bau-Benutzer (700)
 #    /usr/local/bin/vertretung             Verweis auf aktuell/betrieb/vertretung
-#  Sicherheit: root holt den Quelltext; gebaut wird als „vertretung-bau“ in dessen eigenem Ordner; root übernimmt
+#  Bezug (PK, Entscheidung 421): Schulen bekommen fertige Pakete (Release auf GitHub mit SHA256SUMS, gebaut vom Workflow
+#  .github/workflows/serverpaket.yml); der Server baut dann nichts. Der Bau aus dem Quellcode bleibt für Tests.
+#  Sicherheit (Quelle): root holt den Quelltext; gebaut wird als „vertretung-bau“ in dessen eigenem Ordner; root übernimmt
 #  nur das fertige Programm. Skripte und Units, die root ausführt, kommen nie aus dem Ordner des Bau-Benutzers.
+#  Sicherheit (Paket): Prüfsumme aus SHA256SUMS desselben Releases; im Archiv nur Dateien und Ordner unter einem Ordner.
 # =====================================================================
 
 # Prüfstand im Chat: PRUEF_WURZEL legt alle Pfade unter einen Testordner. Auf dem Server ist es leer.
@@ -56,6 +61,13 @@ SPERRORDNER="$WURZEL/run/lock"
 # EB-1b (341, 376): Zweig, dem der Server folgt (Installieren, Aktualisieren) – eine Zeile; fehlt die Datei, gilt master
 # (Server 1 und die Vorabversion ändern sich nicht). Die Seite „Betrieb“ der App liest sie ebenfalls.
 ZWEIGDATEI="$ETC/zweig"
+# PK (421–424): Pakete – Kanal (stabil = nur Releases ohne Bindestrich, vorab = auch Vorab-Releases wie v0.9.0-wb.1) und
+# Quelle der Pakete (Standard: Releases des Repos auf GitHub; sonst eine Adresse mit derselben Ordnung <quelle>/<version>/…
+# und den Dateien <quelle>/stabil.txt bzw. vorab.txt mit dem Namen des neuesten Pakets).
+KANALDATEI="$ETC/kanal"
+PAKETQUELLE_DATEI="$ETC/paketquelle"
+PAKETQUELLE_STANDARD="https://github.com/schulsoftware-KI/Stundenplanprogramm/releases/download"
+PAKET_MUSTER='^v[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}(-[0-9A-Za-z][0-9A-Za-z.-]{0,40})?$'
 # Vermerke der Sicherung (sicherung.sh): Sicherung, Volltest mit dem privaten Schlüssel (liest „vertretung status“)
 # shellcheck disable=SC2034
 SICHERUNGSVERMERK="$SICHERUNGEN/.letzte-sicherung"
@@ -444,6 +456,226 @@ versionen_aufraeumen() {   # laufende Version + die zwei neuesten anderen bleibe
         fi
     done
     return 0
+}
+
+# ---------------------------------------------------------------------
+#  PK (421–424): Pakete – Release finden, laden, Prüfsumme prüfen, auspacken, als Version übernehmen.
+#  installieren.sh hat im Vorlauf (ohne diese Datei) eine eigene, gleich arbeitende Fassung von Laden und Prüfen.
+# ---------------------------------------------------------------------
+
+paket_version_gueltig() { [[ "$1" =~ $PAKET_MUSTER ]]; }
+
+kanal_fuer_version() {   # Vorab-Release (mit Bindestrich) → vorab, sonst stabil
+    if [[ "$1" == *-* ]]; then printf 'vorab'; else printf 'stabil'; fi
+}
+
+kanal_lesen() {   # stabil | vorab (ohne Datei bzw. bei unbekanntem Inhalt: stabil)
+    local k=""
+    if [[ -s "$KANALDATEI" ]]; then IFS= read -r k < "$KANALDATEI" || true; fi
+    k="${k%"${k##*[![:space:]]}"}"
+    case "$k" in vorab) printf 'vorab' ;; *) printf 'stabil' ;; esac
+}
+
+# paketquelle_gueltig URL → 0 = erlaubt: https://… ohne Leerzeichen und ohne / am Ende (im Prüfstand auch http://127.0.0.1)
+paketquelle_gueltig() {
+    if [[ -n "$WURZEL" && "$1" =~ ^http://127\.0\.0\.1:[0-9]+(/[A-Za-z0-9._~/-]*[A-Za-z0-9._~-])?$ ]]; then return 0; fi
+    [[ "$1" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~/-]*[A-Za-z0-9._~-])?$ ]]
+}
+
+paketquelle_lesen() {
+    local q=""
+    if [[ -s "$PAKETQUELLE_DATEI" ]]; then IFS= read -r q < "$PAKETQUELLE_DATEI" || true; fi
+    q="${q%"${q##*[![:space:]]}"}"
+    if [[ -z "$q" ]]; then q="$PAKETQUELLE_STANDARD"; fi
+    paketquelle_gueltig "$q" || fehler "In $PAKETQUELLE_DATEI steht keine gültige Adresse („$q“; erlaubt: https://…)."
+    printf '%s' "$q"
+}
+
+# paketbetrieb → 0 = die laufende Version kam als Paket (Datei VERSION), sonst Bau aus dem Quellcode
+paketbetrieb() {
+    local a
+    a=$(version_aktiv)
+    [[ -n "$a" && -s "$a/VERSION" ]]
+}
+
+# paket_vergleich A B → -1 | 0 | 1 (Reihenfolge der Versionen nach SemVer: v1.2.0-wb.1 < v1.2.0 < v1.2.1)
+paket_vergleich() {
+    python3 - "$1" "$2" <<'PY'
+import re, sys
+def schluessel(t):
+    m = re.match(r"^v(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$", t)
+    if not m:
+        return ((-1, -1, -1), 0, ())
+    kern = tuple(int(x) for x in m.group(1, 2, 3))
+    if m.group(4) is None:
+        return (kern, 1, ())
+    return (kern, 0, tuple((0, int(p), "") if p.isdigit() else (1, 0, p) for p in m.group(4).split(".")))
+a, b = schluessel(sys.argv[1]), schluessel(sys.argv[2])
+print(-1 if a < b else (1 if a > b else 0))
+PY
+}
+
+# neueste_paketversion KANAL → Name des neuesten Pakets (stdout); Rückgabe 1 = keins gefunden bzw. Quelle nicht erreichbar.
+# GitHub: Liste der Releases (ohne Entwürfe; „stabil“ ohne Vorab-Releases; nur mit dem Archiv als Anhang – ein Release,
+# dessen Workflow noch läuft, zählt also noch nicht). Andere Quelle: Datei <quelle>/<kanal>.txt.
+neueste_paketversion() {
+    local kanal="$1" quelle api v
+    quelle=$(paketquelle_lesen)
+    if [[ "$quelle" =~ ^https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/releases/download$ ]] \
+        || [[ -n "$WURZEL" && -n "${PRUEF_PAKET_API:-}" ]]; then
+        api="https://api.github.com/repos/${BASH_REMATCH[1]:-}/${BASH_REMATCH[2]:-}/releases?per_page=100"
+        if [[ -n "$WURZEL" && -n "${PRUEF_PAKET_API:-}" ]]; then api="$PRUEF_PAKET_API"; fi
+        curl -fsSL -m 30 -H 'Accept: application/vnd.github+json' "$api" 2>/dev/null | python3 -c '
+import json, re, sys
+kanal = sys.argv[1]
+muster = re.compile(r"^v\d{1,4}\.\d{1,4}\.\d{1,4}(-[0-9A-Za-z][0-9A-Za-z.-]{0,40})?$")
+def schluessel(t):
+    m = re.match(r"^v(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$", t)
+    kern = tuple(int(x) for x in m.group(1, 2, 3))
+    if m.group(4) is None:
+        return (kern, 1, ())
+    return (kern, 0, tuple((0, int(p), "") if p.isdigit() else (1, 0, p) for p in m.group(4).split(".")))
+try:
+    liste = json.load(sys.stdin)
+except Exception:
+    sys.exit(1)
+gut = []
+for r in liste if isinstance(liste, list) else []:
+    t = str(r.get("tag_name") or "")
+    if r.get("draft") or not muster.match(t):
+        continue
+    if r.get("prerelease") and kanal != "vorab":
+        continue
+    namen = {str(a.get("name")) for a in (r.get("assets") or [])}
+    if "vertretung-server-%s.tar.gz" % t not in namen or "SHA256SUMS" not in namen:
+        continue
+    gut.append(t)
+if not gut:
+    sys.exit(1)
+print(max(gut, key=schluessel))' "$kanal"
+        return
+    fi
+    v=$(curl -fsSL -m 30 "$quelle/$kanal.txt" 2>/dev/null) || return 1
+    v=$(printf '%s\n' "$v" | head -n 1 | tr -d '\r[:space:]')
+    paket_version_gueltig "$v" || return 1
+    printf '%s\n' "$v"
+}
+
+# paket_pruefsumme ORDNER DATEI → 0 = DATEI passt zu ihrer Zeile in ORDNER/SHA256SUMS
+paket_pruefsumme() {
+    local soll ist
+    soll=$(awk -v f="$2" '$2 == f || $2 == "*" f { print $1; exit }' "$1/SHA256SUMS")
+    [[ "$soll" =~ ^[0-9a-f]{64}$ ]] || { warnung "In SHA256SUMS fehlt die Zeile für $2."; return 1; }
+    ist=$(sha256sum "$1/$2" | cut -d' ' -f1)
+    if [[ "$soll" != "$ist" ]]; then
+        warnung "Die Prüfsumme von $2 passt nicht (erwartet ${soll:0:16}…, geladen ${ist:0:16}…) – Datei unvollständig oder verändert."
+        return 1
+    fi
+    ok "Prüfsumme in Ordnung ($2, SHA-256 ${ist:0:16}…)."
+}
+
+# PAKET_ORDNER lesen die einbindenden Skripte (aktualisieren.sh) – daher die Direktive gegen SC2034.
+# paket_auspacken ARCHIV VERSION ZIELORDNER → PAKET_ORDNER (= ZIELORDNER/VERSION). Im Archiv dürfen nur Dateien und Ordner
+# unter „vertretung-server-VERSION/“ liegen (keine Verweise, kein „..“); danach Pflichtdateien und VERSION prüfen.
+# shellcheck disable=SC2034
+paket_auspacken() {
+    local archiv="$1" version="$2" ziel="$3" praefix name zeile tmp f
+    praefix="vertretung-server-$version"
+    PAKET_ORDNER=""
+    while IFS= read -r zeile; do
+        case "${zeile:0:1}" in -|d) ;; *) warnung "Das Paket enthält etwas anderes als Dateien und Ordner – wird nicht ausgepackt."; return 1 ;; esac
+    done < <(tar -tvzf "$archiv" 2>/dev/null || echo "?")
+    while IFS= read -r name; do
+        if [[ "$name" != "$praefix" && "$name" != "$praefix/" && "$name" != "$praefix/"* ]] || [[ "/$name/" == */../* ]]; then
+            warnung "Das Paket enthält einen unerwarteten Pfad („$name“) – wird nicht ausgepackt."
+            return 1
+        fi
+    done < <(tar -tzf "$archiv" 2>/dev/null || echo "/?")
+    mkdir -p "$ziel"
+    tmp=$(mktemp -d "$ziel/.auspacken.XXXXXX")
+    if ! tar -xzf "$archiv" -C "$tmp" --no-same-owner --no-same-permissions 2>/dev/null; then
+        rm -rf -- "$tmp"; warnung "Das Paket lässt sich nicht auspacken."; return 1
+    fi
+    for f in app/VertretungApi.dll betrieb/installieren.sh betrieb/aktualisieren.sh betrieb/gemeinsam.sh betrieb/vertretung \
+             betrieb/sicherung.sh betrieb/vertretung.service betrieb/Caddyfile.vorlage COMMIT MIGRATIONEN STAND VERSION; do
+        if [[ ! -f "$tmp/$praefix/$f" ]]; then rm -rf -- "$tmp"; warnung "Im Paket fehlt $f."; return 1; fi
+    done
+    if [[ "$(head -n 1 "$tmp/$praefix/VERSION")" != "$version" ]]; then
+        rm -rf -- "$tmp"; warnung "Das Paket nennt eine andere Version als $version."; return 1
+    fi
+    if ! grep -Eq '^[0-9a-f]{40}$' "$tmp/$praefix/COMMIT"; then rm -rf -- "$tmp"; warnung "COMMIT im Paket ist ungültig."; return 1; fi
+    rm -rf -- "${ziel:?}/$version"
+    mv "$tmp/$praefix" "$ziel/$version"
+    rm -rf -- "$tmp"
+    chown -R root:root "$ziel/$version"
+    PAKET_ORDNER="$ziel/$version"
+}
+
+# paket_holen VERSION → PAKET_ORDNER (ausgepackt unter /opt/vertretung/einrichtung/VERSION); Rückgabe 1 bei Fehler
+paket_holen() {
+    local version="$1" quelle datei tmp
+    paket_version_gueltig "$version" || { warnung "„$version“ ist kein gültiger Paketname (z. B. v1.2.0 bzw. v1.2.0-wb.1)."; return 1; }
+    quelle=$(paketquelle_lesen)
+    datei="vertretung-server-$version.tar.gz"
+    tmp="$OPT/download"
+    rm -rf -- "$tmp"
+    install -d -m 700 "$tmp"
+    info "Lade $datei ($quelle/$version) …"
+    if ! curl -fL# --retry 3 -m 900 -o "$tmp/$datei" "$quelle/$version/$datei" 2>"$tmp/curl.log"; then
+        tail -n 2 "$tmp/curl.log" | sed 's/^/      /' >&2
+        warnung "Das Paket $version lässt sich nicht laden (gibt es den Release, ist GitHub erreichbar?)."
+        return 1
+    fi
+    if ! curl -fsSL --retry 3 -m 60 -o "$tmp/SHA256SUMS" "$quelle/$version/SHA256SUMS" 2>/dev/null; then
+        warnung "Die Prüfsummen (SHA256SUMS) zu $version lassen sich nicht laden."
+        return 1
+    fi
+    paket_pruefsumme "$tmp" "$datei" || return 1
+    paket_auspacken "$tmp/$datei" "$version" "$OPT/einrichtung" || return 1
+    rm -rf -- "$tmp"
+}
+
+version_fuer_paket() {   # fertige Version mit diesem Paketnamen (neueste) bzw. leer
+    local v treffer=""
+    while IFS= read -r v; do
+        if [[ "$(head -n 1 "$VERSIONEN/$v/VERSION" 2>/dev/null)" == "$1" ]]; then treffer="$VERSIONEN/$v"; fi
+    done < <(versionen_liste)
+    printf '%s' "$treffer"
+}
+
+# paket_uebernehmen ORDNER → NEUE_VERSION (Pfad): ausgepacktes Paket als Version unter /opt/vertretung/versionen
+paket_uebernehmen() {
+    local quelle="$1" commit ziel
+    commit=$(head -n 1 "$quelle/COMMIT")
+    ziel="$VERSIONEN/$(date '+%Y-%m-%d_%H%M%S')_${commit:0:7}"
+    mkdir -p "$ziel"
+    cp -R "$quelle/app" "$quelle/betrieb" "$ziel/"
+    cp "$quelle/COMMIT" "$quelle/MIGRATIONEN" "$quelle/STAND" "$quelle/VERSION" "$ziel/"
+    if [[ -f "$quelle/ZWEIG" ]]; then cp "$quelle/ZWEIG" "$ziel/"; fi
+    if [[ -n "$(find "$ziel" ! -type f ! -type d -print -quit)" ]]; then
+        rm -rf -- "$ziel"; warnung "Das Paket enthält Verweise oder besondere Dateien – wird nicht übernommen."; return 1
+    fi
+    chown -R root:"$DIENST_BENUTZER" "$ziel"
+    find "$ziel" -type d -exec chmod 750 {} +
+    find "$ziel" -type f -exec chmod 640 {} +
+    chmod 750 "$ziel"/betrieb/*.sh "$ziel/betrieb/vertretung"
+    touch "$ziel/FERTIG"
+    # Rückgabe an installieren.sh bzw. aktualisieren.sh (dort gelesen)
+    # shellcheck disable=SC2034
+    NEUE_VERSION="$ziel"
+    ok "Übernommen: $(version_text "$ziel")"
+}
+
+# bezug_dateien_setzen KANAL [QUELLE] [ZWEIG] – kanal, paketquelle (nur wenn nicht Standard) und zweig (für die Seite
+# „Betrieb“ der App: Zweig, aus dem das Paket gebaut wurde) in /etc/vertretung
+bezug_dateien_setzen() {
+    if datei_setzen "$KANALDATEI" 640 root:"$DIENST_BENUTZER" <<<"$1"; then geaendert "Kanal: $1 ($KANALDATEI)"; fi
+    if [[ -n "${2:-}" && "$2" != "$PAKETQUELLE_STANDARD" ]]; then
+        if datei_setzen "$PAKETQUELLE_DATEI" 640 root:"$DIENST_BENUTZER" <<<"$2"; then geaendert "Paketquelle: $2"; fi
+    fi
+    if [[ -n "${3:-}" ]] && zweig_gueltig "$3"; then
+        datei_setzen "$ZWEIGDATEI" 640 root:"$DIENST_BENUTZER" <<<"$3" || true
+    fi
 }
 
 # ---------------------------------------------------------------------

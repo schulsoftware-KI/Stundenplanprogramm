@@ -26,6 +26,9 @@ namespace Stundenplan_V2.Vertretung
     //  Schlüssel liegt je Verbindung mit DPAPI im Benutzerprofil
     //  (PushSchluessel). Laden, Umzug und „Server verbinden…“:
     //  OnlineSync_Verbindung.cs, ServerVerbindenDialog.cs.
+    //  EB-2 (401–405): frei benannte Verbindungen (Liste, Format 3), gemerkte
+    //  Betriebsart je Verbindung, Prüfung vor dem Senden und Farbe nach der
+    //  Betriebsart – ebenfalls in OnlineSync_Verbindung.cs.
     // =====================================================================
 
     // ---- DTOs (spiegeln die API) ----
@@ -67,17 +70,44 @@ namespace Stundenplan_V2.Vertretung
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? KlassenGeaendert { get; set; }
     }
 
+    /// <summary>
+    /// EB-2 (401): eine Verbindung der Liste in vertretung_online.json – Name, Adresse und die gemerkte Betriebsart. Nie ein
+    /// Schlüssel (der liegt je Verbindung in PushSchluessel).
+    /// </summary>
+    public sealed class VerbindungsEintrag
+    {
+        public string Name { get; set; } = "";
+        public string Adresse { get; set; } = "";
+        /// <summary>Gemerkte Betriebsart: „Entwicklung“ | „Probebetrieb“ | „Echtbetrieb“ | "" (noch nicht festgestellt).</summary>
+        public string Betriebsart { get; set; } = "";
+        /// <summary>Wann die Betriebsart zuletzt festgestellt wurde (null = nie).</summary>
+        public DateTime? GeprueftAm { get; set; }
+
+        public VerbindungsEintrag Kopie() => new() { Name = Name, Adresse = Adresse, Betriebsart = Betriebsart, GeprueftAm = GeprueftAm };
+    }
+
     public class OnlineEinstellungen
     {
         public const string QuelleVertretungsmodul = "Vertretungsmodul";
         public const string QuelleUntis = "Untis";
 
-        // PB-2 (302): zwei feste Verbindungen, eine davon aktiv.
+        // PB-2 (302): die beiden Verbindungen von früher – EB-2 (401): frei benannte Verbindungen, diese beiden Namen behalten
+        // ihre Schlüsseldateien (push_entwicklung.dat, push_testserver.dat).
         public const string Entwicklung = "Entwicklung";
         public const string Testserver = "Testserver";
         public const string EntwicklungAdresse = "http://localhost:5080";
-        /// <summary>V1: öffentlicher Entwicklungswert (wie Api:PushKey in appsettings.json) – gilt ohne gespeicherten Schlüssel.</summary>
+        /// <summary>
+        /// V1: öffentlicher Entwicklungswert (wie Api:PushKey in appsettings.json) – gilt seit EB-2 (402) für jede Verbindung
+        /// mit lokaler Adresse ohne gespeicherten Schlüssel.
+        /// </summary>
         public const string EntwicklungSchluessel = "CHANGE-ME-dev-key";
+
+        // EB-2 (403): Betriebsarten, wie sie die API in api/schild/status meldet
+        public const string BetriebEntwicklung = "Entwicklung";
+        public const string BetriebProbe = "Probebetrieb";
+        public const string BetriebEcht = "Echtbetrieb";
+        /// <summary>EB-2 (401): höchstens so viele Verbindungen.</summary>
+        public const int MaxVerbindungen = 10;
 
         /// <summary>Adresse der aktiven Verbindung.</summary>
         public string BaseUrl { get; set; } = "";
@@ -90,10 +120,10 @@ namespace Stundenplan_V2.Vertretung
         /// </summary>
         public string Quelle { get; set; } = QuelleVertretungsmodul;
 
-        /// <summary>PB-2: Name der aktiven Verbindung („Entwicklung“ | „Testserver“).</summary>
+        /// <summary>PB-2: Name der aktiven Verbindung (EB-2: frei benannt).</summary>
         [JsonIgnore] public string Verbindung { get; set; } = Entwicklung;
-        [JsonIgnore] public string AdresseEntwicklung { get; set; } = "";
-        [JsonIgnore] public string AdresseTestserver { get; set; } = "";
+        /// <summary>EB-2 (401): alle Verbindungen der Datei (Reihenfolge wie dort).</summary>
+        [JsonIgnore] public List<VerbindungsEintrag> Verbindungen { get; set; } = new();
         /// <summary>Woher der Schlüssel kommt (für Anzeige und Tooltip, nie der Schlüssel selbst).</summary>
         [JsonIgnore] public string SchluesselHerkunft { get; set; } = "";
         /// <summary>true = in vertretung_online.json steht noch ein Schlüssel (alte Form, nicht umgezogen).</summary>
@@ -107,12 +137,33 @@ namespace Stundenplan_V2.Vertretung
         [JsonIgnore]
         public bool QuelleIstUntis => string.Equals(Quelle, QuelleUntis, StringComparison.OrdinalIgnoreCase);
 
-        [JsonIgnore]
-        public bool IstTestserver => string.Equals(Verbindung, Testserver, StringComparison.OrdinalIgnoreCase);
+        /// <summary>EB-2: Eintrag der genannten Verbindung (ohne Groß-/Kleinschreibung) bzw. null.</summary>
+        public VerbindungsEintrag? Eintrag(string? name) =>
+            Verbindungen.FirstOrDefault(v => string.Equals(v.Name, (name ?? "").Trim(), StringComparison.OrdinalIgnoreCase));
 
-        /// <summary>Adresse der genannten Verbindung.</summary>
-        public string AdresseVon(string verbindung) =>
-            string.Equals(verbindung, Testserver, StringComparison.OrdinalIgnoreCase) ? AdresseTestserver : AdresseEntwicklung;
+        /// <summary>EB-2: Eintrag der aktiven Verbindung.</summary>
+        [JsonIgnore] public VerbindungsEintrag? Aktiver => Eintrag(Verbindung);
+
+        /// <summary>EB-2 (403): gemerkte Betriebsart der aktiven Verbindung ("" = noch nicht festgestellt).</summary>
+        [JsonIgnore] public string Betriebsart => Aktiver?.Betriebsart ?? "";
+
+        [JsonIgnore] public bool IstEchtbetrieb => Betriebsart == BetriebEcht;
+
+        /// <summary>Zeigt die aktive Verbindung auf diesen Rechner (localhost)?</summary>
+        [JsonIgnore] public bool IstLokal => OnlineSync.IstLokaleAdresse(BaseUrl);
+
+        /// <summary>„Echtbetrieb“ bzw. „Betriebsart unbekannt“ – für Texte.</summary>
+        public static string BetriebsartText(string? betriebsart) =>
+            string.IsNullOrWhiteSpace(betriebsart) ? "Betriebsart unbekannt" : betriebsart.Trim();
+
+        /// <summary>Nur die drei bekannten Betriebsarten; alles andere = "" (unbekannt).</summary>
+        public static string BetriebsartNorm(string? betriebsart)
+        {
+            string b = (betriebsart ?? "").Trim();
+            foreach (var k in new[] { BetriebEntwicklung, BetriebProbe, BetriebEcht })
+                if (string.Equals(b, k, StringComparison.OrdinalIgnoreCase)) return k;
+            return "";
+        }
     }
 
     public partial class OnlineSync

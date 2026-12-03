@@ -117,7 +117,7 @@ namespace Stundenplan_V2.Vertretung
             if (!string.IsNullOrWhiteSpace(gewaehlt) && !string.Equals(gewaehlt.Trim(), planSpalte.Trim(), StringComparison.OrdinalIgnoreCase))
                 text += $"\n\nIm Feld „Plan“ ist „{gewaehlt}“ gewählt – ein anderer Plan gilt erst nach „Aktualisieren“.";
             text += "\n\nAbhilfe: im Feld „Plan“ den veröffentlichten Grundplan wählen und „Aktualisieren“ – bzw. den Grundplan " +
-                    "veröffentlichen.\n\nTrotzdem veröffentlichen?";
+                    "veröffentlichen.\n\n" + OnlineSync.ZielText(einst) + "\n\nTrotzdem veröffentlichen?";   // EB-2 (405)
             return MessageBox.Show(owner, text, titel, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No)
                    == MessageBoxResult.Yes;
         }

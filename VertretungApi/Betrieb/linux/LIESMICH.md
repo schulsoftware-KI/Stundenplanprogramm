@@ -57,8 +57,9 @@ kein neues Admin-Konto, kein Update; ein eingetragener Sicherungsschlüssel (age
 
 1. Browser: `https://<adresse>` → Band **„Probebetrieb – nur Testdaten“** → anmelden als `admin` mit dem Startpasswort →
    eigenes Passwort → **zweiter Faktor** (Pflicht für Admins, z. B. Microsoft Authenticator) → Einstellungen der Schule.
-2. Desktop verbinden: Wocheneditor → „Server verbinden…“ → Verbindung „Testserver“: `https://<adresse>` und den
-   Push-Schlüssel (`vertretung schluessel`) eintragen → „Verbindung testen“ (zeigt „Probebetrieb“) → OK; danach
+2. Desktop verbinden: Wocheneditor → „Server verbinden…“ → Verbindung „Testserver“ (bzw. mit „Neu…“ eine eigene, z. B.
+   „Testserver 2“ – ab EB-2): `https://<adresse>` und den Push-Schlüssel (`vertretung schluessel`) eintragen →
+   „Verbindung testen“ (zeigt „Probebetrieb“, die Anzeige wird violett) → „Diese Verbindung benutzen“ → OK; danach
    Grundplan veröffentlichen, SchILD-Pseudo-Import.
 3. Kolleg:innen nur mit Pseudo-Konten (z. B. ein Kürzel aus dem Pseudo-SchILD), nie mit echten Namen.
 
@@ -165,9 +166,12 @@ Echtbetrieb wieder her.
 
 ## Server 2 „Testschule Echt“ (EB-E, kurz)
 
-Neuer VPS (1 Monat) → Einrichten mit `--zweig weiterbau` → Probebetrieb mit eigenen Pseudodaten → `vertretung
-sicherungsschluessel` (Abholen nach `C:\Vertretung\Testserver2\`) → `vertretung echtbetrieb` → in der App die Checkliste als
-Simulation ausfüllen („SIMULATION – Testschule Echt“), Probedaten entfernen, freigeben → Import der SchILD-Musterdaten →
+Neuer VPS (1 Monat) → Einrichten mit `--zweig weiterbau` → Desktop (Stand weiterbau, ab EB-2): **eigene Verbindung
+„Testserver 2“** anlegen – nicht „Testserver“ umstellen, dessen Schlüssel braucht z63 für Server 1 → Probebetrieb mit eigenen
+Pseudodaten (Anzeige violett) → `vertretung
+sicherungsschluessel` (Abholen nach `C:\Vertretung\Testserver2\`) → `vertretung echtbetrieb` (der Desktop fragt beim nächsten Senden nach, die
+Anzeige wird weiß auf Dunkelrot „ECHTBETRIEB“) → im SchILD-Fenster „Schlüssel für echte Daten anlegen…“ → in der App die
+Checkliste als Simulation ausfüllen („SIMULATION – Testschule Echt“), Probedaten entfernen, freigeben → Import der SchILD-Musterdaten →
 Update, Volltest und Rücksicherung mit Schlüssel, `vertretung probebetrieb` (muss abgelehnt werden). Vor dem Kündigen:
 „Betriebssystem neu installieren“. Einzelheiten: Testanleitung EB-E.
 

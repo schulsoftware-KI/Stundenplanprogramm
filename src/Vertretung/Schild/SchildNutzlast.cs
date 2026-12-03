@@ -33,6 +33,11 @@ namespace Stundenplan_V2.Vertretung
     //  ein eigenes Präfix, damit sich die Prüfsummen nicht gleichen können.
     //  Diese Eingabe darf sich nie ändern – sonst erkennt der nächste Import
     //  die Schüler nicht wieder.
+    //
+    //  EB-2 (408): „volljaehrigAb“ = Erster des Monats, in dem der Schüler 18
+    //  wird (154: eher zu früh als zu spät; 29.02. → Februar) – für jeden
+    //  übertragenen Schüler außer Abgängen (Status 8/9), Pseudo und echt gleich.
+    //  Nie das Geburtsdatum selbst (72); die Prüfsummen-Eingabe bleibt (170).
     // =====================================================================
 
     public sealed class SchildImportNutzlast
@@ -119,6 +124,8 @@ namespace Stundenplan_V2.Vertretung
         public int Status { get; set; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public DateOnly? Aufnahme { get; set; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public List<string>? Kurse { get; set; }
+        /// <summary>EB-2 (408): Erster des Monats des 18. Geburtstags – nur der Monat; null bei Abgängen.</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public DateOnly? VolljaehrigAb { get; set; }
     }
 
     /// <summary>Ergebnis des Aufbaus: Nutzlast oder Sperren, dazu was nicht übertragen wird (ohne Namen).</summary>
@@ -142,6 +149,8 @@ namespace Stundenplan_V2.Vertretung
         public List<string> KlassenleitungOhneKuerzel { get; } = new();
         public int? Lehrkraefte { get; set; }
         public int LehrkraefteOhneKuerzel { get; set; }
+        /// <summary>EB-2 (408): Schüler mit „volljährig ab“ (alle außer Abgängen).</summary>
+        public int MitVolljaehrigAb { get; set; }
     }
 
     public static class SchildNutzlast
@@ -168,6 +177,12 @@ namespace Stundenplan_V2.Vertretung
 
         public static string ExtIdSchild(SchildSchluessel k, long schildId)
             => k.Hmac("S1\n" + schildId.ToString(CultureInfo.InvariantCulture));
+
+        /// <summary>
+        /// EB-2 (408, 154): Erster des Monats, in dem der Schüler 18 wird (29.02. → 1. Februar). Die API verlangt den Ersten
+        /// eines Monats (373).
+        /// </summary>
+        public static DateOnly VolljaehrigAb(DateOnly geburtsdatum) => new(geburtsdatum.Year + 18, geburtsdatum.Month, 1);
 
         // ---- Zuordnung ----
 
@@ -336,8 +351,11 @@ namespace Stundenplan_V2.Vertretung
                     Stufe = stufe,
                     Klasse = klasse,
                     Status = s.Status,
-                    Aufnahme = s.Status == 0 ? s.Aufnahmedatum : null
+                    Aufnahme = s.Status == 0 ? s.Aufnahmedatum : null,
+                    // EB-2 (408): nur der Monat, nicht für Abgänge – das Geburtsdatum bleibt auf diesem Rechner (72)
+                    VolljaehrigAb = abgang ? null : VolljaehrigAb(s.Geburtsdatum)
                 };
+                if (!abgang) r.MitVolljaehrigAb++;
                 if (ids.TryGetValue(s.PersonSchluessel, out long id))
                 {
                     d.ExtIdSchild = ExtIdSchild(schluessel, id);

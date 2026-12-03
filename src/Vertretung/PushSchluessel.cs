@@ -23,6 +23,13 @@ namespace Stundenplan_V2.Vertretung
     //    Datum. Die Adresse bindet den Schlüssel (V2): Zeigt die Verbindung auf
     //    eine andere Adresse, wird er nicht gesendet.
     //  Der Schlüssel wird nie angezeigt, nie geloggt und erscheint in keiner Meldung.
+    //
+    //  EB-2 (402): frei benannte Verbindungen – Datei push_<kurzform>.dat
+    //  (Kurzform: klein, Umlaute ausgeschrieben, nur a–z/0–9). Die Datei der
+    //  alten Namen „Entwicklung“/„Testserver“ bleibt gleich. Die Schlüssel gelten
+    //  je Windows-Benutzer, die Liste der Verbindungen je Plandatei-Ordner: eine
+    //  Verbindung gleichen Namens in einem anderen Ordner (z. B. z63) nutzt
+    //  denselben Schlüssel – zeigt sie auf eine andere Adresse, greift V2.
     // =====================================================================
     public static class PushSchluessel
     {
@@ -39,14 +46,34 @@ namespace Stundenplan_V2.Vertretung
 
         public static string Ordner => SchildSchluessel.Ordner;
 
-        /// <summary>Datei der Verbindung („Entwicklung“ → push_entwicklung.dat).</summary>
-        public static string Pfad(string verbindung)
+        /// <summary>
+        /// EB-2 (402): Kurzform des Namens für die Datei – klein, Umlaute ausgeschrieben (ä → ae, ß → ss), alles außer a–z und
+        /// 0–9 entfällt („Testserver 2“ → „testserver2“). „Entwicklung“ und „Testserver“ ergeben wie bisher „entwicklung“ bzw.
+        /// „testserver“. Leer, wenn der Name keinen Buchstaben und keine Ziffer enthält.
+        /// </summary>
+        public static string Kurzform(string? verbindung)
         {
             var sb = new StringBuilder();
             foreach (char c in (verbindung ?? "").ToLowerInvariant())
+            {
                 if (c is >= 'a' and <= 'z' or >= '0' and <= '9') sb.Append(c);
-            return Path.Combine(Ordner, "push_" + (sb.Length > 0 ? sb.ToString() : "verbindung") + ".dat");
+                else if (c == 'ä') sb.Append("ae");
+                else if (c == 'ö') sb.Append("oe");
+                else if (c == 'ü') sb.Append("ue");
+                else if (c == 'ß') sb.Append("ss");
+            }
+            return sb.ToString();
         }
+
+        /// <summary>Dateiname der Verbindung („Testserver 2“ → push_testserver2.dat).</summary>
+        public static string DateiName(string verbindung)
+        {
+            string k = Kurzform(verbindung);
+            return "push_" + (k.Length > 0 ? k : "verbindung") + ".dat";
+        }
+
+        /// <summary>Datei der Verbindung („Entwicklung“ → push_entwicklung.dat).</summary>
+        public static string Pfad(string verbindung) => Path.Combine(Ordner, DateiName(verbindung));
 
         public static bool Vorhanden(string verbindung) => File.Exists(Pfad(verbindung));
 
@@ -146,6 +173,27 @@ namespace Stundenplan_V2.Vertretung
             if (!File.Exists(pfad)) return false;
             File.Delete(pfad);
             return true;
+        }
+
+        /// <summary>
+        /// EB-2 (402): zieht den Schlüssel einer umbenannten Verbindung in die Datei des neuen Namens um. Lesbar: neu speichern
+        /// (Zwischendatei, Gegenprobe), erst dann die alte Datei löschen. Nicht lesbar (anderer Benutzer): Datei unverändert
+        /// umbenennen. Gibt es unter dem neuen Namen schon eine Datei, nur mit ersetzen = true (sonst IOException).
+        /// </summary>
+        public static void Umbenennen(string alt, string neu, bool ersetzen)
+        {
+            string pfadAlt = Pfad(alt), pfadNeu = Pfad(neu);
+            if (string.Equals(pfadAlt, pfadNeu, StringComparison.OrdinalIgnoreCase) || !File.Exists(pfadAlt)) return;
+            if (File.Exists(pfadNeu) && !ersetzen)
+                throw new IOException($"Unter dem Namen „{neu}“ liegt schon ein Schlüssel ({DateiName(neu)}) – er wird nicht ersetzt.");
+            var e = Laden(alt, out _);
+            if (e != null)
+            {
+                Speichern(neu, e.Adresse, e.Schluessel);
+                e.Schluessel = "";
+                File.Delete(pfadAlt);
+            }
+            else File.Move(pfadAlt, pfadNeu, overwrite: true);
         }
 
         /// <summary>„gespeichert am 28.11.2026 11:42“ bzw. null.</summary>

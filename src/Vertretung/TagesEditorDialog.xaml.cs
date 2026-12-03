@@ -258,10 +258,12 @@ namespace Stundenplan_V2.Vertretung
             if (!_bereit || _plan == null || DpTag.SelectedDate == null)
             { SetzeInfo("Kein Tag gewählt."); return; }
 
-            // PB-2 (302): aktive Verbindung (Umzug des Schlüssels, „Server verbinden…“, Prüfung der Adresse)
-            var einst = OnlineSync.Verbindung(this, _ordner);
+            // PB-2 (302): aktive Verbindung (Umzug des Schlüssels, „Server verbinden…“, Prüfung der Adresse);
+            // EB-2 (403): dazu die kurze Prüfung der Betriebsart (Rückfrage beim Wechsel zum Echtbetrieb).
+            var einst = await OnlineSync.VerbindungAsync(this, _ordner);
             ZeigeZiel();
             if (einst == null) return;
+            if (DpTag.SelectedDate == null) return;
 
             DateTime tag = DpTag.SelectedDate.Value.Date;
             var tp = Tagesplan(tag);
@@ -312,7 +314,7 @@ namespace Stundenplan_V2.Vertretung
                 SetzeInfo($"Veröffentliche {tag:dd.MM.yyyy} ({anz} Änderung(en)) …");
                 await sync.PushTagAsync(_daten.Schuljahr, tag, tp);
                 SetzeInfo($"Online veröffentlicht: {tag:dd.MM.yyyy}, {anz} Änderung(en).");
-                _log?.Invoke($"Online: {tag:dd.MM.yyyy} veröffentlicht ({anz} Änderungen).");
+                _log?.Invoke($"Online: {tag:dd.MM.yyyy} veröffentlicht ({anz} Änderungen) → {OnlineSync.ZielKurz(einst)}.");   // EB-2 (405)
             }
             catch (Exception ex)
             {

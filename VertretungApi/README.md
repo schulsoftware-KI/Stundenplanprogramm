@@ -872,6 +872,8 @@ Aufrufe (alle nur Admin): `GET api/betrieb/status`, `POST api/betrieb/umstellung
 
 ## Desktop: Server verbinden (PB-2)
 
+> Seit EB-2 frei benannte Verbindungen und Format 3 – siehe „Desktop: Verbindungen (EB-2)“. Dieser Abschnitt beschreibt PB-2.
+
 Knopf **„Server verbinden…“** im Wocheneditor und im SchILD-Fenster (Reiter „Import“; vorher „Online-Einstellungen…“).
 Code: `src/Vertretung/ServerVerbindenDialog.cs`, `OnlineSync_Verbindung.cs`, `PushSchluessel.cs`. Keine API-Änderung.
 
@@ -896,6 +898,50 @@ Code: `src/Vertretung/ServerVerbindenDialog.cs`, `OnlineSync_Verbindung.cs`, `Pu
 - **„Seed-Schüler entfernen…“** erscheint nur, wenn der Status `betrieb = "Entwicklung"` meldet (nicht im Probebetrieb, 299 d).
 - **Rückweg:** ein älterer Desktop liest `BaseUrl` und `Quelle`, findet aber keinen Schlüssel (401) – dann die gesicherte
   alte `vertretung_online.json` zurückkopieren. Die DPAPI-Dateien stören ihn nicht.
+
+## Desktop: Verbindungen (EB-2)
+
+Seit EB-2 (Entscheidungen 401–411) hat „Server verbinden…“ eine **Liste frei benannter Verbindungen** (z. B. „Entwicklung“,
+„Testserver“, „Testserver 2“), eine davon aktiv; dazu im SchILD-Fenster der Schlüssel für echte Daten, „volljährig ab“ und die
+Freigabe. Nur Desktop – **keine API-Änderung**, keine Migration.
+
+- **`vertretung_online.json` Format 3:** `"Format": 3`, `"Aktiv"`, `"Verbindungen"` als Liste
+  (`Name`, `Adresse`, `Betriebsart`, `GeprueftAm`), `"BaseUrl"` (Adresse der aktiven), `"Quelle"` – **nie ein Schlüssel**.
+  Format 2 und die alte Form werden weiter gelesen; geschrieben wird immer Format 3 (vorher einmal Sicherung
+  `vertretung_online_vor_EB-2.json` daneben). **Ältere Desktops** (PB-2) lesen Format 3 als „nicht lesbar“ und senden
+  nichts; Rückweg: die Sicherung zurückkopieren.
+- **Namen:** 1–30 Zeichen (Buchstaben auch mit Umlauten, Ziffern, Leerzeichen, `-`, `_`), eindeutig ohne Groß-/Kleinschreibung
+  und nach der Kurzform der Schlüsseldatei; höchstens 10 Verbindungen; die aktive lässt sich nicht entfernen.
+- **Push-Schlüssel** je Verbindung wie bisher (DPAPI, an die Adresse gebunden): `%LOCALAPPDATA%\Stundenplan\push_<kurzform>.dat`,
+  Kurzform = Name klein, Umlaute ausgeschrieben, nur a–z/0–9 („Testserver 2“ → `push_testserver2.dat`). „Entwicklung“ und
+  „Testserver“ behalten ihre Dateien. Die Schlüssel gelten **je Windows-Benutzer**, die Liste **je Plandatei-Ordner** – eine
+  gleichnamige Verbindung in einem anderen Ordner (z. B. z63) nutzt denselben Schlüssel. Umbenennen nimmt die Datei auf Wunsch
+  mit; Entfernen fragt, ob auch der Schlüssel gelöscht wird (Standard: nein). Ohne gespeicherten Schlüssel gilt
+  `CHANGE-ME-dev-key` für jede **lokale** Adresse.
+- **Betriebsart je Verbindung gemerkt** (Entwicklung | Probebetrieb | Echtbetrieb, mit Zeit) – aus „Verbindung testen“, jedem
+  SchILD-Status und einer kurzen Prüfung **vor dem Senden** (`GET api/schild/status`, 5 s, höchstens alle 10 Minuten je
+  Verbindung; scheitert sie, wird ohne Prüfung gesendet). **Wechsel zum Echtbetrieb** → einmalige Rückfrage „Weiter senden?“;
+  vom Echtbetrieb weg → Hinweis. „Ordner beobachten“ (Untis) fragt nie, sondern **hält** die Tage, bis „Geänderte Tage trotzdem
+  senden…“.
+- **Anzeige „veröffentlicht nach: …“** (Wocheneditor, SchILD-, Untis-Fenster, Liste) nach der Betriebsart: Entwicklung grau,
+  Probebetrieb violett, **Echtbetrieb weiß auf Dunkelrot „ECHTBETRIEB – …“**, unbekannt orange; ein Problem (kein Schlüssel,
+  http nach außen …) geht vor (orange ⚠).
+- **Ziel in Bestätigungen und Protokoll:** „Grundplan veröffentlichen…“, „Zeitraum veröffentlichen…“, Untis „Veröffentlichen“ /
+  „Ordner beobachten…“ und SchILD „Importieren…“ nennen „Ziel: <Verbindung> · <Adresse> (<Betriebsart>)“ (im Echtbetrieb mit ⚠);
+  die Protokollzeilen „Online: …“ nennen Verbindung und Betriebsart. Einzelne Tage fragen weiter nicht nach.
+- **„Verbindung testen“** merkt die Betriebsart (mit OK), zeigt einen Wechsel als eigene Zeile und im Echtbetrieb „Echte Daten
+  freigegeben: ja/nein (n Punkte offen)“. Keine Warnung mehr nach dem Namen; nur eine Entwicklungs-API im Internet ist orange.
+  Das Ergebnis verschwindet, sobald Adresse oder Schlüssel sich ändern (PB-2 Befund c).
+- **SchILD-Schlüssel für echte Daten anlegen…** (Reiter „Import“, ohne Export): Erklärung → Speicherort der Sicherung
+  (Cloud-Ordner → Warnung) → Kennwort zweimal (≥ 12 Zeichen) → **erst die Sicherung schreiben und zur Probe einlesen**, dann
+  DPAPI → Kennung für die Checkliste (Kontomenü → „Betrieb“ → Punkt 5). Bricht etwas ab, wird nichts gespeichert. Die
+  Schlüsselzeile zeigt beide Arten; „Schlüssel sichern…“ geht auch ohne Export (bei beiden Arten mit Rückfrage).
+- **„volljährig ab“:** Der Desktop schickt `volljaehrigAb` = Erster des Monats des 18. Geburtstags (29.02. → Februar) für jeden
+  übertragenen Schüler außer Abgängen – Pseudo und echt; nie das Geburtsdatum, die Prüfsummen bleiben. Bericht: „volljährig ab:
+  n Schüler“. Ältere Server ignorieren das Feld.
+- **Freigabe:** Im Echtbetrieb zeigt die Statuszeile „echte Daten noch nicht freigegeben (n Punkte offen)“ bzw. „freigegeben“.
+  Vor der Freigabe sendet der Desktop echte Daten **gar nicht** (rotes Band „Nicht gesendet: …“); sperrt die API trotzdem
+  („Freigabe“, Status war veraltet), erklärt „Was tun?“ den Weg.
 
 ## SchILD-Daten prüfen und Pseudo-Export (Phase 5.2a, Desktop)
 

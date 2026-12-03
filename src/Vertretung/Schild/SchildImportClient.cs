@@ -15,7 +15,8 @@ namespace Stundenplan_V2.Vertretung
     //  SchILD-Import (wie GrundplanSync: Server-Adresse + X-Api-Key der aktiven
     //  Verbindung – seit PB-2 „Server verbinden…“, Schlüssel mit DPAPI).
     //
-    //    GET  api/schild/status          – Betriebsart, Kalender, Schülerzahlen, letzter Import, Vorschlag
+    //    GET  api/schild/status          – Betriebsart, Kalender, Schülerzahlen, letzter Import, Vorschlag; seit EB-1a
+    //                                      Freigabe (umstellungOffen, offenePunkte) – EB-2 merkt die Betriebsart
     //    POST api/schild/import          – Probelauf (Vorschau) bzw. Import
     //    POST api/schild/seed-entfernen  – nur Entwicklung
     //    POST api/schild/rueckweg/abruf  – P4b: Fehlstunden mit Abholcode (nur Prüfsummen, keine Namen)
@@ -68,6 +69,17 @@ namespace Stundenplan_V2.Vertretung
         public DateOnly? VorschlagGiltAb { get; set; }
         /// <summary>5.2c-1: Kennung des Schlüssels beim letzten Import dieser Art (null = noch keiner bzw. vor 5.2c).</summary>
         public string? KennungLetzterImport { get; set; }
+
+        /// <summary>
+        /// EB-1a (391), im Desktop seit EB-2 (409): Echtbetrieb und echte Daten in der App noch nicht freigegeben – der Import
+        /// echter Daten ist dann gesperrt; der Desktop sendet sie gar nicht erst. Ältere APIs: false.
+        /// </summary>
+        public bool UmstellungOffen { get; set; }
+        /// <summary>EB-1a: offene Punkte der Checkliste (nur im Echtbetrieb).</summary>
+        public int OffenePunkte { get; set; }
+
+        [System.Text.Json.Serialization.JsonIgnore]
+        public bool IstEchtbetrieb => string.Equals(Betrieb, OnlineEinstellungen.BetriebEcht, StringComparison.OrdinalIgnoreCase);
     }
 
     public sealed class SchildZeitraumDto
@@ -279,13 +291,17 @@ namespace Stundenplan_V2.Vertretung
         private static readonly TimeSpan LangeZeit = TimeSpan.FromMinutes(5);
 
         private readonly OnlineEinstellungen _einst;
+        private readonly string _ordner;
 
-        /// <param name="ordner">Ordner der Plandatei (seit PB-2 nicht mehr nötig – Meldungen nennen die Verbindung).</param>
+        /// <param name="ordner">Ordner der Plandatei – EB-2 (403): dort merkt sich der Desktop die Betriebsart der Verbindung.</param>
         public SchildImportClient(OnlineEinstellungen einst, string ordner)
         {
             _einst = einst;
-            _ = ordner;
+            _ordner = ordner;
         }
+
+        /// <summary>EB-2: die Verbindung, über die dieser Client sendet.</summary>
+        public OnlineEinstellungen Einstellungen => _einst;
 
         public string Adresse => (_einst.BaseUrl ?? "").Trim().TrimEnd('/');
 
@@ -296,7 +312,10 @@ namespace Stundenplan_V2.Vertretung
             string url = $"/api/schild/status?schuljahr={Uri.EscapeDataString(schuljahr)}&abschnitt={abschnitt}";
             var (code, body) = await SendeAsync(HttpMethod.Get, url, null, KurzeZeit);
             if (code != 200) throw Fehler(code, body, "Status");
-            return Lies<SchildStatusAntwort>(body, "Status");
+            var st = Lies<SchildStatusAntwort>(body, "Status");
+            // EB-2 (403): jeder SchILD-Status meldet die Betriebsart an die Verbindung zurück (gemerkt, ohne Rückfrage).
+            OnlineSync.BetriebsartMerken(_ordner, _einst, st.Betrieb, st.UmstellungOffen, st.OffenePunkte);
+            return st;
         }
 
         public async Task<SchildVorschauAntwort> VorschauAsync(SchildImportNutzlast nutzlast)

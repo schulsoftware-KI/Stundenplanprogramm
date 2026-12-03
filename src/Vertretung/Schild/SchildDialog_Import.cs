@@ -7,6 +7,7 @@ using System.Text;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 
@@ -105,6 +106,8 @@ namespace Stundenplan_V2.Vertretung
         private bool _imPaareGeaendert;
         private bool _imNeuzuordnung;
         private SchildSchluessel? _imNeuSchluessel;
+        /// <summary>EB-2: Kennung je Art (Pseudo/echt) mit Zeitstempel der Datei – die Anzeige liest die Datei nicht bei jedem Klick.</summary>
+        private readonly Dictionary<bool, (DateTime Zeit, string Text)> _imKennungen = new();
 
         private sealed class ImAnsicht
         {
@@ -138,12 +141,18 @@ namespace Stundenplan_V2.Vertretung
             "eine neue Vorschau.\n\n" +
             "Schlüssel: Die Prüfsummen entstehen mit einem Schlüssel, der nur auf diesem Rechner liegt – für diesen " +
             "Windows-Benutzer unter …\\AppData\\Local\\Stundenplan (nicht in OneDrive). Er wird beim ersten Import gespeichert. " +
-            "Ohne ihn erkennt der nächste Import die Schüler nicht wieder. Deshalb nach dem ersten echten Import „Schlüssel " +
-            "sichern…“: Datei mit Kennwort auf einen USB-Stick bzw. in den Tresor, das Kennwort getrennt davon. Auf einem neuen " +
-            "Rechner oder für einen anderen Windows-Benutzer „Schlüssel einlesen…“. Pseudodaten haben einen eigenen Schlüssel.\n\n" +
-            "Wohin? Entwicklung und Probebetrieb (Testserver) nehmen nur Pseudodaten, der Echtbetrieb nur echte Daten; echte " +
-            "Daten gehen nur über HTTPS. Verbindung und Schlüssel: „Server verbinden…“ (dieselben wie für „Online " +
-            "veröffentlichen“; oben steht „veröffentlicht nach: …“). In der " +
+            "Ohne ihn erkennt der nächste Import die Schüler nicht wieder. Für echte Daten den Schlüssel am besten schon vor dem " +
+            "ersten Import mit „Schlüssel für echte Daten anlegen…“ anlegen (zuerst eine Sicherung mit Kennwort, dann für diesen " +
+            "Windows-Benutzer; die Kennung kommt in die Checkliste der App, Punkt 5). Sonst entsteht er beim ersten Import – dann " +
+            "danach „Schlüssel sichern…“: Datei mit Kennwort auf einen USB-Stick bzw. in den Tresor, das Kennwort getrennt davon. " +
+            "Auf einem neuen Rechner oder für einen anderen Windows-Benutzer „Schlüssel einlesen…“. Pseudodaten haben einen " +
+            "eigenen Schlüssel.\n\n" +
+            "„Volljährig ab“: Aus dem Geburtsdatum rechnet der Desktop den Ersten des Monats, in dem der Schüler 18 wird, und " +
+            "schickt nur diesen Monat (für den Elternzugang der Sek II). Das Geburtsdatum selbst bleibt auf diesem Rechner.\n\n" +
+            "Wohin? Entwicklung und Probebetrieb nehmen nur Pseudodaten, der Echtbetrieb nur echte Daten; echte " +
+            "Daten gehen nur über HTTPS – und erst, wenn sie in der App freigegeben sind (Kontomenü → „Betrieb“); vorher sendet " +
+            "der Desktop sie gar nicht. Verbindung und Schlüssel: „Server verbinden…“ (dieselben wie für „Online " +
+            "veröffentlichen“; oben steht „veröffentlicht nach: …“, im Echtbetrieb weiß auf Dunkelrot). In der " +
             "Entwicklung sperrt die Vorschau, solange Schüler aus dem Seed in der Datenbank stehen – „Seed-Schüler entfernen…“ " +
             "löscht sie samt Klassenbuchdaten.\n\n" +
             "„Bericht kopieren“ enthält nur Zahlen, Kurs- und Gruppenbezeichnungen – keine Namen. Die Namen der Vorschau bleiben " +
@@ -297,8 +306,10 @@ namespace Stundenplan_V2.Vertretung
             BtnImStatus.IsEnabled = an;
             BtnImEinstellungen.IsEnabled = an;
             BtnImEinlesen.IsEnabled = an;
-            bool pseudo = _export?.IstPseudo ?? false;
-            BtnImSichern.IsEnabled = an && _export != null && SchildSchluessel.Vorhanden(pseudo);
+            // EB-2 (407): „Schlüssel sichern…“ auch ohne Export (beide Arten); „… anlegen…“, solange es keinen echten gibt.
+            BtnImSichern.IsEnabled = an && (SchildSchluessel.Vorhanden(true) || SchildSchluessel.Vorhanden(false));
+            BtnImAnlegen.Visibility = SchildSchluessel.Vorhanden(false) ? Visibility.Collapsed : Visibility.Visible;
+            BtnImAnlegen.IsEnabled = an && !_imNeuzuordnung;
             DpImGiltAb.IsEnabled = an && vor == null;
             var st = _imStatus;
             // PB-2 (299 d, F12): nur in der Entwicklung – im Probebetrieb lehnt der Server ab (st.Pseudo gilt dort auch).
@@ -327,24 +338,51 @@ namespace Stundenplan_V2.Vertretung
             FolgeAnzeigen();   // 5.2b-2b-2: „Folgestand erzeugen…“ (gleiche Anlässe: Prüflauf, Zuordnung, laufender Vorgang)
         }
 
+        /// <summary>
+        /// EB-2 (407): Schlüsselzeile mit beiden Arten, unabhängig vom geladenen Export („Pseudodaten: Kennung B93C-4D60 · echte
+        /// Daten: noch keiner“); für die Art des Exports dazu ein neuer, noch nicht gespeicherter Schlüssel.
+        /// </summary>
         private void ImZeigeSchluessel()
         {
-            if (_export == null) { TxtImSchluessel.Text = ""; return; }
-            bool pseudo = _export.IstPseudo;
-            ImSchluesselLaden(pseudo);
-            string art = SchildSchluessel.ArtText(pseudo);
-            var k = _imSchluessel;
-            TxtImSchluessel.Foreground = Brushes.Black;
-            if (k != null)
-                TxtImSchluessel.Text = k.Neu
-                    ? $"Schlüssel ({art}): neu, Kennung {k.Kennung} – wird beim ersten Import gespeichert."
-                    : $"Schlüssel ({art}): Kennung {k.Kennung}.";
-            else if (_imSchluesselFehler != null && SchildSchluessel.Vorhanden(pseudo))
+            bool? exportArt = _export?.IstPseudo;
+            if (_export != null) ImSchluesselLaden(_export.IstPseudo);
+            bool rot = false;
+            string Teil(bool pseudo)
             {
-                TxtImSchluessel.Text = $"Schlüssel ({art}): nicht lesbar – „Schlüssel einlesen…“.";
-                TxtImSchluessel.Foreground = Brushes.Firebrick;
+                string t;
+                if (exportArt == pseudo && _imSchluessel is SchildSchluessel k && k.Neu)
+                    t = $"neu, Kennung {k.Kennung} – wird beim " + (_imNeuzuordnung ? "Import" : "ersten Import") + " gespeichert";
+                else
+                {
+                    t = ImKennungText(pseudo, out bool lesbar);
+                    if (!lesbar && exportArt == pseudo) rot = true;
+                }
+                return $"{SchildSchluessel.ArtText(pseudo)}: {t}";
             }
-            else TxtImSchluessel.Text = $"Schlüssel ({art}): noch keiner – entsteht beim ersten Import.";
+            TxtImSchluessel.Text = "Schlüssel – " + Teil(true) + " · " + Teil(false);
+            TxtImSchluessel.Foreground = rot ? Brushes.Firebrick : Brushes.Black;
+        }
+
+        /// <summary>„Kennung B93C-4D60“, „noch keiner“ bzw. „nicht lesbar …“ – zwischengespeichert nach dem Zeitstempel der Datei.</summary>
+        private string ImKennungText(bool pseudo, out bool lesbar)
+        {
+            lesbar = true;
+            string pfad = SchildSchluessel.Pfad(pseudo);
+            if (!System.IO.File.Exists(pfad)) { _imKennungen.Remove(pseudo); return "noch keiner"; }
+            DateTime zeit;
+            try { zeit = System.IO.File.GetLastWriteTimeUtc(pfad); }
+            catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) { zeit = DateTime.MinValue; }
+            if (zeit != DateTime.MinValue && _imKennungen.TryGetValue(pseudo, out var c) && c.Zeit == zeit)
+            {
+                lesbar = !c.Text.StartsWith("nicht lesbar", StringComparison.Ordinal);
+                return c.Text;
+            }
+            var k = SchildSchluessel.Laden(pseudo, out _);
+            string text = k != null ? "Kennung " + k.Kennung : "nicht lesbar – „Schlüssel einlesen…“";
+            k?.Vergessen();
+            lesbar = k != null;
+            if (zeit != DateTime.MinValue) _imKennungen[pseudo] = (zeit, text);
+            return text;
         }
 
         private void ImZeigeAuswahl()
@@ -408,7 +446,15 @@ namespace Stundenplan_V2.Vertretung
             }
             else t.Append(" · noch kein Import");
             if (st.KennungLetzterImport != null) t.Append($" · Schlüssel beim letzten Import: Kennung {st.KennungLetzterImport}");
-            TxtImServer.Text = t.ToString();
+            // EB-2 (409): Stand der Freigabe im Echtbetrieb – rot, solange echte Daten nicht freigegeben sind.
+            TxtImServer.Inlines.Clear();
+            TxtImServer.Inlines.Add(new Run(t.ToString()));
+            if (st.IstEchtbetrieb)
+                TxtImServer.Inlines.Add(st.UmstellungOffen
+                    ? new Run($" · echte Daten noch nicht freigegeben ({OnlineSync.PunkteText(st.OffenePunkte)} der Checkliste offen)")
+                    { Foreground = Brushes.Firebrick, FontWeight = FontWeights.Bold }
+                    : new Run(" · echte Daten freigegeben") { Foreground = Brushes.DarkGreen });
+            ZeigeZiel();   // EB-2 (403): der Status hat die Betriebsart gemerkt – Farbe oben neu
         }
 
         private void ImZeigeGiltAb(SchildStatusAntwort st)
@@ -504,10 +550,11 @@ namespace Stundenplan_V2.Vertretung
             if (SchildSchluessel.Vorhanden(pseudo)) _imSchluessel = SchildSchluessel.Laden(pseudo, out _imSchluesselFehler);
         }
 
-        private SchildImportClient? ImClient()
+        private async Task<SchildImportClient?> ImClientAsync()
         {
-            // PB-2 (302): aktive Verbindung (Umzug des Schlüssels, „Server verbinden…“, Prüfung der Adresse)
-            var einst = OnlineSync.Verbindung(this, _planOrdner);
+            // PB-2 (302): aktive Verbindung (Umzug des Schlüssels, „Server verbinden…“, Prüfung der Adresse);
+            // EB-2 (403): dazu die kurze Prüfung der Betriebsart (Rückfrage beim Wechsel zum Echtbetrieb).
+            var einst = await OnlineSync.VerbindungAsync(this, _planOrdner);
             ZeigeZiel();
             if (einst == null) return null;
             var client = new SchildImportClient(einst, _planOrdner);
@@ -528,7 +575,7 @@ namespace Stundenplan_V2.Vertretung
         private async void BtnImStatus_Click(object sender, RoutedEventArgs e)
         {
             if (_laeuft) return;
-            var client = ImClient();
+            var client = await ImClientAsync();
             if (client == null) return;
             ImStart("Frage den Status der API ab …");
             try
@@ -621,7 +668,7 @@ namespace Stundenplan_V2.Vertretung
                 MessageBox.Show(this, vor, "SchILD-Import", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
-            var client = ImClient();
+            var client = await ImClientAsync();
             if (client == null) return;
             // 5.2c-1: Häkchen der Paare und Bestätigungen der Abgänge aus der bisherigen Vorschau mitnehmen.
             var paare = ImPaarWahl();
@@ -684,7 +731,10 @@ namespace Stundenplan_V2.Vertretung
                        "werden deshalb nicht gesendet – nur an den Server im Echtbetrieb.";
             if (!st.Pseudo && pseudo)
                 return $"Die API läuft {st.ImBetrieb} und nimmt keine Pseudodaten an (Entscheidung 83). Pseudodaten nur an die " +
-                       "Entwicklungs-API bzw. den Testserver (Probebetrieb) senden.";
+                       "Entwicklungs-API bzw. einen Server im Probebetrieb senden.";
+            // EB-2 (409): echte Daten vor der Freigabe in der App gar nicht erst senden (keine Namen).
+            if (!pseudo && st.UmstellungOffen)
+                return FreigabeText(st.OffenePunkte);
             if (st.Kalender == null)
                 return $"Für das Schuljahr „{ImSchuljahr()}“ gibt es in der API keinen Kalender" +
                        (st.Schuljahre.Count > 0 ? $" (vorhanden: {string.Join(", ", st.Schuljahre)})" : "") +
@@ -845,6 +895,8 @@ namespace Stundenplan_V2.Vertretung
                     else if (s.Art == "Schluessel")
                         text.Append("\n• Anderer Schlüssel: „Schlüssel einlesen…“ mit der Sicherung des bisherigen Schlüssels. Nur wenn " +
                                     "es keine Sicherung gibt: „Schlüssel verloren – neu zuordnen…“.");
+                    else if (s.Art == "Freigabe")   // EB-2 (409): Status war veraltet – die API hat gesperrt
+                        text.Append("\n• " + FreigabeText(null));
                     else if (s.Art == "Neuzuordnung")
                         text.Append("\n• Neu-Zuordnung nicht möglich bzw. nicht nötig: „Neu-Zuordnung abbrechen“, dann normal " +
                                     "„Vorschau berechnen“.");
@@ -864,6 +916,8 @@ namespace Stundenplan_V2.Vertretung
                 b.Append("\n\nDesktop (Nutzlast):\n");
                 b.Append($"  übertragen: {bau.Schueler} Schüler (davon {bau.Abgaenge} mit Abgang laut SchILD, {bau.MitSchildId} mit " +
                          $"SchILD-ID) · {bau.ZugeordneteKurse} zugeordnete Kurse/Gruppen · {bau.Kursplaetze} Kursplätze\n");
+                // EB-2 (408): „volljährig ab“ – nur der Monat
+                b.Append($"  volljährig ab: {bau.MitVolljaehrigAb} Schüler (nur der Monat; das Geburtsdatum bleibt auf diesem Rechner)\n");
                 if (bau.Warteliste > 0) b.Append($"  nicht übertragen: {bau.Warteliste} Schüler auf der Warteliste (Status 1)\n");
                 // 5.2c-2: Klassenleitungen und Namen der Lehrkräfte (nur Kürzel bzw. Zahlen)
                 b.Append($"  Klassenleitung (Klassen.dat): {bau.Klassenleitungen} Klassen übertragen" +
@@ -919,8 +973,9 @@ namespace Stundenplan_V2.Vertretung
                 return;
             }
             if (schluessel.Pseudo != nutzlast.Pseudo) return;
-            var client = ImClient();
+            var client = await ImClientAsync();
             if (client == null) return;
+            // EB-2 (409): Status kann seit der Vorschau veraltet sein – die API sperrt dann selbst („Freigabe“, ohne Zeilen).
 
             var bestaetigt = _imZeilen.Where(x => x.Bestaetigt && x.D.Id != null && !x.IstPaar).ToList();
             int kandidaten = _imZeilen.Count(x => x.Bestaetigbar && !x.IstPaar);
@@ -965,7 +1020,8 @@ namespace Stundenplan_V2.Vertretung
                       (pseudo ? "." : " – danach bitte „Schlüssel sichern…“.") + "\n"
                     : "") +
                 (pseudo ? "" : "\nACHTUNG: echte Schülerdaten. Die Klassen- und Kurslisten ändern sich ab dem Stichtag; " +
-                               "rückgängig machen lässt sich der Import nur über eine Rücksicherung der Datenbank.\n");
+                               "rückgängig machen lässt sich der Import nur über eine Rücksicherung der Datenbank.\n") +
+                "\n" + OnlineSync.ZielText(client.Einstellungen);   // EB-2 (405)
             if (MessageBox.Show(this, frage, "SchILD-Import", MessageBoxButton.YesNo,
                     pseudo && v.Warnungen.Count == 0 ? MessageBoxImage.Question : MessageBoxImage.Warning,
                     MessageBoxResult.No) != MessageBoxResult.Yes)
@@ -1032,7 +1088,8 @@ namespace Stundenplan_V2.Vertretung
                     _imBericht = ImBerichtText(ergebnis.Bericht);
                     TxtImBericht.Text = _imBericht;
                     var ez = ergebnis.Zahlen;
-                    _log?.Invoke($"SchILD-Import ausgeführt (Protokoll Nr. {ergebnis.ProtokollId}, {art}, gilt ab " +
+                    _log?.Invoke($"SchILD-Import ausgeführt (Protokoll Nr. {ergebnis.ProtokollId}, {art}, " +
+                                 $"→ {OnlineSync.ZielKurz(client.Einstellungen)}, gilt ab " +
                                  $"{Dat(ergebnis.GiltAb)}): neu {ez.Neu}, Name geändert {ez.NameGeaendert}, " +
                                  (ez.Versetzt + ez.Wiederholt > 0 ? $"versetzt {ez.Versetzt}, wiederholt {ez.Wiederholt}, " : "") +
                                  "Klassenwechsel " +
@@ -1223,7 +1280,7 @@ namespace Stundenplan_V2.Vertretung
                     "Seed-Schüler entfernen", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No)
                 != MessageBoxResult.Yes)
                 return;
-            var client = ImClient();
+            var client = await ImClientAsync();
             if (client == null) return;
             bool neuBerechnen = false;
             ImStart("Entferne die Pseudo-Schüler …");
@@ -1256,24 +1313,58 @@ namespace Stundenplan_V2.Vertretung
 
         private async void BtnImSichern_Click(object sender, RoutedEventArgs e)
         {
-            if (_laeuft || _export == null) return;
-            await ImSichernAsync(_export.IstPseudo);
+            if (_laeuft) return;
+            // EB-2 (407): auch ohne geladenen Export; gibt es beide Arten, wird gefragt, welche.
+            bool echt = SchildSchluessel.Vorhanden(false), pseudo = SchildSchluessel.Vorhanden(true);
+            if (!echt && !pseudo)
+            {
+                MessageBox.Show(this, "Es gibt noch keinen gespeicherten Schlüssel – für echte Daten „Schlüssel für echte Daten " +
+                                      "anlegen…“, sonst entsteht er beim ersten Import.", "Schlüssel sichern",
+                    MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            bool welcher = pseudo;   // true = Pseudodaten
+            if (echt && pseudo)
+            {
+                var r = MessageBox.Show(this, $"Welchen Schlüssel sichern?\n\nJa = echte Daten ({ImKennungText(false, out _)})\n" +
+                                              $"Nein = Pseudodaten ({ImKennungText(true, out _)})",
+                    "Schlüssel sichern", MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.Yes);
+                if (r == MessageBoxResult.Cancel) return;
+                welcher = r == MessageBoxResult.No;
+            }
+            await ImSichernAsync(welcher);
         }
 
+        /// <summary>
+        /// Sichert den gespeicherten Schlüssel der Art (Datei mit Kennwort). EB-2: liest ihn selbst – der Schlüssel einer
+        /// laufenden Vorschau (_imSchluessel) bleibt unberührt.
+        /// </summary>
         private async Task ImSichernAsync(bool pseudo)
         {
-            ImSchluesselLaden(pseudo, erzwingen: true);
-            var k = _imSchluessel;
             string art = SchildSchluessel.ArtText(pseudo);
-            if (k == null || k.Neu)
+            string? ladeFehler = null;
+            bool vorhanden = SchildSchluessel.Vorhanden(pseudo);
+            var k = vorhanden ? SchildSchluessel.Laden(pseudo, out ladeFehler) : null;
+            if (k == null)
             {
-                MessageBox.Show(this, k != null || !SchildSchluessel.Vorhanden(pseudo)
-                        ? $"Es gibt noch keinen gespeicherten Schlüssel ({art}) – er entsteht beim ersten Import. Danach sichern."
-                        : _imSchluesselFehler ?? "Der Schlüssel ist nicht lesbar.",
+                MessageBox.Show(this, !vorhanden
+                        ? $"Es gibt noch keinen gespeicherten Schlüssel ({art}) – er entsteht beim ersten Import" +
+                          (pseudo ? "." : " bzw. mit „Schlüssel für echte Daten anlegen…“.")
+                        : ladeFehler ?? "Der Schlüssel ist nicht lesbar.",
                     "Schlüssel sichern", MessageBoxButton.OK, MessageBoxImage.Information);
                 ImAnzeigen();
                 return;
             }
+            try
+            {
+                await ImSichernMitAsync(k, pseudo);
+            }
+            finally { k.Vergessen(); }
+        }
+
+        private async Task ImSichernMitAsync(SchildSchluessel k, bool pseudo)
+        {
+            string art = SchildSchluessel.ArtText(pseudo);
             var dlg = new Microsoft.Win32.SaveFileDialog
             {
                 Title = $"Schlüssel sichern ({art})",
@@ -1312,6 +1403,136 @@ namespace Stundenplan_V2.Vertretung
                                   "auf einem USB-Stick im Tresor, das Kennwort an einem anderen Ort). Auf einem neuen Rechner bzw. " +
                                   "für einen anderen Windows-Benutzer: „Schlüssel einlesen…“.",
                 "Schlüssel sichern", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+
+        /// <summary>EB-2 (409): Text der Sperre „Freigabe“ (lokal bzw. als „Was tun?“).</summary>
+        private static string FreigabeText(int? offen) =>
+            "Echtbetrieb – die echten Daten sind in der App noch nicht freigegeben" +
+            (offen is int n && n > 0 ? $" ({OnlineSync.PunkteText(n)} offen)" : "") + ". Zuerst dort: " +
+            "Kontomenü → „Betrieb“ → „Probedaten entfernen…“ und „Echte Daten freigeben…“ (die Checkliste zeigt, was noch offen " +
+            "ist). Danach hier „Vorschau berechnen“.";
+
+        // =====================================================
+        //  EB-2 (407): Schlüssel für echte Daten anlegen – zuerst die Sicherung, dann DPAPI
+        // =====================================================
+
+        private async void BtnImAnlegen_Click(object sender, RoutedEventArgs e)
+        {
+            if (_laeuft) return;
+            if (SchildSchluessel.Vorhanden(false))
+            {
+                MessageBox.Show(this, $"Für echte Daten gibt es schon einen Schlüssel ({ImKennungText(false, out _)}) – er wird nie " +
+                                      "still ersetzt. Sichern: „Schlüssel sichern…“.", "Schlüssel anlegen",
+                    MessageBoxButton.OK, MessageBoxImage.Information);
+                ImAnzeigen();
+                return;
+            }
+            if (_imNeuzuordnung)
+            {
+                MessageBox.Show(this, "Zuerst die Neu-Zuordnung abbrechen („Neu-Zuordnung abbrechen“).", "Schlüssel anlegen",
+                    MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+            if (MessageBox.Show(this,
+                    "Schlüssel für echte Daten anlegen?\n\n" +
+                    "Wozu: Mit diesem Schlüssel bildet der Desktop die Prüfsummen, an denen der Server die Schüler wiedererkennt " +
+                    "(statt Geburtsdatum und SchILD-ID). Ohne ihn erkennt kein späterer Import die Schüler wieder.\n\n" +
+                    "Wohin: verschlüsselt für diesen Windows-Benutzer auf diesem Rechner (nicht in OneDrive) – und als Sicherung in " +
+                    "eine Datei mit Kennwort für USB-Stick bzw. Tresor.\n\n" +
+                    "Ablauf: 1. Speicherort der Sicherung wählen, 2. Kennwort zweimal eingeben (mindestens " +
+                    $"{SchildSchluessel.MinKennwort} Zeichen), 3. die Sicherung wird geschrieben und zur Probe gelesen – erst dann " +
+                    "wird der Schlüssel hier gespeichert. Bricht etwas ab, wird nichts gespeichert.\n\n" +
+                    "Datei und Kennwort getrennt aufbewahren. Die Kennung kommt danach in die Checkliste der App (Punkt 5).",
+                    "Schlüssel für echte Daten anlegen", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK)
+                return;
+
+            var k = SchildSchluessel.Erzeugen(false);
+            string? pfad = null;
+            bool geschrieben = false;   // die Sicherungsdatei wurde (neu) geschrieben
+            try
+            {
+                var dlg = new Microsoft.Win32.SaveFileDialog
+                {
+                    Title = "Sicherung des Schlüssels für echte Daten",
+                    FileName = $"SchILD-Schluessel_{k.Kennung}_{DateTime.Today:yyyy-MM-dd}.schluessel",
+                    DefaultExt = ".schluessel",
+                    AddExtension = true,
+                    OverwritePrompt = true,
+                    Filter = "Sicherung des SchILD-Schlüssels (*.schluessel)|*.schluessel|Alle Dateien (*.*)|*.*"
+                };
+                if (dlg.ShowDialog(this) != true) return;
+                pfad = dlg.FileName;
+                if (SchildSchluessel.IstCloudOrdner(pfad) &&
+                    MessageBox.Show(this, "Der gewählte Ordner wird in die Cloud synchronisiert (OneDrive, Teams/SharePoint …).\n\n" +
+                                          "Die Sicherung gehört auf einen USB-Stick bzw. in den Tresor – nicht in die Cloud. Trotzdem " +
+                                          "hier speichern?", "Schlüssel anlegen", MessageBoxButton.YesNo, MessageBoxImage.Warning,
+                        MessageBoxResult.No) != MessageBoxResult.Yes)
+                    return;
+                string? kennwort = FrageKennwort(true, "Schlüssel für echte Daten anlegen",
+                    $"Kennwort für die Sicherung (echte Daten, Kennung {k.Kennung}) – mindestens {SchildSchluessel.MinKennwort} " +
+                    "Zeichen. Ohne dieses Kennwort lässt sich die Sicherung nicht einlesen; es wird nirgends gespeichert.");
+                if (kennwort == null) return;
+
+                string? fehler = null;
+                ImStart("Schreibe die Sicherung und lese sie zur Probe …");
+                try
+                {
+                    string ziel = dlg.FileName;
+                    fehler = await Task.Run(() =>
+                    {
+                        k.Sichern(ziel, kennwort);
+                        geschrieben = true;
+                        var kopf = SchildSchluessel.LiesKopf(ziel, out string? kf);
+                        if (kopf == null) return kf ?? "Die Sicherung ließ sich nicht lesen.";
+                        var probe = SchildSchluessel.AusSicherung(kopf, kennwort, out string? pf);
+                        if (probe == null) return pf ?? "Die Sicherung ließ sich nicht lesen.";
+                        bool gleich = probe.Kennung == k.Kennung && !probe.Pseudo;
+                        probe.Vergessen();
+                        return gleich ? null : "Die Sicherung passt nicht zum Schlüssel (Kennung).";
+                    });
+                }
+                catch (Exception sx) { fehler = sx.Message; }
+                finally { ImEnde(); }
+                if (fehler != null)
+                {
+                    MessageBox.Show(this, "Die Sicherung ist fehlgeschlagen – es wurde kein Schlüssel gespeichert.\n\n" + fehler,
+                        "Schlüssel anlegen", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+
+                try
+                {
+                    k.Speichern(ersetzen: false);
+                }
+                catch (Exception sx)
+                {
+                    MessageBox.Show(this, "Der Schlüssel konnte nicht gespeichert werden – es wurde nichts angelegt (die Sicherung " +
+                                          "wird wieder gelöscht).\n\n" + sx.Message, "Schlüssel anlegen",
+                        MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+                string kennung = k.Kennung;
+                pfad = null;   // gilt – nicht mehr löschen
+                _log?.Invoke($"SchILD: Schlüssel (echte Daten, Kennung {kennung}) angelegt und gesichert.");
+                _imSchluesselArt = null;
+                if (_export != null && !_export.IstPseudo)
+                    ImVorschauVerwerfen("Schlüssel für echte Daten angelegt – bitte die Vorschau neu berechnen.");
+                else ImAnzeigen();
+                MessageBox.Show(this, $"Angelegt und gesichert: Schlüssel für echte Daten, Kennung {kennung}.\n\n" +
+                                      $"Sicherung: {dlg.FileName}\nDatei und Kennwort getrennt aufbewahren.\n\n" +
+                                      "In der App: Kontomenü → „Betrieb“ → Punkt 5 → Kennung eintragen.",
+                    "Schlüssel anlegen", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            finally
+            {
+                k.Vergessen();
+                // Kein Schlüssel ohne Sicherung – und keine Sicherung eines Schlüssels, der nicht gespeichert wurde.
+                if (geschrieben && pfad != null)
+                {
+                    try { System.IO.File.Delete(pfad); }
+                    catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) { /* Rest bleibt */ }
+                }
+            }
         }
 
         private async void BtnImEinlesen_Click(object sender, RoutedEventArgs e)

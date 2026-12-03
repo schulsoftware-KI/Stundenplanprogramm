@@ -178,8 +178,8 @@ namespace Stundenplan_V2.Vertretung
                     return;
                 }
 
-                // PB-2 (302): aktive Verbindung (Umzug des Schlüssels, „Server verbinden…“, Prüfung der Adresse)
-                var einst = OnlineSync.Verbindung(win, _ordner);
+                // PB-2 (302): aktive Verbindung (Umzug des Schlüssels, „Server verbinden…“, Prüfung der Adresse); EB-2 (403): Betriebsart
+                var einst = await OnlineSync.VerbindungAsync(win, _ordner);
                 ZeigeZiel();
                 if (einst == null) return;
 
@@ -257,7 +257,7 @@ namespace Stundenplan_V2.Vertretung
             string kopf = $"Zeitraum: {von:dd.MM.yyyy} bis {bis:dd.MM.yyyy} – {tage.Count} Schultag(e), davon {mit} mit " +
                           $"Änderungen ({aend}) und {tage.Count - mit} ohne.\n" +
                           "Jeder dieser Tage wird in der App komplett ersetzt – Tage ohne Buchungen werden dort leer.\n\n" +
-                          $"Server: {einst.BaseUrl}";
+                          OnlineSync.ZielText(einst);   // EB-2 (405)
 
             if (einst.QuelleIstUntis)
             {
@@ -277,7 +277,8 @@ namespace Stundenplan_V2.Vertretung
             }
 
             return MessageBox.Show(owner, "Buchungen des Vertretungsmoduls veröffentlichen?\n\n" + kopf,
-                       "Zeitraum veröffentlichen", MessageBoxButton.OKCancel, MessageBoxImage.Question) == MessageBoxResult.OK;
+                       "Zeitraum veröffentlichen", MessageBoxButton.OKCancel,
+                       einst.IstEchtbetrieb ? MessageBoxImage.Warning : MessageBoxImage.Question) == MessageBoxResult.OK;
         }
 
         /// <summary>Ergebnis eines Laufs „Zeitraum veröffentlichen“.</summary>
@@ -340,7 +341,8 @@ namespace Stundenplan_V2.Vertretung
 
             SetzeInfo($"Zeitraum {von:dd.MM.}–{bis:dd.MM.yyyy}: {erg.Text}");
             _log?.Invoke($"Online: Zeitraum {von:dd.MM.yyyy}–{bis:dd.MM.yyyy}: {erg.Zahlen}" +
-                         (erg.Abgebrochen ? " (abgebrochen)" : erg.FehlerTag != null ? $" (Fehler bei {erg.FehlerTag:dd.MM.yyyy})" : ""));
+                         (erg.Abgebrochen ? " (abgebrochen)" : erg.FehlerTag != null ? $" (Fehler bei {erg.FehlerTag:dd.MM.yyyy})" : "") +
+                         $" → {OnlineSync.ZielKurz(einst)}.");   // EB-2 (405)
             return (erg, fehler);
         }
     }

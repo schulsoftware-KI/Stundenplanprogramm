@@ -368,7 +368,7 @@ namespace Stundenplan_V2.Vertretung
                 return;
             }
 
-            var einst = HoleEinstellungenMitQuelle("veröffentlichen");
+            var einst = await HoleEinstellungenMitQuelleAsync("veröffentlichen");
             if (einst == null) return;
 
             int mit = tage.Count(t => _ergebnis.EintraegeAm(t).Count > 0);
@@ -391,9 +391,10 @@ namespace Stundenplan_V2.Vertretung
                     ? $"\n{_ergebnis.OhneGegenstueck} Zeile(n) ohne Gegenstück im Plan (erscheinen als zusätzliche Stunden bzw. ohne Wirkung).\n"
                     : "") +
                 $"\nPlan: „{_ergebnis.PlanName}“ – der veröffentlichte Grundplan muss zu diesem Plan passen.\n" +
-                $"Server: {einst.BaseUrl}";
+                OnlineSync.ZielText(einst);   // EB-2 (405)
             if (MessageBox.Show(this, frage, "Veröffentlichen", MessageBoxButton.OKCancel,
-                    buchungen.Count > 0 || fehler > 0 ? MessageBoxImage.Warning : MessageBoxImage.Question) != MessageBoxResult.OK)
+                    buchungen.Count > 0 || fehler > 0 || einst.IstEchtbetrieb ? MessageBoxImage.Warning : MessageBoxImage.Question)
+                != MessageBoxResult.OK)
                 return;
 
             await VeroeffentlicheAsync(einst, tage, z.Value.Von, z.Value.Bis);
@@ -403,10 +404,11 @@ namespace Stundenplan_V2.Vertretung
         /// Serveradresse und Quelle prüfen (Entscheidung 120): fehlt die Adresse, wird nachgefragt; steht die Quelle auf
         /// „Vertretungsmodul“, bietet das Fenster an, sie auf „Untis“ umzustellen. null = abgebrochen.
         /// </summary>
-        private OnlineEinstellungen? HoleEinstellungenMitQuelle(string wozu)
+        private async Task<OnlineEinstellungen?> HoleEinstellungenMitQuelleAsync(string wozu)
         {
-            // PB-2 (302): aktive Verbindung (Umzug des Schlüssels, „Server verbinden…“, Prüfung der Adresse)
-            var einst = OnlineSync.Verbindung(this, _planOrdner);
+            // PB-2 (302): aktive Verbindung (Umzug des Schlüssels, „Server verbinden…“, Prüfung der Adresse);
+            // EB-2 (403): dazu die kurze Prüfung der Betriebsart (Rückfrage beim Wechsel zum Echtbetrieb).
+            var einst = await OnlineSync.VerbindungAsync(this, _planOrdner);
             ZeigeQuelle();
             if (einst == null) return null;
 
@@ -554,7 +556,8 @@ namespace Stundenplan_V2.Vertretung
                                   (r.Abgebrochen ? "Abgebrochen – " + r.Zahlen : r.Fehler != null ? "Fehler – " + r.Zahlen : r.Zahlen);
             _log?.Invoke($"Online: Untis-Vertretungen {(automatisch ? "(Ordner beobachten) " : "")}{von:dd.MM.yyyy}–{bis:dd.MM.yyyy}: " +
                          r.Zahlen + (automatisch ? $" {unveraendert} Tag(e) unverändert." : "") +
-                         (r.Abgebrochen ? " (abgebrochen)" : r.Fehler != null ? $" (Fehler bei {r.FehlerTag:dd.MM.yyyy})" : ""));
+                         (r.Abgebrochen ? " (abgebrochen)" : r.Fehler != null ? $" (Fehler bei {r.FehlerTag:dd.MM.yyyy})" : "") +
+                         $" → {OnlineSync.ZielKurz(einst)}.");   // EB-2 (405)
             return r;
         }
 

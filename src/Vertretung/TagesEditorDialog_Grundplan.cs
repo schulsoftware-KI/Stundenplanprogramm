@@ -30,8 +30,8 @@ namespace Stundenplan_V2.Vertretung
                 return;
             }
 
-            // PB-2 (302): aktive Verbindung (Umzug des Schlüssels, „Server verbinden…“, Prüfung der Adresse)
-            var einst = OnlineSync.Verbindung(this, _ordner);
+            // PB-2 (302): aktive Verbindung (Umzug des Schlüssels, „Server verbinden…“, Prüfung der Adresse); EB-2 (403): Betriebsart
+            var einst = await OnlineSync.VerbindungAsync(this, _ordner);
             ZeigeZiel();
             if (einst == null) return;
 
@@ -85,10 +85,11 @@ namespace Stundenplan_V2.Vertretung
                 $"Kalender {_daten.Schuljahr}: {nFrei} freie Zeiträume\n" +
                 (dto.RaumInfo != null ? dto.RaumInfo + "\n" : "") + "\n" +
                 (hinweis != null ? "⚠ " + hinweis + "\n\n" : "") +
-                "Eine bereits vorhandene Version mit demselben Gültig-ab-Datum wird ersetzt.";
+                "Eine bereits vorhandene Version mit demselben Gültig-ab-Datum wird ersetzt.\n\n" +
+                OnlineSync.ZielText(einst);   // EB-2 (405)
             if (MessageBox.Show(frage, "Grundplan veröffentlichen",
                     MessageBoxButton.OKCancel,
-                    hinweis != null ? MessageBoxImage.Warning : MessageBoxImage.Question) != MessageBoxResult.OK)
+                    hinweis != null || einst.IstEchtbetrieb ? MessageBoxImage.Warning : MessageBoxImage.Question) != MessageBoxResult.OK)
                 return;
 
             try
@@ -99,7 +100,8 @@ namespace Stundenplan_V2.Vertretung
                 string art = GrundplanSync.WarVersionErsetzt(antwort) ? "Version ersetzt" : "neue Version";
                 SetzeInfo($"Grundplan veröffentlicht: „{dto.Bezeichnung}\" ab {gueltigAb:dd.MM.yyyy}, {dto.Slots.Count} Einträge ({art}).");
                 _log?.Invoke($"Online: Grundplan '{dto.Bezeichnung}' ab {gueltigAb:dd.MM.yyyy} veröffentlicht " +
-                             $"({dto.Slots.Count} Einträge, davon {dto.MitRaumplanRaum} mit Raum aus dem Raumplan, {art}).");
+                             $"({dto.Slots.Count} Einträge, davon {dto.MitRaumplanRaum} mit Raum aus dem Raumplan, {art}) → " +
+                             OnlineSync.ZielKurz(einst) + ".");   // EB-2 (405)
             }
             catch (Exception ex)
             {

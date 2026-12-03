@@ -174,6 +174,17 @@ importieren · 7. UV als GPU exportieren · 8. Gezielt fixieren/ignorieren ·
 
 ---
 
+## Online-Anlage: Server einrichten und betreiben
+
+Vertretungsmodul, App und digitales Klassenbuch laufen auf einem gemieteten Linux-Server. Schritt für Schritt für Schulen:
+[`docs/Server_einrichten_und_betreiben.md`](docs/Server_einrichten_und_betreiben.md) (Entwurf). Technische Referenz für
+Betreuer:innen und Entwicklung: [`VertretungApi/Betrieb/linux/LIESMICH.md`](VertretungApi/Betrieb/linux/LIESMICH.md).
+Für die Vertretungsplanung: [`docs/Anleitung_Vertretungsplaner.docx`](docs/Anleitung_Vertretungsplaner.docx).
+Das Programm für den Server gibt es als fertiges Paket unter
+[Releases](https://github.com/schulsoftware-KI/Stundenplanprogramm/releases) (gebaut vom Workflow `Serverpaket`).
+
+---
+
 ## Lizenz
 
 Copyright (c) 2026 schulsoftware-KI

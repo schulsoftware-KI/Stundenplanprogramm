@@ -1,17 +1,20 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC1111
 # =====================================================================
-#  Vertretung – Update des Servers auf einen Commit aus seinem Zweig (PB-1b, Entscheidungen 301/313, 315, 316; EB-1b: Zweig
-#  aus /etc/vertretung/zweig, ohne die Datei master – 341, 376)
+#  Vertretung – Update des Servers (PB-1b, Entscheidungen 301/313, 315, 316; EB-1b 341, 376; PK 421–424)
+#  Bezug „Paket“ (Schulen; die laufende Version hat eine Datei VERSION): neuestes Paket des Kanals (/etc/vertretung/kanal:
+#  stabil bzw. vorab) bzw. das genannte Paket – laden, Prüfsumme, auspacken; gebaut wird nichts.
+#  Bezug „Quelle“ (Tests): neuester Commit des Zweigs (/etc/vertretung/zweig, sonst master) bzw. der genannte Commit – bauen.
 #
 #  Aufruf als root (bequemer über den Befehl „vertretung“):
-#    aktualisieren.sh [COMMIT]    neuester Stand des Zweigs bzw. der genannte Commit (muss im Zweig liegen)
+#    aktualisieren.sh [VERSION|COMMIT]  neuestes Paket bzw. Paket VERSION (z. B. v1.2.0) – beim Bezug „Quelle“: Commit
 #    aktualisieren.sh --zurueck   eine Version zurück (mit Rücksicherung, falls die Datenbank sonst nicht passt)
 #    aktualisieren.sh --neustart  Dienst neu starten und prüfen (z. B. nach einer Änderung der Einstellungsdatei)
 #
 #  Ablauf eines Updates:
 #    1. Stand holen, Ziel bestimmen        2. neue Commits und Migrationen zeigen, Rückfrage
-#    3. bauen (als vertretung-bau) – scheitert der Bau, läuft die alte Version unverändert weiter
+#    3. bauen (als vertretung-bau) bzw. Paket laden und prüfen – scheitert das, läuft die alte Version unverändert weiter
+#       (beim Paket: erst laden und prüfen, dann die Migrationen aus dem Paket zeigen und fragen)
 #    4. Sicherung (…_vor-update-<commit>.dump.gpg) – ohne Sicherung kein Update
 #    5. anhalten → umstellen (Verweis „aktuell“, Units der neuen Version) → starten → prüfen (Lebenszeichen,
 #       Migrationen, über Caddy). Fehler: alte Version zurück; hat das Update Migrationen angewendet, Rückfrage,
@@ -29,8 +32,8 @@ HIER="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 
 aufruf() {
     cat <<'EOF'
-Aufruf (als root):  aktualisieren.sh [COMMIT] | --zurueck | --neustart
-Bequemer:           vertretung aktualisieren [COMMIT] · vertretung zurueck · vertretung neustart
+Aufruf (als root):  aktualisieren.sh [VERSION|COMMIT] | --zurueck | --neustart
+Bequemer:           vertretung aktualisieren [VERSION] · vertretung zurueck · vertretung neustart
 EOF
 }
 
@@ -81,9 +84,13 @@ rueckweg() {
 }
 
 aktualisieren() {
-    local angabe="${1:-}" alt alt_commit neu neu_mig weg_mig anzahl sicherung
+    local angabe="${1:-}" alt alt_commit neu neu_mig weg_mig anzahl
     alt=$(version_aktiv)
-    [[ -n "$alt" ]] || fehler "Hier ist noch nichts installiert – zuerst installieren.sh (siehe LIESMICH)."
+    [[ -n "$alt" ]] || fehler "Hier ist noch nichts installiert – zuerst installieren.sh (Anleitung, Teil 3)."
+    if paketbetrieb; then
+        aktualisieren_paket "$angabe"
+        return
+    fi
     alt_commit=$(cat "$alt/COMMIT")
 
     schritt "1/6 Stand holen"
@@ -129,8 +136,15 @@ aktualisieren() {
         neu="$NEUE_VERSION"
     fi
 
+    umstellen_und_pruefen "$alt" "$neu" "${ZIEL_COMMIT:0:7}"
+}
+
+# umstellen_und_pruefen ALT NEU NAME – Schritte 4–6 (gleich für Paket und Quelle): Sicherung, umstellen, prüfen, aufräumen
+umstellen_und_pruefen() {
+    local alt="$1" neu="$2" name="$3" sicherung c7
+    c7=$(cut -c1-7 "$neu/COMMIT")
     schritt "4/6 Sicherung"
-    sicherung_anlegen "vor-update-${ZIEL_COMMIT:0:7}" \
+    sicherung_anlegen "vor-update-$c7" \
         || fehler "Die Sicherung ist fehlgeschlagen – ohne Sicherung kein Update. Die laufende Version bleibt unverändert."
     sicherung="$SICHERUNG_DATEI"
 
@@ -141,14 +155,71 @@ aktualisieren() {
     else
         rueckweg "$alt" "$sicherung"
         if (( RUECKWEG_OK )); then
-            fehler "Das Update auf ${ZIEL_COMMIT:0:7} ist fehlgeschlagen; es läuft wieder $(basename "$alt")."
+            fehler "Das Update auf $name ist fehlgeschlagen; es läuft wieder $(basename "$alt")."
         fi
-        fehler "Das Update auf ${ZIEL_COMMIT:0:7} ist fehlgeschlagen, und die alte Version startet auch nicht – bitte: vertretung log 100"
+        fehler "Das Update auf $name ist fehlgeschlagen, und die alte Version startet auch nicht – bitte: vertretung log 100"
     fi
 
     schritt "6/6 Aufräumen"
     versionen_aufraeumen
+    rm -rf -- "$OPT/einrichtung"
     ok "Update fertig: $(version_text "$neu")"
+}
+
+# PK (421–424): Update mit Paket – neuestes des Kanals bzw. das genannte
+aktualisieren_paket() {
+    local angabe="${1:-}" alt alt_version ziel kanal vergleich neu neu_mig weg_mig
+    alt=$(version_aktiv)
+    alt_version=$(head -n 1 "$alt/VERSION")
+    kanal=$(kanal_lesen)
+
+    schritt "1/6 Stand holen"
+    if [[ -n "$angabe" ]]; then
+        paket_version_gueltig "$angabe" || fehler "„$angabe“ ist kein Paketname (z. B. v1.2.0 bzw. v1.2.0-wb.1)."
+        ziel="$angabe"
+    else
+        ziel=$(neueste_paketversion "$kanal") \
+            || fehler "Kein Paket gefunden (Kanal $kanal, Quelle $(paketquelle_lesen)) – Internet bzw. GitHub prüfen."
+    fi
+    info "Bezug:  Pakete, Kanal $kanal"
+    info "Jetzt:  $(head -n 1 "$alt/STAND")"
+    info "Neu:    $ziel"
+    if [[ "$ziel" == "$alt_version" ]]; then
+        ok "Dieses Paket ist schon installiert – nichts zu tun."
+        return 0
+    fi
+    vergleich=$(paket_vergleich "$ziel" "$alt_version")
+    if [[ "$vergleich" == -1 ]]; then
+        [[ -n "$angabe" ]] || { ok "Installiert ist schon ein neueres Paket ($alt_version) – nichts zu tun."; return 0; }
+        warnung "$ziel ist älter als das installierte Paket $alt_version."
+    fi
+
+    schritt "2/6 Paket laden und prüfen"
+    neu=$(version_fuer_paket "$ziel")
+    if [[ -n "$neu" ]]; then
+        ok "Schon geladen: $(version_text "$neu")"
+    else
+        paket_holen "$ziel" || fehler "Das Paket $ziel ließ sich nicht laden bzw. prüfen – die laufende Version bleibt unverändert."
+        paket_uebernehmen "$PAKET_ORDNER" || fehler "Das Paket ließ sich nicht übernehmen – die laufende Version bleibt unverändert."
+        neu="$NEUE_VERSION"
+    fi
+
+    schritt "3/6 Änderungen"
+    info "Neu:    $(head -n 1 "$neu/STAND")"
+    weg_mig=$(LC_ALL=C comm -23 <(migrationen_in_db) "$neu/MIGRATIONEN" | paste -sd ' ' || true)
+    [[ -z "$weg_mig" ]] || fehler "Das Paket $ziel kennt diese Migration(en) der Datenbank nicht: $weg_mig. Zurück geht es nur mit „vertretung zurueck“ (mit Rücksicherung)."
+    neu_mig=$(LC_ALL=C comm -13 "$alt/MIGRATIONEN" "$neu/MIGRATIONEN" | paste -sd ' ' || true)
+    if [[ -n "$neu_mig" ]]; then
+        info "Neue Migration(en): $neu_mig"
+        info "Vorher wird gesichert; scheitert das Update, kann die Datenbank zurückgespielt werden."
+    else
+        info "Keine neuen Migrationen."
+    fi
+    if ! frage_jn "Weiter?" n; then
+        info "Abgebrochen – nichts geändert (das geladene Paket bleibt für einen späteren Versuch)."
+        return 0
+    fi
+    umstellen_und_pruefen "$alt" "$neu" "$ziel"
 }
 
 zurueck() {

@@ -2,7 +2,7 @@
 # shellcheck disable=SC1111
 # =====================================================================
 #  vertretung – Befehl für den Alltag auf dem Server (PB-1b, Entscheidung 315; EB-1b: Echtbetrieb, Sicherungsschlüssel,
-#  Zweig). Liegt als Verweis in /usr/local/bin/vertretung (→ /opt/vertretung/aktuell/betrieb/vertretung), damit im
+#  Zweig; PK: Pakete, Kanal). Liegt als Verweis in /usr/local/bin/vertretung (→ /opt/vertretung/aktuell/betrieb/vertretung), damit im
 #  Browser-Terminal kurze Wörter statt langer Pfade reichen. Alle Befehle als root; „vertretung hilfe“ zeigt die Übersicht.
 # =====================================================================
 set -euo pipefail
@@ -14,7 +14,7 @@ HIER="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 hilfe() {
     cat <<'EOF'
 Vertretung – Befehle für den Server (als root):
-  vertretung status                   Dienst, Version, Zweig, Betriebsart, Adresse, Zertifikat, Sicherungen
+  vertretung status                   Dienst, Version, Bezug (Paket/Kanal bzw. Zweig), Betriebsart, Adresse, Zertifikat, Sicherungen
   vertretung log [n] [-f] [caddy|sicherung|pruefung]
                                       die letzten n Zeilen (Standard 50) bzw. laufend mitlesen (-f, Ende: Strg+C)
   vertretung admin-anlegen [name]     Admin-Konto anlegen bzw. neues Startpasswort (setzt auch den zweiten Faktor zurück)
@@ -24,9 +24,11 @@ Vertretung – Befehle für den Server (als root):
                                       Rücksicherungstest (gpg) bzw. mit dem privaten Schlüssel Volltest einer age-Sicherung
   vertretung zurueckspielen [datei] [--schluessel <datei>]
                                       Datenbank auf den Stand einer Sicherung setzen (ohne Datei: Liste; age: mit Schlüssel)
-  vertretung aktualisieren [commit]   Update auf den neuesten Stand des Zweigs bzw. einen Commit daraus
+  vertretung aktualisieren [version]  Update auf das neueste Paket des Kanals bzw. das genannte (z. B. v1.2.0);
+                                      beim Bau aus dem Quellcode: neuester Stand des Zweigs bzw. ein Commit daraus
   vertretung zurueck                  eine Version zurück
-  vertretung zweig [name]             Zweig anzeigen bzw. wechseln (Standard master)
+  vertretung kanal [stabil|vorab]     Kanal der Pakete anzeigen bzw. wechseln (stabil = nur freigegebene Releases)
+  vertretung zweig [name]             nur beim Bau aus dem Quellcode: Zweig anzeigen bzw. wechseln (Standard master)
   vertretung echtbetrieb              Umstellen auf Echtbetrieb (Sicherung, Rückfrage, Neustart) – danach in der App: Betrieb
   vertretung probebetrieb             zurück in den Probebetrieb (nur ohne echte Daten)
   vertretung sicherungsschluessel     Schlüsselpaar für die Sicherung (age) – privater Schlüssel mit Kennwort zum Abholen
@@ -35,7 +37,8 @@ Vertretung – Befehle für den Server (als root):
   vertretung ssh-passwort-aus         SSH-Anmeldung nur noch mit Schlüssel (erst nach Test vom PC aus)
   vertretung hilfe                    diese Übersicht
 Einstellungen: /etc/vertretung/appsettings.Production.json (danach: vertretung neustart)
-Anleitung:     VertretungApi/Betrieb/linux/LIESMICH.md im Repo
+Anleitung:     docs/Server_einrichten_und_betreiben.md im Repo (github.com/schulsoftware-KI/Stundenplanprogramm);
+               technische Referenz: VertretungApi/Betrieb/linux/LIESMICH.md
 EOF
 }
 
@@ -167,7 +170,11 @@ status() {
     else
         warnung "Keine Version installiert."
     fi
-    info "Zweig:        $REPO_ZWEIG"
+    if paketbetrieb; then
+        info "Bezug:        Pakete, Kanal $(kanal_lesen) (Paket $(head -n 1 "$aktiv/VERSION"), gebaut aus $REPO_ZWEIG)"
+    else
+        info "Bezug:        Bau aus dem Quellcode, Zweig $REPO_ZWEIG"
+    fi
     if gesund_lokal; then
         betrieb=$(api_option probebetrieb)
         case "$betrieb" in
@@ -497,7 +504,7 @@ sicherungsschluessel() {
     schritt "Privaten Schlüssel abholen"
     adresse=$(head -n 1 "$ADRESSDATEI" 2>/dev/null || true)
     info "Jetzt am PC (normales PowerShell-Fenster; Zielordner vorher anlegen, nie OneDrive):"
-    info "    scp root@${adresse:-<server>}:/root/$(basename "$datei") C:\\Vertretung\\Testserver2\\"
+    info "    scp root@${adresse:-<server>}:/root/$(basename "$datei") C:\\Vertretung\\Sicherung\\"
     info "Mindestens zwei Kopien an getrennten Orten (z. B. USB-Stick im Tresor), Kennwort getrennt davon."
     info "Ohne Schlüssel UND Kennwort ist keine age-Sicherung mehr lesbar."
     if frage_jn "Abgeholt und Kopie geprüft? Dann wird die Datei hier mit shred gelöscht." n; then
@@ -637,8 +644,33 @@ probebetrieb() {
 # ---------------------------------------------------------------------
 #  EB-1b (341, 376): Zweig anzeigen bzw. wechseln
 # ---------------------------------------------------------------------
+# PK (423): Kanal der Pakete anzeigen bzw. wechseln
+kanal_befehl() {
+    local neu
+    paketbetrieb || fehler "Dieser Server baut aus dem Quellcode (Zweig $REPO_ZWEIG) – Kanäle gibt es nur bei Paketen."
+    if (( $# == 0 )); then
+        info "Kanal: $(kanal_lesen) (stabil = nur freigegebene Releases, vorab = auch Vorab-Releases wie v1.2.0-wb.1)"
+        info "Quelle der Pakete: $(paketquelle_lesen)"
+        info "Wechseln: vertretung kanal stabil|vorab – danach: vertretung aktualisieren"
+        return 0
+    fi
+    (( $# == 1 )) || fehler "Aufruf: vertretung kanal [stabil|vorab]"
+    neu="$1"
+    case "$neu" in stabil|vorab) ;; *) fehler "Kanäle: stabil oder vorab." ;; esac
+    if [[ "$neu" == "$(kanal_lesen)" ]]; then ok "Der Server folgt schon dem Kanal $neu."; return 0; fi
+    sperren
+    datei_setzen "$KANALDATEI" 640 root:"$DIENST_BENUTZER" <<<"$neu" || true
+    ok "Kanal jetzt: $neu."
+    info "Update: vertretung aktualisieren (ein älteres Paket als das installierte wird dabei nicht installiert)."
+}
+
 zweig_befehl() {
     local neu aktiv commit
+    if paketbetrieb; then
+        info "Dieser Server bezieht fertige Pakete (Kanal $(kanal_lesen)); das Paket wurde aus $REPO_ZWEIG gebaut."
+        info "Einen Zweig wählt man nur beim Bau aus dem Quellcode – hier: vertretung kanal [stabil|vorab]"
+        return 0
+    fi
     if (( $# == 0 )); then
         if [[ -s "$ZWEIGDATEI" ]]; then
             info "Zweig: $REPO_ZWEIG ($ZWEIGDATEI)"
@@ -690,6 +722,7 @@ main() {
         aktualisieren)       exec "$HIER/aktualisieren.sh" "$@" ;;
         zurueck)             exec "$HIER/aktualisieren.sh" --zurueck ;;
         zweig)               zweig_befehl "$@" ;;
+        kanal)               kanal_befehl "$@" ;;
         echtbetrieb)         echtbetrieb ;;
         probebetrieb)        probebetrieb ;;
         sicherungsschluessel) sicherungsschluessel ;;

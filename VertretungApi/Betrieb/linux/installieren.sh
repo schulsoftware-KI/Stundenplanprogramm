@@ -1,17 +1,23 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC1111
 # =====================================================================
-#  Vertretung – Testserver einrichten (Ubuntu 24.04 LTS, als root) – PB-1b, Entscheidungen 300, 304, 305, 312–317
+#  Vertretung – Server einrichten (Ubuntu 24.04 LTS, als root) – PB-1b, Entscheidungen 300, 304, 305, 312–317; PK 421–424
 #
-#  Laden und starten im Browser-Terminal von Hostinger (zwei Zeilen, siehe LIESMICH.md):
-#      curl -fsSLO https://raw.githubusercontent.com/schulsoftware-KI/Stundenplanprogramm/master/VertretungApi/Betrieb/linux/installieren.sh
+#  Für Schulen (Anleitung: docs/Server_einrichten_und_betreiben.md) – fertiges Paket aus einem Release, zwei Zeilen:
+#      curl -fsSLO https://github.com/schulsoftware-KI/Stundenplanprogramm/releases/latest/download/installieren.sh
 #      bash installieren.sh
-#  Anderer Zweig (EB-1b, 341, 376 – z. B. Server 2 von „weiterbau“): in der ersten Zeile „master“ durch den Zweig ersetzen und
-#      bash installieren.sh --zweig weiterbau        (oder VERTRETUNG_ZWEIG=weiterbau bash installieren.sh)
+#  Die Kopie im Release trägt den Namen ihres Pakets (PAKET_VERSION_EINGEBAUT, vom Workflow gesetzt): Das Skript lädt genau
+#  dieses Paket, prüft die Prüfsumme (SHA256SUMS des Releases), packt es aus und läuft mit dessen Skripten weiter. Gebaut
+#  wird auf dem Server nichts. Vorab-Release (z. B. Server 2): …/releases/download/<version>/installieren.sh. Ohne Stempel
+#  (Skript aus dem Repo): bash installieren.sh --version v1.2.0. Andere Quelle der Pakete: --paketquelle https://…
+#
+#  Für Tests – Bau aus dem Quellcode (wie bis EB-2): das Skript aus dem Repo (raw) laden und
+#      bash installieren.sh                          neuester Stand von master
+#      bash installieren.sh --zweig weiterbau        anderer Zweig (oder VERTRETUNG_ZWEIG=weiterbau)
 #  Der Zweig steht danach in /etc/vertretung/zweig (Updates folgen ihm; wechseln: vertretung zweig <name>).
-#  Das Skript zeigt den neuesten Commit des Zweigs und fragt, ob dieser Stand installiert wird; danach läuft es mit
-#  den Skripten genau dieses Commits weiter. Gefragt wird sonst nur die Adresse (Vorschlag mit Enter übernehmen) und –
-#  falls ein SSH-Schlüssel hinterlegt ist – ob die SSH-Passwortanmeldung abgeschaltet wird.
+#
+#  Gefragt wird nur, ob der gezeigte Stand installiert wird, die Adresse (Vorschlag mit Enter übernehmen) und – falls ein
+#  SSH-Schlüssel hinterlegt ist – ob die SSH-Passwortanmeldung abgeschaltet wird.
 #
 #  Wiederholbar: Ein zweiter Lauf ergänzt nur, was fehlt – nie neue Schlüssel, nie eine neue Datenbank, kein neues
 #  Admin-Konto, kein Update (dafür: vertretung aktualisieren).
@@ -19,9 +25,10 @@
 #      installieren.sh --adresse NAME       andere Adresse (AllowedHosts, Caddyfile, Zertifikat)
 #      installieren.sh --ssh-passwort-aus   SSH-Anmeldung nur noch mit Schlüssel
 #
-#  Schritte: 1 Prüfen · 2 Stand (und Zweig) · 3 Adresse · 4 System (Zeitzone, Updates, Swap, Journal) · 5 Pakete (PostgreSQL 17,
-#  Caddy, .NET 10, ufw, age …) · 6 Benutzer und Ordner · 7 Programm bauen · 8 Datenbank · 9 Einstellungen und Schlüssel ·
-#  10 Dienst · 11 Firewall · 12 Caddy (HTTPS) · 13 Sicherung · 14 SSH · 15 Abschluss (Schlüssel einmal, Admin-Konto)
+#  Schritte: 1 Prüfen · 2 Stand (Paket bzw. Zweig) · 3 Adresse · 4 System (Zeitzone, Updates, Swap, Journal) · 5 Pakete
+#  (PostgreSQL 17, Caddy, .NET 10 – beim Paket nur die Laufzeit –, ufw, age …) · 6 Benutzer und Ordner · 7 Programm (Paket
+#  übernehmen bzw. bauen) · 8 Datenbank · 9 Einstellungen und Schlüssel · 10 Dienst · 11 Firewall · 12 Caddy (HTTPS) ·
+#  13 Sicherung · 14 SSH · 15 Abschluss (Schlüssel einmal, Admin-Konto)
 # =====================================================================
 set -euo pipefail
 umask 022
@@ -40,16 +47,131 @@ PGDG_SCHLUESSEL_URL="https://www.postgresql.org/media/keys/ACCC4CF8.asc"
 CADDY_SCHLUESSEL_URL="https://dl.cloudsmith.io/public/caddy/stable/gpg.key"
 
 # ---------------------------------------------------------------------
-#  Vorlauf: Allein geladen (ohne gemeinsam.sh daneben) holt das Skript den Stand aus dem Repo, lässt ihn bestätigen
-#  und startet sich aus genau diesem Commit neu. Ist schon eine Version installiert, übernimmt deren Skript.
+#  Vorlauf: Allein geladen (ohne gemeinsam.sh daneben) holt das Skript ein Paket (PK) bzw. den Stand aus dem Repo, lässt
+#  ihn bestätigen und startet sich aus genau diesem Stand neu. Ist schon eine Version installiert, übernimmt deren Skript.
 # ---------------------------------------------------------------------
+# PK (422): Beim Release setzt der Workflow hier den Namen des Pakets ein (Anhang installieren.sh). Leer = Skript aus dem
+# Repo – dann Bau aus dem Quellcode, außer mit --version.
+PAKET_VERSION_EINGEBAUT=""
+PAKETQUELLE_GITHUB="https://github.com/schulsoftware-KI/Stundenplanprogramm/releases/download"
+
 vorlauf() {
-    local wurzel="${PRUEF_WURZEL:-}" opt quelle aktuell repo commit antwort ziel zweig="" i j
+    local wurzel="${PRUEF_WURZEL:-}" aktuell version="$PAKET_VERSION_EINGEBAUT" pquelle="" quelle_modus=0 i j
+    aktuell="$wurzel/opt/vertretung/aktuell"
+    [[ $EUID -eq 0 ]] || { echo "FEHLER: Bitte als root ausführen." >&2; exit 1; }
+    for (( i=1; i<=$#; i++ )); do
+        j=$((i + 1))
+        case "${!i}" in
+            --zweig)        quelle_modus=1 ;;
+            --version)      version="${!j:-}"; [[ -n "$version" ]] || { echo "FEHLER: --version braucht einen Namen (z. B. --version v1.2.0)." >&2; exit 1; } ;;
+            --paketquelle)  pquelle="${!j:-}"; [[ -n "$pquelle" ]] || { echo "FEHLER: --paketquelle braucht eine Adresse (https://…)." >&2; exit 1; } ;;
+        esac
+    done
+    if [[ -n "${VERTRETUNG_ZWEIG:-}" ]]; then quelle_modus=1; fi
+
+    if [[ -f "$aktuell/FERTIG" && -x "$aktuell/betrieb/installieren.sh" && ! "$aktuell/betrieb/installieren.sh" -ef "$SELBST" ]]; then
+        exec "$aktuell/betrieb/installieren.sh" "$@"
+    fi
+    if (( ! quelle_modus )) && [[ -n "$version" ]]; then
+        vorlauf_paket "$version" "${pquelle:-$PAKETQUELLE_GITHUB}" "$@"
+    fi
+    vorlauf_quelle "$@"
+}
+
+# Vorlauf mit Paket (PK): laden, Prüfsumme, Inhalt prüfen, auspacken, bestätigen, mit dessen installieren.sh weiter.
+# Gleiche Prüfungen wie paket_holen/paket_auspacken in gemeinsam.sh (dort für Updates) – beide gleich halten.
+vorlauf_paket() {
+    local version="$1" pquelle="$2" wurzel="${PRUEF_WURZEL:-}" opt datei tmp ziel praefix zeile name f soll ist antwort
     local -a weiter=()
-    opt="$wurzel/opt/vertretung"; quelle="$opt/quelle"; aktuell="$opt/aktuell"
+    shift 2
+    while (( $# > 0 )); do
+        case "$1" in
+            --version|--paketquelle) shift; if (( $# > 0 )); then shift; fi ;;
+            *) weiter+=("$1"); shift ;;
+        esac
+    done
+    opt="$wurzel/opt/vertretung"
+    datei="vertretung-server-$version.tar.gz"
+    praefix="vertretung-server-$version"
+    if [[ ! "$version" =~ ^v[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}(-[0-9A-Za-z][0-9A-Za-z.-]{0,40})?$ ]]; then
+        echo "FEHLER: „$version“ ist kein gültiger Paketname (z. B. v1.2.0 bzw. v1.2.0-wb.1)." >&2; exit 1
+    fi
+    if [[ ! "$pquelle" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~/-]*[A-Za-z0-9._~-])?$ ]] \
+        && ! [[ -n "$wurzel" && "$pquelle" =~ ^http://127\.0\.0\.1:[0-9]+(/[A-Za-z0-9._~/-]*[A-Za-z0-9._~-])?$ ]]; then
+        echo "FEHLER: „$pquelle“ ist keine gültige Paketquelle (https://… ohne / am Ende)." >&2; exit 1
+    fi
+
+    echo
+    echo "== Vertretung – Server einrichten (Paket $version) =="
+    if ! command -v curl >/dev/null || ! command -v sha256sum >/dev/null || ! command -v tar >/dev/null; then
+        echo "   curl wird installiert …"
+        DEBIAN_FRONTEND=noninteractive apt-get -q -o DPkg::Lock::Timeout=600 update >/dev/null \
+            && DEBIAN_FRONTEND=noninteractive apt-get -y -q -o DPkg::Lock::Timeout=600 install --no-install-recommends curl ca-certificates coreutils tar >/dev/null \
+            || { echo "FEHLER: curl lässt sich nicht installieren (apt-get)." >&2; exit 1; }
+    fi
+    mkdir -p "$opt"
+    tmp=$(mktemp -d "$opt/.paket.XXXXXX")
+    echo "   Lade $datei …"
+    if ! curl -fL# --retry 3 -m 900 -o "$tmp/$datei" "$pquelle/$version/$datei"; then
+        rm -rf -- "$tmp"
+        echo "FEHLER: Das Paket $version lässt sich nicht laden ($pquelle/$version/) – gibt es den Release, ist das Internet erreichbar?" >&2
+        exit 1
+    fi
+    if ! curl -fsSL --retry 3 -m 60 -o "$tmp/SHA256SUMS" "$pquelle/$version/SHA256SUMS"; then
+        rm -rf -- "$tmp"; echo "FEHLER: Die Prüfsummen (SHA256SUMS) zu $version lassen sich nicht laden." >&2; exit 1
+    fi
+    soll=$(awk -v f="$datei" '$2 == f || $2 == "*" f { print $1; exit }' "$tmp/SHA256SUMS")
+    ist=$(sha256sum "$tmp/$datei" | cut -d' ' -f1)
+    if [[ ! "$soll" =~ ^[0-9a-f]{64}$ || "$soll" != "$ist" ]]; then
+        rm -rf -- "$tmp"
+        echo "FEHLER: Die Prüfsumme von $datei passt nicht zu SHA256SUMS – Download unvollständig oder verändert. Nichts installiert." >&2
+        exit 1
+    fi
+    echo "   ✓ Prüfsumme in Ordnung (SHA-256 ${ist:0:16}…)."
+    while IFS= read -r zeile; do
+        case "${zeile:0:1}" in -|d) ;; *) rm -rf -- "$tmp"; echo "FEHLER: Das Paket enthält etwas anderes als Dateien und Ordner." >&2; exit 1 ;; esac
+    done < <(tar -tvzf "$tmp/$datei" 2>/dev/null || echo "?")
+    while IFS= read -r name; do
+        if [[ "$name" != "$praefix" && "$name" != "$praefix/" && "$name" != "$praefix/"* ]] || [[ "/$name/" == */../* ]]; then
+            rm -rf -- "$tmp"; echo "FEHLER: Das Paket enthält einen unerwarteten Pfad („$name“)." >&2; exit 1
+        fi
+    done < <(tar -tzf "$tmp/$datei" 2>/dev/null || echo "/?")
+    mkdir -p "$tmp/x"
+    tar -xzf "$tmp/$datei" -C "$tmp/x" --no-same-owner --no-same-permissions \
+        || { rm -rf -- "$tmp"; echo "FEHLER: Das Paket lässt sich nicht auspacken." >&2; exit 1; }
+    for f in app/VertretungApi.dll betrieb/installieren.sh betrieb/gemeinsam.sh COMMIT STAND VERSION; do
+        [[ -f "$tmp/x/$praefix/$f" ]] || { rm -rf -- "$tmp"; echo "FEHLER: Im Paket fehlt $f." >&2; exit 1; }
+    done
+    if [[ "$(head -n 1 "$tmp/x/$praefix/VERSION")" != "$version" ]]; then
+        rm -rf -- "$tmp"; echo "FEHLER: Das Paket nennt eine andere Version als $version." >&2; exit 1
+    fi
+    ziel="$opt/einrichtung/$version"
+    mkdir -p "$opt/einrichtung"
+    rm -rf -- "$ziel"
+    mv "$tmp/x/$praefix" "$ziel"
+    rm -rf -- "$tmp"
+    chown -R root:root "$ziel"
+    echo "   Paket: $(head -n 1 "$ziel/STAND")"
+    printf '   Diesen Stand installieren? [j/N] '
+    read -r antwort || antwort=""
+    case "${antwort,,}" in
+        j|ja|y|yes) ;;
+        *) rm -rf -- "$ziel"; echo "   Abgebrochen – nichts installiert."; exit 0 ;;
+    esac
+    if [[ -n "$wurzel" && "${PRUEF_NUR_VORLAUF:-}" == 1 ]]; then   # Prüfstand: hier anhalten
+        printf 'WEITER: %s --aus-paket %s --paketquelle %s %s\n' "$ziel/betrieb/installieren.sh" "$ziel" "$pquelle" "${weiter[*]}"
+        exit 0
+    fi
+    exec bash "$ziel/betrieb/installieren.sh" --aus-paket "$ziel" --paketquelle "$pquelle" "${weiter[@]}"
+}
+
+# Vorlauf aus dem Quellcode (Tests): Stand des Zweigs holen, bestätigen lassen, mit den Skripten dieses Commits neu starten.
+vorlauf_quelle() {
+    local wurzel="${PRUEF_WURZEL:-}" opt quelle repo commit antwort ziel zweig="" i j
+    local -a weiter=()
+    opt="$wurzel/opt/vertretung"; quelle="$opt/quelle"
     repo="https://github.com/schulsoftware-KI/Stundenplanprogramm.git"
     if [[ -n "$wurzel" && -n "${PRUEF_REPO:-}" ]]; then repo="$PRUEF_REPO"; fi
-    [[ $EUID -eq 0 ]] || { echo "FEHLER: Bitte als root ausführen." >&2; exit 1; }
     # EB-1b: Zweig aus --zweig, VERTRETUNG_ZWEIG bzw. /etc/vertretung/zweig (sonst master)
     for (( i=1; i<=$#; i++ )); do
         if [[ "${!i}" == --zweig ]]; then
@@ -71,12 +193,8 @@ vorlauf() {
     weiter=("$@")
     if [[ " $* " != *" --zweig "* ]]; then weiter+=(--zweig "$zweig"); fi
 
-    if [[ -f "$aktuell/FERTIG" && -x "$aktuell/betrieb/installieren.sh" && ! "$aktuell/betrieb/installieren.sh" -ef "$SELBST" ]]; then
-        exec "$aktuell/betrieb/installieren.sh" "$@"
-    fi
-
     echo
-    echo "== Vertretung – Testserver einrichten =="
+    echo "== Vertretung – Server einrichten (Bau aus dem Quellcode, Zweig $zweig) =="
     if ! command -v git >/dev/null; then
         echo "   git wird installiert …"
         DEBIAN_FRONTEND=noninteractive apt-get -q -o DPkg::Lock::Timeout=600 update >/dev/null \
@@ -135,12 +253,19 @@ NEUE_PASSPHRASE=0
 HTTPS_OK=0
 NEUSTART_NOETIG=0   # EB-1b: Einstellungsdatei ergänzt – laufende API einmal neu starten
 ZWEIG_ANGABE=""     # EB-1b: --zweig
+PAKET_ANGABE=""     # PK: --aus-paket ORDNER (ausgepacktes Paket aus dem Vorlauf)
+PAKETQUELLE_ANGABE=""   # PK: --paketquelle URL
+BEZUG="quelle"      # PK: paket (fertiges Paket) | quelle (Bau aus dem Quellcode)
+PAKET_VERSION=""    # PK: Name des Pakets (z. B. v1.2.0)
 
 aufruf() {
     cat <<'EOF'
 Aufruf (als root):
-  bash installieren.sh                  einrichten bzw. Fehlendes ergänzen
-  bash installieren.sh --zweig NAME     dasselbe für einen anderen Zweig als master (nur bei der Erstinstallation)
+  bash installieren.sh                  einrichten bzw. Fehlendes ergänzen (Kopie aus einem Release: dessen Paket;
+                                        Kopie aus dem Repo: Bau aus dem Quellcode von master)
+  bash installieren.sh --version V      Paket V installieren (z. B. v1.2.0; nur bei der Erstinstallation)
+  bash installieren.sh --paketquelle U  Pakete von U statt von den Releases auf GitHub (U/<version>/…, U/stabil.txt)
+  bash installieren.sh --zweig NAME     Bau aus dem Quellcode eines anderen Zweigs als master (Tests; nur bei der Erstinstallation)
   installieren.sh --adresse NAME        andere Adresse (bequemer: vertretung adresse NAME)
   installieren.sh --ssh-passwort-aus    SSH nur noch mit Schlüssel (bequemer: vertretung ssh-passwort-aus)
 EOF
@@ -171,7 +296,9 @@ system_pruefen() {
     ram=$(awk '/^MemTotal:/ { print int($2 / 1024) }' /proc/meminfo)
     info "Ubuntu ($CODENAME) · Speicher $ram MB · frei $frei GB"
     (( frei >= 6 )) || fehler "Zu wenig freier Platz ($frei GB; nötig sind etwa 6 GB für Pakete, Bau und Versionen)."
-    curl -fsS -m 20 -o /dev/null https://github.com || fehler "Keine Verbindung zu github.com – Internet prüfen."
+    if [[ "$BEZUG" == quelle ]]; then
+        curl -fsS -m 20 -o /dev/null https://github.com || fehler "Keine Verbindung zu github.com – Internet prüfen."
+    fi
     ok "System geprüft."
 }
 
@@ -462,18 +589,20 @@ EOF
 
 pakete_einrichten() {
     local laufzeiten
-    apt_laufen install --no-install-recommends ca-certificates curl gnupg git python3
+    local -a basis=(ca-certificates curl gnupg python3) dotnet=(aspnetcore-runtime-10.0)
+    if [[ "$BEZUG" == quelle ]]; then basis+=(git); dotnet=(dotnet-sdk-10.0 aspnetcore-runtime-10.0); fi
+    apt_laufen install --no-install-recommends "${basis[@]}"
     quelle_einrichten postgresql "$PGDG_SCHLUESSEL_URL" "$PGDG_FP" "https://apt.postgresql.org/pub/repos/apt" "$CODENAME-pgdg"
     quelle_einrichten caddy-stable "$CADDY_SCHLUESSEL_URL" "$CADDY_FP" "https://dl.cloudsmith.io/public/caddy/stable/deb/debian" "any-version"
     info "Pakete installieren (einige Minuten) …"
     apt_laufen update
     apt_laufen install --no-install-recommends "postgresql-$PG_VERSION" "postgresql-client-$PG_VERSION" caddy \
-        dotnet-sdk-10.0 aspnetcore-runtime-10.0 ufw unattended-upgrades fontconfig fonts-dejavu-core fonts-liberation2 \
+        "${dotnet[@]}" ufw unattended-upgrades fontconfig fonts-dejavu-core fonts-liberation2 \
         libicu74 tzdata openssl age
     laufzeiten=$(dotnet --list-runtimes 2>/dev/null || true)
     grep -E '^Microsoft\.AspNetCore\.App 10\.' >/dev/null <<<"$laufzeiten" \
         || fehler "Die ASP.NET-Laufzeit 10 fehlt nach der Installation (dotnet --list-runtimes)."
-    ok "Pakete: PostgreSQL $PG_VERSION, Caddy $(caddy version 2>/dev/null | awk '{ print $1 }' || true), .NET SDK $(dotnet --version 2>/dev/null || true), age $(age --version 2>/dev/null || true)"
+    ok "Pakete: PostgreSQL $PG_VERSION, Caddy $(caddy version 2>/dev/null | awk '{ print $1 }' || true), ASP.NET $(grep -E '^Microsoft\.AspNetCore\.App 10\.' <<<"$laufzeiten" | tail -n 1 | awk '{ print $2 }')$([[ "$BEZUG" == quelle ]] && printf ', .NET SDK %s' "$(dotnet --version 2>/dev/null || true)"), age $(age --version 2>/dev/null || true)"
 
     if datei_setzen "$WURZEL/etc/apt/apt.conf.d/52vertretung-unattended-upgrades" 644 root:root <<EOF
 // Vertretung (PB-1b, 314, F7): Updates automatisch auch aus den Quellen von PostgreSQL und Caddy
@@ -889,6 +1018,21 @@ adresse_aendern() {
 # ---------------------------------------------------------------------
 #  EB-1b (341, 376): Zweig – bei der Erstinstallation aus --zweig (Vorlauf), sonst aus /etc/vertretung/zweig
 # ---------------------------------------------------------------------
+# PK (423): Paket – Kanal (stabil bzw. vorab) und Quelle der Pakete; bei der Erstinstallation aus dem Paketnamen und
+# --paketquelle, danach bleiben die Dateien, wie sie sind (ändern: vertretung kanal <name>)
+bezug_einrichten() {
+    local erst="$1" kanal zweig=""
+    if (( erst )); then
+        if [[ -s "$KANALDATEI" ]]; then kanal=$(kanal_lesen); else kanal=$(kanal_fuer_version "$PAKET_VERSION"); fi
+        if [[ -f "$PAKET_ANGABE/ZWEIG" ]]; then zweig=$(head -n 1 "$PAKET_ANGABE/ZWEIG"); fi
+        if [[ -n "$PAKETQUELLE_ANGABE" ]] && ! paketquelle_gueltig "$PAKETQUELLE_ANGABE"; then
+            fehler "„$PAKETQUELLE_ANGABE“ ist keine gültige Paketquelle (https://…)."
+        fi
+        bezug_dateien_setzen "$kanal" "$PAKETQUELLE_ANGABE" "$zweig"
+    fi
+    ok "Bezug: Pakete, Kanal $(kanal_lesen) (Quelle: $(paketquelle_lesen))"
+}
+
 zweig_einrichten() {
     if [[ -n "$ZWEIG_ANGABE" && -s "$ZWEIGDATEI" && "$ZWEIG_ANGABE" != "$REPO_ZWEIG" ]]; then
         fehler "Dieser Server folgt $REPO_ZWEIG – wechseln mit: vertretung zweig $ZWEIG_ANGABE"
@@ -908,10 +1052,18 @@ einrichten() {
     local commit="$1" aktiv erst=0 version push="" pass="" konten
     aktiv=$(version_aktiv)
     if [[ -z "$aktiv" ]]; then
-        [[ -n "$commit" ]] || vorlauf    # holt den Stand, fragt und startet neu (kehrt nicht zurück)
+        if [[ -n "$PAKET_ANGABE" ]]; then
+            [[ -s "$PAKET_ANGABE/COMMIT" && -s "$PAKET_ANGABE/VERSION" ]] || fehler "$PAKET_ANGABE ist kein ausgepacktes Paket."
+            BEZUG=paket
+            commit=$(head -n 1 "$PAKET_ANGABE/COMMIT")
+            PAKET_VERSION=$(head -n 1 "$PAKET_ANGABE/VERSION")
+        else
+            [[ -n "$commit" ]] || vorlauf    # holt Paket bzw. Stand, fragt und startet neu (kehrt nicht zurück)
+        fi
         erst=1
     else
         commit=$(cat "$aktiv/COMMIT")
+        if [[ -s "$aktiv/VERSION" ]]; then BEZUG=paket; PAKET_VERSION=$(head -n 1 "$aktiv/VERSION"); fi
     fi
 
     schritt "1/15 Prüfen"
@@ -919,8 +1071,13 @@ einrichten() {
 
     schritt "2/15 Stand"
     if (( erst )); then info "Erstinstallation"; else info "Eingerichtet – ein zweiter Lauf ergänzt nur, was fehlt (Update: vertretung aktualisieren)."; fi
-    info "Stand: $(commit_text "$commit")"
-    zweig_einrichten
+    if [[ "$BEZUG" == paket ]]; then
+        if [[ -n "$aktiv" ]]; then info "Paket: $(head -n 1 "$aktiv/STAND")"; else info "Paket: $(head -n 1 "$PAKET_ANGABE/STAND")"; fi
+        bezug_einrichten "$erst"
+    else
+        if [[ -n "$aktiv" ]]; then info "Stand: $(head -n 1 "$aktiv/STAND")"; else info "Stand: $(commit_text "$commit")"; fi
+        zweig_einrichten
+    fi
 
     schritt "3/15 Adresse"
     if [[ -s "$ADRESSDATEI" ]]; then
@@ -940,13 +1097,24 @@ einrichten() {
     benutzer_einrichten
 
     schritt "7/15 Programm"
-    version=$(version_fuer_commit "$commit")
-    if [[ -n "$version" ]]; then
-        ok "Gebaut: $(version_text "$version")"
+    if [[ "$BEZUG" == paket ]]; then
+        version=$(version_fuer_paket "$PAKET_VERSION")
+        if [[ -n "$version" ]]; then
+            ok "Paket: $(version_text "$version")"
+        else
+            paket_uebernehmen "$PAKET_ANGABE" || fehler "Das Paket ließ sich nicht übernehmen (Meldung oben)."
+            version="$NEUE_VERSION"
+            geaendert "Paket $PAKET_VERSION übernommen"
+        fi
     else
-        programm_bauen "$commit" || fehler "Der Bau ist fehlgeschlagen (Protokoll: $BAU_LOG). Nach einer Korrektur installieren.sh noch einmal starten."
-        version="$NEUE_VERSION"
-        geaendert "Programm gebaut"
+        version=$(version_fuer_commit "$commit")
+        if [[ -n "$version" ]]; then
+            ok "Gebaut: $(version_text "$version")"
+        else
+            programm_bauen "$commit" || fehler "Der Bau ist fehlgeschlagen (Protokoll: $BAU_LOG). Nach einer Korrektur installieren.sh noch einmal starten."
+            version="$NEUE_VERSION"
+            geaendert "Programm gebaut"
+        fi
     fi
 
     schritt "8/15 Datenbank"
@@ -996,8 +1164,9 @@ einrichten() {
     elif (( ! HTTPS_OK )); then
         warnung "HTTPS steht noch nicht – siehe oben (vertretung adresse <name>, vertretung log caddy)."
     fi
-    info "Befehle: vertretung hilfe · Zustand: vertretung status · Anleitung: Betrieb/linux/LIESMICH.md"
-    info "Echtbetrieb später: vertretung sicherungsschluessel, dann vertretung echtbetrieb (LIESMICH, „Umstellung auf Echtbetrieb“)."
+    info "Befehle: vertretung hilfe · Zustand: vertretung status"
+    info "Anleitung: docs/Server_einrichten_und_betreiben.md im Repo (github.com/schulsoftware-KI/Stundenplanprogramm)"
+    info "Echtbetrieb später: vertretung sicherungsschluessel, dann vertretung echtbetrieb (Anleitung, Teil 7 und 8)."
 }
 
 main() {
@@ -1007,6 +1176,10 @@ main() {
             --aus-quelle)       commit="${2:-}"; shift $(( $# > 1 ? 2 : 1 )) ;;
             --zweig)            ZWEIG_ANGABE="${2:-}"; shift $(( $# > 1 ? 2 : 1 ))
                                 zweig_gueltig "$ZWEIG_ANGABE" || fehler "„$ZWEIG_ANGABE“ ist kein gültiger Zweig (Buchstaben, Ziffern, . _ - /)." ;;
+            --aus-paket)        PAKET_ANGABE="${2:-}"; shift $(( $# > 1 ? 2 : 1 )) ;;
+            --paketquelle)      PAKETQUELLE_ANGABE="${2:-}"; shift $(( $# > 1 ? 2 : 1 )) ;;
+            --version)          [[ -z "$(version_aktiv)" ]] || fehler "Hier ist schon eine Version installiert – Update: vertretung aktualisieren ${2:-}"
+                                fehler "--version gilt nur für das Skript aus dem Repo bzw. aus einem Release (Erstinstallation)." ;;
             --adresse)          modus=adresse; name="${2:-}"; shift $(( $# > 1 ? 2 : 1 )) ;;
             --ssh-passwort-aus) modus=ssh; shift ;;
             -h|--hilfe)         aufruf; return 0 ;;

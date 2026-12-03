@@ -1,0 +1,111 @@
+# Serverpaket der Vertretungs-App (PK, Entscheidungen 421–422)
+#
+# - Push auf master/weiterbau (nur bei Änderungen unter VertretungApi/): bauen und Paket zusammenstellen – zur Probe,
+#   nichts wird veröffentlicht (Ergebnis 7 Tage als Artefakt des Laufs).
+# - Tag v… (z. B. v1.0.0 bzw. Vorab-Release v0.9.0-wb.1): dasselbe, dann Release mit drei Anhängen:
+#   vertretung-server-<tag>.tar.gz, installieren.sh (mit eingesetztem Paketnamen) und SHA256SUMS.
+#   Tags mit Bindestrich werden Vorab-Releases (Kanal „vorab“, z. B. Server 2); ohne Bindestrich „latest“ für Schulen.
+#   Gibt es den Release schon (im Browser angelegt), werden die Anhänge ergänzt bzw. ersetzt.
+#
+# Gebaut wird wie bisher auf dem Server (programm_bauen in Betrieb/linux/gemeinsam.sh): framework-abhängig, ohne AppHost;
+# auf dem Server genügt die ASP.NET-Laufzeit 10 aus Ubuntu. Zusammenstellen: VertretungApi/Betrieb/paket_bauen.sh.
+name: Serverpaket
+
+on:
+  push:
+    branches: [master, weiterbau]
+    tags: ['v*']
+    paths:
+      - 'VertretungApi/**'
+      - '.github/workflows/serverpaket.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: serverpaket-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  bauen:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.name.outputs.version }}
+    steps:
+      - name: Quelltext
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0          # für den Zweig, der den Commit enthält (Anzeige „Zweig“ auf der Seite „Betrieb“)
+          persist-credentials: false
+
+      - name: .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Name des Pakets
+        id: name
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            v="$GITHUB_REF_NAME"
+          else
+            v="v0.0.0-probe.$GITHUB_RUN_NUMBER"
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "Paket: $v"
+
+      - name: Bauen (wie auf dem Server)
+        shell: bash
+        env:
+          DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+          DOTNET_NOLOGO: '1'
+        run: dotnet publish VertretungApi/VertretungApi.csproj -c Release -o "$RUNNER_TEMP/app" -p:UseAppHost=false --nologo -v minimal
+
+      - name: Paket zusammenstellen
+        shell: bash
+        env:
+          PAKETNAME: ${{ steps.name.outputs.version }}
+        run: bash VertretungApi/Betrieb/paket_bauen.sh --app "$RUNNER_TEMP/app" --version "$PAKETNAME" --ausgabe "$RUNNER_TEMP/ausgabe"
+
+      - name: Ergebnis aufheben
+        uses: actions/upload-artifact@v4
+        with:
+          name: serverpaket
+          path: ${{ runner.temp }}/ausgabe/
+          retention-days: 7
+          if-no-files-found: error
+
+  veroeffentlichen:
+    needs: bauen
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Ergebnis holen
+        uses: actions/download-artifact@v4
+        with:
+          name: serverpaket
+          path: ausgabe
+
+      - name: Release anlegen bzw. ergänzen
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          ( cd ausgabe && sha256sum -c SHA256SUMS )
+          vorab=()
+          if [[ "$TAG" == *-* ]]; then vorab=(--prerelease); fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" ausgabe/* --clobber
+          else
+            gh release create "$TAG" ausgabe/* "${vorab[@]}" --verify-tag --title "$TAG" \
+              --notes "Serverpaket der Vertretungs-App (API und App) für Ubuntu 24.04 – Commit ${GITHUB_SHA::7}. Installation und Update: docs/Server_einrichten_und_betreiben.md. Prüfsummen: SHA256SUMS."
+          fi

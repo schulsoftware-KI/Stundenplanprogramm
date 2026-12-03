@@ -776,8 +776,11 @@ Eingabe-DTOs: Wo `null` „keine Angabe“ heißt, ist das Feld nullbar (z. B. `
 
 ## Testserver unter Linux (PB-1b)
 
-Skripte in `Betrieb/linux/` für einen **Testserver mit Pseudodaten** (Ubuntu 24.04 LTS, z. B. Hostinger) – Kurzanleitung:
-`Betrieb/linux/LIESMICH.md`. Einrichten mit zwei Zeilen im Browser-Terminal:
+Skripte in `Betrieb/linux/` für einen **Testserver mit Pseudodaten** (Ubuntu 24.04 LTS, z. B. Hostinger) – Anleitung für Schulen:
+`docs/Server_einrichten_und_betreiben.md` (SA-1), technische Referenz: `Betrieb/linux/LIESMICH.md`. **Seit PK (weiterbau):** Schulen
+installieren ein fertiges Paket aus einem Release (Workflow `.github/workflows/serverpaket.yml`, Zusammenstellen `Betrieb/paket_bauen.sh`;
+`installieren.sh` aus dem Release lädt es, prüft `SHA256SUMS`, baut nichts; Updates nach Kanal `stabil`/`vorab`). Bau aus dem
+Quellcode wie bisher für Tests. Einrichten aus dem Quellcode mit zwei Zeilen im Browser-Terminal:
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/schulsoftware-KI/Stundenplanprogramm/master/VertretungApi/Betrieb/linux/installieren.sh
 bash installieren.sh

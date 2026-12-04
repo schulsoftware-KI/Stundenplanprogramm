@@ -92,7 +92,7 @@ Bericht: `C:\Vertretung\TS\bericht_<Datum_Uhrzeit>.csv` – je Zeile und Zugang 
 powershell -ExecutionPolicy Bypass -File .\pruefungen\api\TS.ps1 -Testserver <adresse ohne https://>
 ```
 
-- Bricht ab, wenn der Server **keinen Probebetrieb** meldet (nie gegen einen Echtserver). Nur https, höchstens **eine Anfrage je
+- Bricht ab, wenn der Server **keinen Probebetrieb** meldet (nie gegen einen Echtserver; Ausnahme Server 2: `-Echtbetrieb`, unten). Nur https, höchstens **eine Anfrage je
   Sekunde**, kein admin, **nichts wird geändert** (nur GET bzw. Ablehnungen; die Anmeldungen setzen „letzte Anmeldung“).
 - **Fünf Prüfkonten** (vom admin in der App angelegt bzw. – Eltern – über einen Code eingerichtet, Startpasswort vorher im
   Browser geändert):
@@ -115,6 +115,24 @@ powershell -ExecutionPolicy Bypass -File .\pruefungen\api\TS.ps1 -Testserver <ad
   Erlaubte **teure Exporte** (Klassenbuch-PDF, Kursheft, Fehlzeiten-CSV) laufen dort nicht (Download-Protokoll, Last) – nur ihre
   Ablehnungen; die Ausgabe zählt sie als „übersprungen“.
 - Bericht `C:\Vertretung\TS\bericht_testserver_<Datum_Uhrzeit>.csv`. Dauer etwa 15 Minuten (mit Sekretariat und Eltern).
+
+### Server im Echtbetrieb (TS-E, nur Server 2 mit Musterdaten)
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\pruefungen\api\TS.ps1 -Testserver <adresse ohne https://> -Echtbetrieb
+```
+
+- Für einen Testserver im **Echtbetrieb** mit Musterdaten (EB-E, Server 2) – nie gegen den Server einer Schule. Ohne `-Echtbetrieb`
+  bleibt der Schutz oben unverändert (Abbruch, wenn kein Probebetrieb).
+- Verlangt: **kein** Probebetrieb, **kein** Testdatum, OpenAPI **404** (kein Entwicklungsserver). Vor dem Lauf die **Adresse noch
+  einmal eintippen** – auch mit `-Ja` (das überspringt nur „weiter? (j/n)“).
+- Sonst wie oben: nur GET bzw. Ablehnungen, eine Anfrage je Sekunde, kein admin, dieselben Tabellen und Prüfkonten (jetzt Personen
+  der Musterdaten; Sekretariat und Elternzugang in den Einstellungen an bzw. `-OhneSekretariat`, `-OhneEltern`).
+- **Keine Antworttexte:** Antworten des Servers erscheinen weder in der Ausgabe noch im Bericht – nur ihre Länge
+  („[Antwort n Zeichen – im Echtbetrieb nicht angezeigt]“), Werte in Inhaltsprüfungen als `[Wert]`. Die Objekte zeigt das Skript wie
+  oben nur mit Ids, Kürzeln und Klassen. Ein FEHL klärt man im Browser.
+- Bericht `C:\Vertretung\TS\bericht_echtbetrieb_<Datum_Uhrzeit>.csv` (nicht OneDrive, nicht in den Chat – nur die Summenzeile
+  „TS Echtbetrieb: n OK, 0 FEHL“).
 
 ## Die Tabelle `TS_rechte.csv` (Stufe 1)
 

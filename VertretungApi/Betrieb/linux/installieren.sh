@@ -644,6 +644,8 @@ benutzer_einrichten() {
     install -d -m 755 -o root -g root "$OPT" "$VERSIONEN"
     install -d -m 750 -o root -g "$DIENST_BENUTZER" "$ETC"
     install -d -m 700 -o "$DIENST_BENUTZER" -g "$DIENST_BENUTZER" "$SICHERUNGEN"
+    # EB-E-1: kanal/paketquelle/zweig aus Schritt 2 gehören jetzt der Gruppe des Dienstes (die API liest den Zweig)
+    if bezug_rechte_nachziehen; then geaendert "Rechte: kanal, paketquelle, zweig (root:$DIENST_BENUTZER, 640)"; fi
 }
 
 # ---------------------------------------------------------------------
@@ -1038,7 +1040,7 @@ zweig_einrichten() {
         fehler "Dieser Server folgt $REPO_ZWEIG – wechseln mit: vertretung zweig $ZWEIG_ANGABE"
     fi
     if [[ -n "$ZWEIG_ANGABE" ]]; then REPO_ZWEIG="$ZWEIG_ANGABE"; fi
-    if datei_setzen "$ZWEIGDATEI" 640 root:"$DIENST_BENUTZER" <<<"$REPO_ZWEIG"; then
+    if datei_setzen "$ZWEIGDATEI" 640 "$(bezug_eigentuemer)" <<<"$REPO_ZWEIG"; then
         geaendert "Zweig: $REPO_ZWEIG ($ZWEIGDATEI)"
     else
         ok "Zweig: $REPO_ZWEIG"

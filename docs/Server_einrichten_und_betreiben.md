@@ -125,9 +125,25 @@ rund 1000 Schüler:innen. Für den Echtbetrieb eher 2 vCPU. Betriebssystem: **Ub
 
 ### 1.2 Adresse
 
-Der Server braucht einen Namen, unter dem er erreichbar ist – z. B. `klassenbuch.<schule>.de` (ein DNS-Eintrag, den der
-Schulträger bzw. wer die Domain der Schule verwaltet, auf die Adresse des Servers setzt). Ohne eigene Domain geht auch der Name,
-den der Anbieter dem Server gibt (bei Hostinger `srv….hstgr.cloud`). Das HTTPS-Zertifikat holt der Server selbst.
+Die App und das Desktop-Programm erreichen den Server über eine **Internetadresse** – wie eine Webseite. Dafür gibt es zwei
+Möglichkeiten:
+
+- **Eigener Name der Schule**, z. B. `klassenbuch.meine-schule.de`. Dafür muss, wer die Domain der Schule verwaltet (meist der
+  Schulträger oder sein IT-Dienstleister), einen Eintrag anlegen, der diesen Namen zur IP-Adresse des Servers führt (DNS-Eintrag
+  vom Typ „A“). Die IP-Adresse steht erst nach dem Mieten fest (Teil 2.4). Frag am besten jetzt schon, wer das erledigt – es kann
+  einige Tage dauern.
+- **Name vom Anbieter** – ohne eigene Domain. Jeder gemietete Server hat schon einen Namen, bei Hostinger z. B.
+  `srv123456.hstgr.cloud`. Er funktioniert sofort und kostet nichts, ist aber schwer zu merken.
+
+Bei der Installation schlägt das Skript den Namen vom Anbieter vor. Einen eigenen Namen tippst du stattdessen ein (Teil 3.3).
+Wechseln kannst du später noch (Teil 9.6). Dann müssen aber alle die neue Adresse benutzen, also lege die Adresse am besten vor
+dem Echtbetrieb fest.
+
+**Für die Domain-Verwaltung:** A-Eintrag auf die IPv4-Adresse des Servers. Gibt es für den Namen auch einen AAAA-Eintrag (IPv6),
+muss er auf die IPv6-Adresse dieses Servers zeigen – sonst bekommt der Server kein Zertifikat.
+
+Um das **HTTPS-Zertifikat** (das Schloss im Browser) musst du dich nicht kümmern: Der Server holt es bei der Installation selbst,
+kostenlos (Let's Encrypt), und verlängert es von allein.
 
 ### 1.3 Sicherungen des Anbieters
 
@@ -814,7 +830,10 @@ Alle Befehle in der Server-Konsole als `root`. `vertretung hilfe` zeigt die Übe
 | **Browser-Terminal** | Konsole des Servers im Kundenbereich des Anbieters (Hostinger: „Webkonsole“) |
 | **SSH, scp** | sichere Verbindung vom PC zum Server bzw. Kopieren von Dateien darüber |
 | **SSH-Schlüssel** | Paar aus privatem (bleibt am PC) und öffentlichem Schlüssel (liegt auf dem Server) statt eines Passworts |
-| **DNS** | Telefonbuch des Internets: ordnet dem Namen des Servers seine Adresse zu |
+| **DNS** | Telefonbuch des Internets: ordnet dem Namen des Servers seine IP-Adresse zu – über einen Eintrag vom Typ „A“ (für IPv4) bzw. „AAAA“ (für IPv6) |
+| **Domain** | Name im Internet, der einer Schule bzw. Stelle gehört, z. B. `meine-schule.de`; darunter lassen sich eigene Namen wie `klassenbuch.meine-schule.de` anlegen; verwaltet meist der Schulträger |
+| **IP-Adresse, IPv4** | Nummer eines Rechners im Internet, z. B. `203.0.113.10`; jeder gemietete Server hat eine feste |
+| **IPv6** | neuere, längere Form der IP-Adresse, z. B. `2001:db8::1`; viele Server und Anschlüsse haben beide; Anschlüsse zu Hause bekommen oft täglich eine neue |
 | **Zertifikat, HTTPS** | macht die Verbindung verschlüsselt; der Server holt es selbst bei Let's Encrypt |
 | **Push-Schlüssel** | Geheimnis, mit dem sich der Desktop beim Server ausweist |
 | **Passphrase der Sicherung** | Geheimnis für die gpg-Sicherungen; liegt auch auf dem Server |

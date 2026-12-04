@@ -666,16 +666,38 @@ paket_uebernehmen() {
     ok "Übernommen: $(version_text "$ziel")"
 }
 
+# bezug_rechte_nachziehen – EB-E-1: kanal, paketquelle und zweig liest auch die API (Seite „Betrieb“: Zweig), also root:Dienst 640.
+# Bei der Erstinstallation entstehen sie in Schritt 2, vor dem Benutzer des Dienstes (chown scheitert dann still); deshalb nach dem
+# Anlegen des Benutzers (installieren.sh, jeder Lauf) und vor jedem Update (aktualisieren.sh) nachziehen. 0 = etwas geändert.
+bezug_rechte_nachziehen() {
+    local f geaendert_hier=1
+    id "$DIENST_BENUTZER" >/dev/null 2>&1 || return 1
+    for f in "$KANALDATEI" "$PAKETQUELLE_DATEI" "$ZWEIGDATEI"; do
+        [[ -f "$f" ]] || continue
+        if [[ "$(stat -c '%U:%G %a' "$f")" != "root:$DIENST_BENUTZER 640" ]]; then
+            chown root:"$DIENST_BENUTZER" "$f" && chmod 640 "$f" && geaendert_hier=0
+        fi
+    done
+    return "$geaendert_hier"
+}
+
 # bezug_dateien_setzen KANAL [QUELLE] [ZWEIG] – kanal, paketquelle (nur wenn nicht Standard) und zweig (für die Seite
 # „Betrieb“ der App: Zweig, aus dem das Paket gebaut wurde) in /etc/vertretung
 bezug_dateien_setzen() {
-    if datei_setzen "$KANALDATEI" 640 root:"$DIENST_BENUTZER" <<<"$1"; then geaendert "Kanal: $1 ($KANALDATEI)"; fi
+    local eig
+    eig=$(bezug_eigentuemer)
+    if datei_setzen "$KANALDATEI" 640 "$eig" <<<"$1"; then geaendert "Kanal: $1 ($KANALDATEI)"; fi
     if [[ -n "${2:-}" && "$2" != "$PAKETQUELLE_STANDARD" ]]; then
-        if datei_setzen "$PAKETQUELLE_DATEI" 640 root:"$DIENST_BENUTZER" <<<"$2"; then geaendert "Paketquelle: $2"; fi
+        if datei_setzen "$PAKETQUELLE_DATEI" 640 "$eig" <<<"$2"; then geaendert "Paketquelle: $2"; fi
     fi
     if [[ -n "${3:-}" ]] && zweig_gueltig "$3"; then
-        datei_setzen "$ZWEIGDATEI" 640 root:"$DIENST_BENUTZER" <<<"$3" || true
+        datei_setzen "$ZWEIGDATEI" 640 "$eig" <<<"$3" || true
     fi
+}
+
+# bezug_eigentuemer → root:<Dienst>, solange es den Benutzer noch nicht gibt root:root (EB-E-1; bezug_rechte_nachziehen holt es nach)
+bezug_eigentuemer() {
+    if id "$DIENST_BENUTZER" >/dev/null 2>&1; then printf 'root:%s' "$DIENST_BENUTZER"; else printf 'root:root'; fi
 }
 
 # ---------------------------------------------------------------------

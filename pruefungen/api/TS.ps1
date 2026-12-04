@@ -41,6 +41,13 @@
 #    gespeichert; hat ein Konto einen zweiten Faktor, fragt das Skript nach dem Code) fuer die lesenden Zeilen; die Objekte
 #    (Klasse, Unterricht, Schueler, Kind von ts-eltern) ermittelt das Skript aus dem Server. Ist das Sekretariat dort aus:
 #    -OhneSekretariat; ist der Elternzugang aus bzw. ts-eltern nicht eingerichtet: -OhneEltern.
+#    Ohne weiteren Schalter nur gegen einen Server im Probebetrieb (Abbruch sonst).
+#
+#  TS-E (EB-E): lesender Lauf gegen einen Server im Echtbetrieb: -Testserver <adresse> -Echtbetrieb
+#    Nur fuer einen Testserver mit Musterdaten (Server 2). Verlangt: kein Probebetrieb, kein Testdatum, OpenAPI 404 (kein
+#    Entwicklungsserver); vor dem Lauf die Adresse noch einmal eintippen (auch mit -Ja). Sonst wie oben (nur GET bzw.
+#    Ablehnungen, eine Anfrage je Sekunde, kein admin). Antworten des Servers erscheinen nie in Ausgabe und Bericht (nur ihre
+#    Laenge; Werte in Inhaltspruefungen als [Wert]) - sie koennen Namen enthalten. Bericht bericht_echtbetrieb_<zeit>.csv.
 #
 #  Aufruf (Terminal 2, Ordner z63):
 #    powershell -ExecutionPolicy Bypass -File .\pruefungen\api\TS.ps1
@@ -55,6 +62,7 @@
 #    -OhneSekretariat  Testserver: ohne das Pruefkonto des Sekretariats (z. B. wenn das Sekretariat dort aus ist)
 #    -OhneEltern       Testserver: ohne das Pruefkonto der Eltern (z. B. wenn der Elternzugang dort aus ist)
 #    -Ja            Testserver: ohne Rueckfrage "weiter? (j/n)"
+#    -Echtbetrieb   Testserver im Echtbetrieb (TS-E, nur Server 2 mit Musterdaten; Adresse eintippen, keine Antworttexte)
 #  Rueckgabe: 0 = alles OK, 1 = mindestens ein FEHL oder Abbruch.
 # =====================================================================
 param(
@@ -71,11 +79,15 @@ param(
   [switch]$OhneSekretariat,
   [string]$PruefEltern = "ts-eltern",
   [switch]$OhneEltern,
-  [switch]$Ja
+  [switch]$Ja,
+  [switch]$Echtbetrieb
 )
 
 $ErrorActionPreference = "Stop"
 $TsModus = ($Testserver.Trim().Length -gt 0)
+if ($Echtbetrieb -and -not $TsModus) { Write-Host "-Echtbetrieb nur zusammen mit -Testserver <adresse>." -ForegroundColor Red; exit 1 }
+# TS-E: im Echtbetrieb keine Antworttexte des Servers in Ausgabe und Bericht (Musterdaten gelten als echt)
+$script:OhneAntworttext = [bool]$Echtbetrieb
 $Port = 5081
 $script:Adresse = "http://localhost:" + $Port
 $Basis = "C:\Vertretung\TS"
@@ -180,6 +192,15 @@ function Kuerzen([string]$text, [int]$max) {
   return $t
 }
 
+# TS-E: Text einer Antwort des Servers - im Echtbetrieb nur ihre Laenge (sie kann Namen enthalten)
+function Auszug([string]$text, [int]$max) {
+  if ($script:OhneAntworttext) {
+    if ($null -eq $text -or $text.Length -eq 0) { return "" }
+    return ("[Antwort " + $text.Length + " Zeichen - im Echtbetrieb nicht angezeigt]")
+  }
+  return (Kuerzen $text $max)
+}
+
 # Eine Anfrage; 4xx/5xx werfen keine Ausnahme (HttpClient). Status 0 = keine Antwort.
 # Gegen den Testserver hoechstens eine Anfrage je Sekunde (336).
 function Anfrage([string]$methode, [string]$pfad, $koerper, [hashtable]$kopf) {
@@ -265,6 +286,7 @@ function Enthaelt($v, [string]$w) {
 
 function Zeige($v) {
   if ($null -eq $v) { return "null" }
+  if ($script:OhneAntworttext) { return "[Wert]" }
   if (IstListe $v) { return "[" + (($v | ForEach-Object { [string]$_ }) -join ",") + "]" }
   return [string]$v
 }
@@ -502,7 +524,7 @@ function Zelle([string]$teil, [string]$nr, [string]$methode, [string]$pfadV, [st
   $r = Anfrage $methode $pfad $koerper $kopf
   $ist = IstText $r
   if (-not (Bewerten $soll $r)) {
-    $auszug = Kuerzen $r.Text 200
+    $auszug = Auszug $r.Text 200
     if (-not $auszug -and $r.Laenge -gt 0) { $auszug = "(" + $r.Laenge + " Bytes " + $r.Typ + ")" }
     $zusatz = ""
     if ($auszug) { $zusatz = " - " + $auszug }
@@ -673,7 +695,7 @@ function TorTabelle() {
       if (Bewerten $soll $r) {
         [void](Ergebnis "Tor" $zeile.Nr $zeile.Methode $zeile.Pfad $z $w $ist $true "" $r)
       } else {
-        $auszug = Kuerzen $r.Text 200
+        $auszug = Auszug $r.Text 200
         if (-not $auszug -and $r.Laenge -gt 0) { $auszug = "(" + $r.Laenge + " Bytes " + $r.Typ + ")" }
         [void](Ergebnis "Tor" $zeile.Nr $zeile.Methode $zeile.Pfad $z $w $ist $false $auszug $r)
         $zusatz = ""
@@ -781,7 +803,7 @@ function ZugangsWerte([string[]]$liste) {
 # GET als JSON (Woerterbuch/Liste); Fehler -> Abbruch
 function HoleJson([string]$pfad, [string]$zugang) {
   $r = Anfrage "GET" $pfad $null (KopfFuer $zugang)
-  if ($r.Status -ne 200) { throw ("GET " + $pfad + " (" + $zugang + "): HTTP " + $r.Status + " " + (Kuerzen $r.Text 200)) }
+  if ($r.Status -ne 200) { throw ("GET " + $pfad + " (" + $zugang + "): HTTP " + $r.Status + " " + (Auszug $r.Text 200)) }
   return , (JsonLesen $r.Text)
 }
 
@@ -866,7 +888,7 @@ function Ts2Datenstand() {
       ',"schuelerId":' + $sid + ',"zustaendig":null}'
     $r = Anfrage "POST" "api/konten" $body $admin
     $o = Objekt $r
-    if ($r.Status -ne 200 -or $null -eq $o -or -not $o.startPasswort) { throw ("Konto " + $k.benutzername + " nicht angelegt: HTTP " + $r.Status + " " + (Kuerzen $r.Text 200)) }
+    if ($r.Status -ne 200 -or $null -eq $o -or -not $o.startPasswort) { throw ("Konto " + $k.benutzername + " nicht angelegt: HTTP " + $r.Status + " " + (Auszug $r.Text 200)) }
     $start = [string]$o.startPasswort
     Write-Host ("Konto " + $k.benutzername + " (" + $k.rolle + ") angelegt, Id " + $o.konto.id)
     if (-not [string]$k.zugang) { continue }
@@ -885,7 +907,7 @@ function Ts2Datenstand() {
     $neu = NeuesPasswort
     $r = Anfrage "POST" "api/auth/passwort" ('{"altesPasswort":' + (J $start) + ',"neuesPasswort":' + (J $neu) + '}') $k0
     $o = Objekt $r
-    if ($r.Status -ne 200 -or $null -eq $o -or -not $o.token) { throw ("Passwort von " + $k.benutzername + " nicht geaendert: HTTP " + $r.Status + " " + (Kuerzen $r.Text 200)) }
+    if ($r.Status -ne 200 -or $null -eq $o -or -not $o.token) { throw ("Passwort von " + $k.benutzername + " nicht geaendert: HTTP " + $r.Status + " " + (Auszug $r.Text 200)) }
     $script:Tokens[[string]$k.zugang] = [string]$o.token
   }
   ZugangsWerte @("lehrer3", "lehrer4")
@@ -910,14 +932,14 @@ function Ts2Datenstand() {
       ',"version":0,"eintraege":[' + ($ein -join ",") + '],"anwesenheitErfassen":true,"folgestundeUebernehmen":false' +
       ',"inhalt":{"thema":' + (J ([string]$b.thema)) + ',"hausaufgabe":' + (J ([string]$b.hausaufgabe)) + ',"faellig":' + (J (Tag $b.faellig)) + '}}'
     $r = Anfrage "PUT" "api/klassenbuch/stunde" $body $admin
-    if ($r.Status -ne 200) { throw ("Stundenblatt UNr " + $b.unr + " nicht gespeichert: HTTP " + $r.Status + " " + (Kuerzen $r.Text 200)) }
+    if ($r.Status -ne 200) { throw ("Stundenblatt UNr " + $b.unr + " nicht gespeichert: HTTP " + $r.Status + " " + (Auszug $r.Text 200)) }
   }
   Write-Host ("Stundenblaetter: " + @($Daten.ts2.stundenblaetter).Count + " (Fehlzeiten, Thema, Hausaufgabe)")
 
   $e = $Daten.ts2.entschuldigung
   $body = '{"von":' + (J (Tag $e.von)) + ',"bis":' + (J (Tag $e.bis)) + ',"grund":' + (J ([string]$e.grund)) + '}'
   $r = Anfrage "POST" ("api/fehlzeiten/schueler/" + $script:Werte[[string]$e.schueler] + "/entschuldigung") $body $admin
-  if ($r.Status -ne 200) { throw ("Entschuldigung nicht eingetragen: HTTP " + $r.Status + " " + (Kuerzen $r.Text 200)) }
+  if ($r.Status -ne 200) { throw ("Entschuldigung nicht eingetragen: HTTP " + $r.Status + " " + (Auszug $r.Text 200)) }
 
   # Ids der Fehlstunden am Testdatum
   foreach ($paar in @(@("fz", "schueler"), @("fz_fremd", "schueler_fremd"), @("fz_stufe", "schueler_stufe"))) {
@@ -937,7 +959,7 @@ function Ts2Datenstand() {
   foreach ($m in @(@("meldung", "sekretariat", "schueler"), @("meldung_fremd", "admin", "schueler_fremd"), @("meldung_stufe", "stufenkoord", "schueler_stufe"))) {
     $r = Anfrage "POST" "api/meldungen" (MeldungKoerper ([string]$script:Werte[$m[2]]) $h $h "Telefonisch") (KopfFuer $m[1])
     $o = Objekt $r
-    if ($r.Status -ne 200 -or $null -eq $o -or -not $o.id) { throw ("Meldung (" + $m[1] + ") nicht eingetragen: HTTP " + $r.Status + " " + (Kuerzen $r.Text 200)) }
+    if ($r.Status -ne 200 -or $null -eq $o -or -not $o.id) { throw ("Meldung (" + $m[1] + ") nicht eingetragen: HTTP " + $r.Status + " " + (Auszug $r.Text 200)) }
     $script:Werte[$m[0]] = [string]$o.id
   }
   # Suchtext fuer api/meldungen/suche: Vor- und Nachname von {schueler}
@@ -953,7 +975,7 @@ function Ts2Datenstand() {
   $script:Werte["kind_stufe"] = $script:Werte["schueler_stufe"]
   $script:Werte["kind_fremd"] = $script:Werte["schueler_fremd"]
   $r = Anfrage "GET" "api/eltern/kinder" $null (KopfFuer "eltern")
-  if ($r.Status -ne 200) { throw ("api/eltern/kinder (eltern): HTTP " + $r.Status + " " + (Kuerzen $r.Text 200)) }
+  if ($r.Status -ne 200) { throw ("api/eltern/kinder (eltern): HTTP " + $r.Status + " " + (Auszug $r.Text 200)) }
   $doc = JsonLesen $r.Text
   $ids = New-Object System.Collections.Generic.List[string]
   foreach ($k in (Feld $doc "kinder")) { $ids.Add([string](Feld $k "id")) }
@@ -989,19 +1011,19 @@ function Ts2Datenstand() {
     if ($e[3]) { $ids = "[" + $e[3] + "]" }
     $body = '{' + $e[1] + ',"art":' + (J $e[2]) + ',"schuelerIds":' + $ids + ',"kategorie":' + (J $e[4]) + ',"text":' + (J $e[5]) + '}'
     $r = Anfrage "POST" "api/eintraege/stunde" $body (KopfFuer $e[0])
-    if ($r.Status -ne 200) { throw ("Eintrag " + $e[5] + " nicht angelegt: HTTP " + $r.Status + " " + (Kuerzen $r.Text 200)) }
+    if ($r.Status -ne 200) { throw ("Eintrag " + $e[5] + " nicht angelegt: HTTP " + $r.Status + " " + (Auszug $r.Text 200)) }
   }
   # P7b-2: admin meldet {kind} fuer morgen krank ({meldung_kind} - Eltern duerfen sie nicht zuruecknehmen)
   $morgen = ([datetime]::ParseExact($h, "yyyy-MM-dd", [Globalization.CultureInfo]::InvariantCulture)).AddDays(1).ToString("yyyy-MM-dd")
   $r = Anfrage "POST" "api/meldungen" (MeldungKoerper ([string]$script:Werte["kind"]) $morgen $morgen "Telefonisch") (KopfFuer "admin")
   $o = Objekt $r
-  if ($r.Status -ne 200 -or $null -eq $o -or -not $o.id) { throw ("Meldung (admin, morgen) nicht eingetragen: HTTP " + $r.Status + " " + (Kuerzen $r.Text 200)) }
+  if ($r.Status -ne 200 -or $null -eq $o -or -not $o.id) { throw ("Meldung (admin, morgen) nicht eingetragen: HTTP " + $r.Status + " " + (Auszug $r.Text 200)) }
   $script:Werte["meldung_kind"] = [string]$o.id
   # P7b-2: volljaehriger Schueler sVoll (seed-konten: erster volljaehriger Pseudo-Schueler) - nur fuer die Sonderzustaende
   $sv = $Daten.zugaenge.schueler_voll
   $r = Anmelden ([string]$sv.benutzername) ([string]$sv.passwort)
   $o = Objekt $r
-  if ($r.Status -ne 200 -or $null -eq $o -or -not $o.token) { throw ("Anmeldung " + $sv.benutzername + ": HTTP " + $r.Status + " " + (Kuerzen $r.Text 200)) }
+  if ($r.Status -ne 200 -or $null -eq $o -or -not $o.token) { throw ("Anmeldung " + $sv.benutzername + ": HTTP " + $r.Status + " " + (Auszug $r.Text 200)) }
   $script:Tokens["schueler_voll"] = [string]$o.token
   $doc = HoleJson "api/woche/ich" "schueler_voll"
   $script:Werte["kind_voll"] = [string](PfadWert $doc "schueler.id")
@@ -1314,9 +1336,9 @@ function SonderFehler([string]$name, [string]$methode, [string]$pfad, $koerper, 
   if ($null -ne $koerper) { $k = Ersetze ([string]$koerper) $werte }
   $r = Anfrage $methode (Ersetze $pfad $werte) $k $kopf
   $gut = ($r.Status -eq $status)
-  $info = "Soll " + $status + ", Ist " + (IstText $r) + " - " + (Kuerzen $r.Text 160)
-  if ($gut -and $mit -and -not $r.Text.Contains($mit)) { $gut = $false; $info = "Text '" + $mit + "' fehlt - " + (Kuerzen $r.Text 160) }
-  if ($gut -and $ohne -and $r.Text.Contains($ohne)) { $gut = $false; $info = "Text '" + $ohne + "' kommt vor - " + (Kuerzen $r.Text 160) }
+  $info = "Soll " + $status + ", Ist " + (IstText $r) + " - " + (Auszug $r.Text 160)
+  if ($gut -and $mit -and -not $r.Text.Contains($mit)) { $gut = $false; $info = "Text '" + $mit + "' fehlt - " + (Auszug $r.Text 160) }
+  if ($gut -and $ohne -and $r.Text.Contains($ohne)) { $gut = $false; $info = "Text '" + $ohne + "' kommt vor - " + (Auszug $r.Text 160) }
   Feststellen "Sonder" $name $gut $info
   return $r
 }
@@ -1528,7 +1550,7 @@ function TsAnmelden([string]$zugang, [string]$name, [string]$rolle) {
   $body = $null
   $o = Objekt $r
   if ($r.Status -eq 401) { throw ("Anmeldung " + $name + ": Benutzername oder Passwort falsch. Abbruch (kein zweiter Versuch wegen der Login-Bremse).") }
-  if ($r.Status -ne 200 -or $null -eq $o) { throw ("Anmeldung " + $name + ": HTTP " + $r.Status + " " + (Kuerzen $r.Text 200)) }
+  if ($r.Status -ne 200 -or $null -eq $o) { throw ("Anmeldung " + $name + ": HTTP " + $r.Status + " " + (Auszug $r.Text 200)) }
   if ($o.codeNoetig) {
     # P7a: Das Sekretariat hat meist die Faktor-Pflicht - Code aus der Authenticator-App (gilt nur einmal, nicht gespeichert)
     $secCode = Read-Host -AsSecureString ("Code des zweiten Faktors von " + $name + " (6 Ziffern, verdeckt)")
@@ -1537,7 +1559,7 @@ function TsAnmelden([string]$zugang, [string]$name, [string]$rolle) {
     $r = Anfrage "POST" "api/auth/login/code" ('{"vorgang":' + (J ([string]$o.vorgang)) + ',"code":' + (J $code) + '}') @{}
     $code = $null
     $o = Objekt $r
-    if ($r.Status -ne 200 -or $null -eq $o) { throw ("Anmeldung " + $name + " mit Code: HTTP " + $r.Status + " " + (Kuerzen $r.Text 200) + ". Abbruch (kein zweiter Versuch).") }
+    if ($r.Status -ne 200 -or $null -eq $o) { throw ("Anmeldung " + $name + " mit Code: HTTP " + $r.Status + " " + (Auszug $r.Text 200) + ". Abbruch (kein zweiter Versuch).") }
   }
   if (-not $o.token) { throw ("Anmeldung " + $name + ": kein Token") }
   if ([string]$o.rolle -ne $rolle) { throw ("Konto " + $name + " hat die Rolle " + $o.rolle + " statt " + $rolle) }
@@ -1653,17 +1675,33 @@ try {
     if ($h -notmatch '^https://') { $h = "https://" + $h }
     $script:Adresse = $h
     $script:MinAbstand = 1000
-    Write-Host ("TS gegen den Testserver " + $script:Adresse + " - nur lesend, hoechstens 60 Anfragen je Minute (PowerShell " + $PSVersionTable.PSVersion.ToString() + ")")
+    $wohin = "den Testserver"
+    if ($Echtbetrieb) { $wohin = "den Server im ECHTBETRIEB" }
+    Write-Host ("TS gegen " + $wohin + " " + $script:Adresse + " - nur lesend, hoechstens 60 Anfragen je Minute (PowerShell " + $PSVersionTable.PSVersion.ToString() + ")")
 
     Schritt "1/5 Server pruefen"
     TorLesen
     ObjekteLesen
     $r = Anfrage "GET" "api/gesundheit" $null @{}
-    if ($r.Status -ne 200) { throw ("api/gesundheit: HTTP " + $r.Status + " " + (Kuerzen $r.Text 200)) }
+    if ($r.Status -ne 200) { throw ("api/gesundheit: HTTP " + $r.Status + " " + (Auszug $r.Text 200)) }
     $o = Objekt (Anfrage "GET" "api/auth/optionen" $null @{})
-    if ($null -eq $o -or $o.probebetrieb -ne $true) { throw "Der Server meldet keinen Probebetrieb - TS laeuft nur gegen den Testserver mit Pseudodaten." }
-    Write-Host ("Lebenszeichen ok, Probebetrieb, Schule: " + $o.schule.name)
-    Feststellen "Server" "OpenAPI im Probebetrieb nicht erreichbar (404)" ((Anfrage "GET" "openapi/v1.json" $null @{}).Status -eq 404) "openapi/v1.json antwortet"
+    if ($null -eq $o) { throw "api/auth/optionen: keine lesbare Antwort." }
+    $openApi = (Anfrage "GET" "openapi/v1.json" $null @{}).Status
+    if ($Echtbetrieb) {
+      # TS-E: nur gegen einen Server im Echtbetrieb (Server 2 mit Musterdaten) - nie Probebetrieb, nie Entwicklung
+      if ($o.probebetrieb -eq $true) { throw "Der Server meldet Probebetrieb - ohne -Echtbetrieb starten." }
+      if ($null -ne $o.testdatum) { throw "Der Server meldet ein Testdatum (Entwicklung) - -Echtbetrieb nur gegen einen Server im Echtbetrieb." }
+      if ($openApi -ne 404) { throw ("openapi/v1.json antwortet mit HTTP " + $openApi + " - das ist kein Server im Echtbetrieb.") }
+      Write-Host ("Lebenszeichen ok, ECHTBETRIEB, Schule: " + $o.schule.name) -ForegroundColor Yellow
+      Write-Host "TS liest nur (GET bzw. Ablehnungen), kein admin; Antworten erscheinen nicht in Ausgabe und Bericht." -ForegroundColor Yellow
+      $eingabe = (Read-Host ("Zum Bestaetigen die Adresse eintippen (" + ($h -replace '^https://', '') + ")")).Trim().TrimEnd("/") -replace '^https://', ''
+      if ($eingabe -ine ($h -replace '^https://', '')) { throw "Adresse nicht bestaetigt - abgebrochen." }
+      Feststellen "Server" "OpenAPI im Echtbetrieb nicht erreichbar (404)" ($openApi -eq 404) "openapi/v1.json antwortet"
+    } else {
+      if ($o.probebetrieb -ne $true) { throw "Der Server meldet keinen Probebetrieb - TS laeuft nur gegen den Testserver mit Pseudodaten (Server im Echtbetrieb: -Echtbetrieb, nur Server 2)." }
+      Write-Host ("Lebenszeichen ok, Probebetrieb, Schule: " + $o.schule.name)
+      Feststellen "Server" "OpenAPI im Probebetrieb nicht erreichbar (404)" ($openApi -eq 404) "openapi/v1.json antwortet"
+    }
 
     Schritt "2/5 Anmeldung der Pruefkonten (Passwort wird verdeckt abgefragt, nicht gespeichert)"
     TsAnmelden "lehrer" $PruefLehrer "Lehrer"
@@ -1675,14 +1713,14 @@ try {
     if ($TsZugaenge -contains "sekretariat") {
       # P7a: Ist das Sekretariat auf dem Server aus, antworten alle Aufrufe mit 403 und Hinweis - dann ohne pruefen
       $r = Anfrage "GET" "api/meldungen/rechte" $null (KopfFuer "sekretariat")
-      if ($r.Status -eq 403 -and $r.Laenge -gt 0) { throw ("Das Sekretariat ist auf dem Testserver ausgeschaltet (" + (Kuerzen $r.Text 120) + ") - im Browser einschalten (Einstellungen, Sekretariat) oder TS mit -OhneSekretariat starten.") }
-      if ($r.Status -ne 200) { throw ("api/meldungen/rechte (" + $PruefSekretariat + "): HTTP " + $r.Status + " " + (Kuerzen $r.Text 200)) }
+      if ($r.Status -eq 403 -and $r.Laenge -gt 0) { throw ("Das Sekretariat ist auf dem Testserver ausgeschaltet (" + (Auszug $r.Text 120) + ") - im Browser einschalten (Einstellungen, Sekretariat) oder TS mit -OhneSekretariat starten.") }
+      if ($r.Status -ne 200) { throw ("api/meldungen/rechte (" + $PruefSekretariat + "): HTTP " + $r.Status + " " + (Auszug $r.Text 200)) }
     }
     if ($TsZugaenge -contains "eltern") {
       # P7b-1: Ist der Elternzugang aus, antworten alle Aufrufe der Eltern mit 403 und Hinweis - dann ohne pruefen
       $r = Anfrage "GET" "api/eltern/kinder" $null (KopfFuer "eltern")
-      if ($r.Status -eq 403 -and $r.Laenge -gt 0) { throw ("Der Elternzugang ist auf dem Testserver ausgeschaltet (" + (Kuerzen $r.Text 120) + ") - im Browser einschalten (Einstellungen, Eltern) oder TS mit -OhneEltern starten.") }
-      if ($r.Status -ne 200) { throw ("api/eltern/kinder (" + $PruefEltern + "): HTTP " + $r.Status + " " + (Kuerzen $r.Text 200)) }
+      if ($r.Status -eq 403 -and $r.Laenge -gt 0) { throw ("Der Elternzugang ist auf dem Testserver ausgeschaltet (" + (Auszug $r.Text 120) + ") - im Browser einschalten (Einstellungen, Eltern) oder TS mit -OhneEltern starten.") }
+      if ($r.Status -ne 200) { throw ("api/eltern/kinder (" + $PruefEltern + "): HTTP " + $r.Status + " " + (Auszug $r.Text 200)) }
       $doc = JsonLesen $r.Text
       $ids = New-Object System.Collections.Generic.List[string]
       foreach ($k in (Feld $doc "kinder")) { if ([string](Feld $k "zugang") -eq "ok") { $ids.Add([string](Feld $k "id")) } }
@@ -1827,7 +1865,7 @@ try {
     $grundplan = '{"schuljahr":' + (J $Schuljahr) + ',"gueltigAb":' + (J (Tag $Daten.grundplan.gueltigAb)) +
       ',"bezeichnung":' + (J ([string]$Daten.grundplan.bezeichnung)) + ',"kalender":' + $kalender + ',"slots":[' + ($slots -join ",") + ']}'
     $r = Anfrage "POST" "api/grundplan/push" $grundplan $desktop
-    if ($r.Status -ne 200) { throw ("Grundplan nicht angenommen: HTTP " + $r.Status + " " + (Kuerzen $r.Text 300)) }
+    if ($r.Status -ne 200) { throw ("Grundplan nicht angenommen: HTTP " + $r.Status + " " + (Auszug $r.Text 300)) }
     Write-Host ("Grundplan: " + $slots.Count + " Stunden ab " + (Tag $Daten.grundplan.gueltigAb) + ", Kalender " + (Tag $Daten.kalender.start) + " bis " + (Tag $Daten.kalender.ende))
 
     # Vertretungstag wie vom Desktop (OnlineSync.BaueDto)
@@ -1840,16 +1878,16 @@ try {
     }
     $tagJson = '{"schuljahr":' + (J $Schuljahr) + ',"datum":' + (J (Tag $Daten.vertretungstag.datum)) + ',"eintraege":[' + ($ein -join ",") + ']}'
     $r = Anfrage "POST" "api/plan/push" $tagJson $desktop
-    if ($r.Status -ne 200) { throw ("Vertretungstag nicht angenommen: HTTP " + $r.Status + " " + (Kuerzen $r.Text 300)) }
+    if ($r.Status -ne 200) { throw ("Vertretungstag nicht angenommen: HTTP " + $r.Status + " " + (Auszug $r.Text 300)) }
     Write-Host ("Vertretungstag " + (Tag $Daten.vertretungstag.datum) + ": " + $ein.Count + " Eintraege")
 
     $r = Anfrage "POST" ("api/seed/pseudodaten?schuljahr=" + [Uri]::EscapeDataString($Schuljahr)) $null $desktop
     $o = Objekt $r
-    if ($r.Status -ne 200 -or $null -eq $o -or [string]$o.quelle -ne "grundplan") { throw ("Pseudodaten nicht angelegt: HTTP " + $r.Status + " " + (Kuerzen $r.Text 300)) }
+    if ($r.Status -ne 200 -or $null -eq $o -or [string]$o.quelle -ne "grundplan") { throw ("Pseudodaten nicht angelegt: HTTP " + $r.Status + " " + (Auszug $r.Text 300)) }
     Write-Host ("Pseudodaten: " + $o.schueler + " Schueler, " + $o.klassen + " Klassen, " + $o.kurse + " Kurse")
 
     $r = Anfrage "POST" "api/auth/seed-konten" $null $desktop
-    if ($r.Status -ne 200) { throw ("Testkonten nicht angelegt: HTTP " + $r.Status + " " + (Kuerzen $r.Text 300)) }
+    if ($r.Status -ne 200) { throw ("Testkonten nicht angelegt: HTTP " + $r.Status + " " + (Auszug $r.Text 300)) }
     foreach ($k in @(Objekt $r)) {
       if ($k.hinweis) { throw ("Testkonto " + $k.name + ": " + $k.hinweis) }
     }
@@ -1863,7 +1901,7 @@ try {
       if ($null -eq $konto) { continue }
       $r = Anmelden ([string]$konto.benutzername) ([string]$konto.passwort)
       $o = Objekt $r
-      if ($r.Status -ne 200 -or $null -eq $o -or -not $o.token) { throw ("Anmeldung " + $konto.benutzername + " gescheitert: HTTP " + $r.Status + " " + (Kuerzen $r.Text 200)) }
+      if ($r.Status -ne 200 -or $null -eq $o -or -not $o.token) { throw ("Anmeldung " + $konto.benutzername + " gescheitert: HTTP " + $r.Status + " " + (Auszug $r.Text 200)) }
       if ([string]$o.rolle -ne [string]$konto.rolle) { throw ("Konto " + $konto.benutzername + " hat die Rolle " + $o.rolle + " statt " + $konto.rolle) }
       $script:Tokens[$z] = [string]$o.token
       $liste.Add($z + " = " + $konto.benutzername + " (" + $o.rolle + ")")
@@ -1873,7 +1911,7 @@ try {
     ZugangsWerte $angemeldet.ToArray()
     # P7a: Standard ist "aus" bzw. Faktor-Pflicht "an" - fuer die Tabellen einschalten bzw. ausschalten (nur Wegwerf-Datenbank)
     $r = Anfrage "PUT" "api/einstellungen" (EinstellungKoerper @(@("Sekretariat.An", "true"), @("Sekretariat.FaktorPflicht", "false"))) (KopfFuer "admin")
-    if ($r.Status -ne 200) { throw ("Sekretariat nicht eingeschaltet: HTTP " + $r.Status + " " + (Kuerzen $r.Text 200)) }
+    if ($r.Status -ne 200) { throw ("Sekretariat nicht eingeschaltet: HTTP " + $r.Status + " " + (Auszug $r.Text 200)) }
     Write-Host "Sekretariat eingeschaltet (Sekretariat.An = true, Sekretariat.FaktorPflicht = false)"
     # P7b-1: Elternzugang an (Standard aus); Bereiche so, dass Sek I und Sek II verschieden sind (Abschnitt G der Objekt-Tabelle)
     $elternEin = @(@("Eltern.An", "true"), @("Eltern.PlanSekI", "true"), @("Eltern.PlanSekII", "true"),
@@ -1882,7 +1920,7 @@ try {
       @("Eltern.KrankmeldungSekI", "true"), @("Eltern.KrankmeldungSekII", "false"), @("Eltern.EintraegeSekI", "true"),
       @("Eltern.EintraegeSekII", "false"), @("Eltern.Eintrag.Hinweis", "true"))
     $r = Anfrage "PUT" "api/einstellungen" (EinstellungKoerper $elternEin) (KopfFuer "admin")
-    if ($r.Status -ne 200) { throw ("Elternzugang nicht eingeschaltet: HTTP " + $r.Status + " " + (Kuerzen $r.Text 200)) }
+    if ($r.Status -ne 200) { throw ("Elternzugang nicht eingeschaltet: HTTP " + $r.Status + " " + (Auszug $r.Text 200)) }
     Write-Host "Elternzugang eingeschaltet (Plan Sek I und II, Fehlzeiten Sek I, Hausaufgaben Sek I und II, Themen Sek I, Krankmeldung Sek I, Eintraege Sek I: Hinweis)"
 
     Schritt "6/11 Vollstaendigkeit (/openapi/v1.json)"
@@ -1995,6 +2033,7 @@ try {
 $dauer = (Get-Date) - $StartZeit
 $name = "bericht_"
 if ($TsModus) { $name = "bericht_testserver_" }
+if ($Echtbetrieb) { $name = "bericht_echtbetrieb_" }
 $berichtDatei = Join-Path $Basis ($name + $StartZeit.ToString("yyyy-MM-dd_HHmm") + ".csv")
 if (Test-Path $Basis) {
   if ($script:abbruch) { $script:Bericht.Add(("-", "-", "-", "-", "-", "-", "-", "ABBRUCH", (Kuerzen $script:abbruch 300)) -join ";") }
@@ -2015,6 +2054,7 @@ $farbe = "Green"
 if ($script:fehl -gt 0 -or $script:abbruch) { $farbe = "Red" }
 $kennung = "TS"
 if ($TsModus) { $kennung = "TS Testserver" }
+if ($Echtbetrieb) { $kennung = "TS Echtbetrieb" }
 if ($script:abbruch) {
   Write-Host ($kennung + ": ABGEBROCHEN nach " + $script:ok + " OK, " + $script:fehl + " FEHL (" + $zusatz + ")") -ForegroundColor $farbe
 } else {

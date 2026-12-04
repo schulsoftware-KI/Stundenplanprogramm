@@ -282,6 +282,8 @@ main() {
     esac
     pruefe_root
     sperren
+    # EB-E-1: Server, die vor der Korrektur eingerichtet wurden – Rechte von kanal/paketquelle/zweig nachziehen
+    if bezug_rechte_nachziehen; then ok "Rechte von kanal, paketquelle, zweig nachgezogen (root:$DIENST_BENUTZER, 640)."; fi
     case "${1:-}" in
         --zurueck)  zurueck ;;
         --neustart) neustart ;;

@@ -221,5 +221,7 @@ Nach einer Installation bzw. einem Update auf einem Testserver (Ziel jeweils ang
 6. **Sicherung age:** `vertretung sicherungsschluessel` → Volltest ok; `vertretung status` → age, Volltest; App Punkt 3 grün; nach
    einem Update die Rückweg-Sicherung gpg; nach 8 Tagen Rückweg-gpg gelöscht (`vertretung log sicherung`);
    `vertretung zurueckspielen <age> --schluessel …` und `vertretung pruefen --schluessel …` mit falschem und richtigem Kennwort.
-7. **TS lesend:** `pruefungen/api/TS.ps1 -Testserver <adresse>` mit den Prüfkonten des Servers (`pruefungen/api/LIESMICH.md`;
-   im Echtbetrieb ist `-Testserver` noch anzupassen).
+7. **TS lesend:** `pruefungen/api/TS.ps1 -Testserver <adresse>` mit den Prüfkonten des Servers (`pruefungen/api/LIESMICH.md`);
+   im Echtbetrieb (nur Server 2 mit Musterdaten) zusätzlich `-Echtbetrieb` (TS-E: Adresse eintippen, keine Antworttexte).
+8. **Rechte von kanal/paketquelle/zweig** (EB-E-1): `stat -c '%U:%G %a' /etc/vertretung/{kanal,zweig}` → `root:vertretung 640`;
+   Seite „Betrieb“ zeigt den Zweig des Pakets. Nach einer Erstinstallation und nach jedem `vertretung aktualisieren`.

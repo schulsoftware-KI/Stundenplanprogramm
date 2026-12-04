@@ -189,12 +189,17 @@ Das Programm für den Server gibt es als fertiges Paket unter
 
 Copyright (c) 2026 schulsoftware-KI
 
-Licensed under the EUPL – das gesamte Repository (Stundenplanprogramm, Vertretungsmodul, Vertretungs-API, App und
-Betriebsskripte) steht unter der **Europäischen Öffentlichen Lizenz (EUPL) v1.2**, siehe [`LICENSE`](LICENSE).
-Alle Sprachfassungen sind gleichwertig; deutsche Fassung:
-https://joinup.ec.europa.eu/collection/eupl/eupl-text-eupl-12
+Das gesamte Repository (Stundenplanprogramm, Vertretungsmodul, Vertretungs-API, App, digitales Klassenbuch und
+Betriebsskripte) steht unter der **PolyForm Noncommercial License 1.0.0**, siehe [`LICENSE`](LICENSE)
+(https://polyformproject.org/licenses/noncommercial/1.0.0).
 
-Kurz gesagt: Nutzen, Ändern und Weitergeben sind erlaubt. Wer das Programm in veränderter Form weitergibt oder als Dienst
-anbietet, muss den Quellcode ebenfalls unter der EUPL offenlegen. Das Programm wird ohne Gewähr bereitgestellt (Art. 7 und 8
-der EUPL). Fremde Bestandteile (u. a. Google OR-Tools, ClosedXML, QuestPDF, Npgsql, Microsoft-Pakete) stehen unter ihren
-eigenen Lizenzen.
+Kurz gesagt: Nutzen, Ändern und Weitergeben sind **für nicht-kommerzielle Zwecke** erlaubt – ausdrücklich auch für Schulen
+und andere Bildungseinrichtungen, Schulträger und Behörden. Zusätzlich erlaubt: Schulträger, IT-Dienstleister oder andere
+Beauftragte dürfen die Software für eine Schule installieren, betreiben und betreuen, auch gegen Bezahlung. **Jede andere
+kommerzielle Nutzung nur mit vorheriger schriftlicher Genehmigung** des Urhebers. Das Programm wird ohne Gewähr
+bereitgestellt. Der Quellcode ist offen einsehbar; im Sinne der Open-Source-Definition ist das Projekt damit kein
+Open Source.
+
+Stände bis einschließlich d5be329 (weiterbau) bzw. 24a05c7 (master) und das Vorab-Release `v0.9.0-wb.1` wurden unter der
+EUPL-1.2 veröffentlicht; für sie gilt die EUPL-1.2 fort. Fremde Bestandteile (u. a. Google OR-Tools, ClosedXML, QuestPDF,
+Npgsql, Microsoft-Pakete) stehen unter ihren eigenen Lizenzen.

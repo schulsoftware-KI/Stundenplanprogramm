@@ -170,7 +170,8 @@ VO-DV I). Dazu kommen die **Fragen an die bzw. den DSB** zu den Einstellungen de
 ### 1.6 Kosten
 
 Monatliche Miete des Servers (bei Hostinger KVM 1 je nach Laufzeit etwa 5–18 € netto im Monat, Stand Ende 2026), ggf. eine
-Domain. Das Programm selbst ist kostenlos (Lizenz EUPL-1.2).
+Domain. Das Programm selbst ist für Schulen kostenlos (Lizenz PolyForm Noncommercial 1.0.0 – nur nicht-kommerzielle
+Nutzung; Betreuung durch Schulträger oder Dienstleister ist ausdrücklich erlaubt, siehe [`LICENSE`](../LICENSE)).
 
 ---
 

@@ -364,13 +364,28 @@ SchILD-Export wird abgelehnt). Alles andere funktioniert wie später: Anmeldung,
 
 ## 7 SSH vom PC und Sicherungsschlüssel
 
-**Warum SSH?** Installieren geht ganz im Browser-Terminal. Für den Betrieb musst du aber Dateien vom Server auf den PC holen –
-den Sicherungsschlüssel und Kopien der Sicherung. Das geht mit `scp`, und `scp` braucht einen SSH-Zugang vom PC. Windows 10 und 11
-bringen `ssh` und `scp` mit.
+**Worum es geht:** Bisher hast du den Server nur über das Browser-Terminal des Anbieters bedient. Für den Betrieb musst du
+außerdem **Dateien vom Server auf den PC holen** – den Sicherungsschlüssel (7.4) und Kopien der Sicherung (7.5). Dafür gibt es zwei
+Werkzeuge, die Windows 10 und 11 schon mitbringen (nichts zu installieren):
+
+- **SSH** („Secure Shell“) ist eine **verschlüsselte Verbindung** von deinem PC zum Server. Mit `ssh root@<adresse>` öffnest du in der
+  PowerShell eine Server-Konsole – wie das Browser-Terminal, nur vom eigenen PC aus.
+- **scp** („secure copy“) **kopiert Dateien** über diese Verbindung, z. B. vom Server auf den PC. Die Zeile hat immer die Form
+  `scp <von> <nach>`; ein Pfad auf dem Server beginnt mit `root@<adresse>:`, ein Pfad am PC sieht aus wie gewohnt (`C:\…`).
+
+Damit sich nicht jeder mit dem Root-Passwort per SSH anmelden kann, meldest du dich mit einem **SSH-Schlüssel** an statt mit einem
+Passwort. Er besteht aus zwei Dateien: dem **privaten Schlüssel**, der nur auf deinem PC liegt und mit einer **Passphrase** (einem
+Kennwort) geschützt ist, und dem **öffentlichen Schlüssel**, den du beim Server hinterlegst. Bild: Der öffentliche Schlüssel ist ein
+Schloss, das du am Server anbringst; öffnen kann es nur, wer den passenden privaten Schlüssel und dessen Passphrase hat.
+
+**Ablauf von Teil 7:** Schlüssel am PC erzeugen und beim Anbieter hinterlegen, Anmeldung testen (7.1) → Anmeldung mit Passwort
+abschalten (7.2) → Sicherungsschlüssel erzeugen und mit `scp` abholen (7.3, 7.4) → eine Kopie der Sicherung holen (7.5). Du
+arbeitest dabei in **zwei Fenstern** (Teil 0, „Zwei Fenster“): Befehle `vertretung …` in der Server-Konsole, `ssh-keygen`, `ssh`,
+`scp` in der PowerShell am PC.
 
 ### 7.1 SSH-Schlüssel am PC
 
-Normales PowerShell-Fenster (Start → „PowerShell“). Schlüssel erzeugen:
+Normales PowerShell-Fenster (Start → „PowerShell“). Schlüssel erzeugen (`ssh-keygen` legt beide Dateien an):
 
 ```powershell
 ssh-keygen -t ed25519 -C "vertretung-server"
@@ -456,7 +471,9 @@ vertretung sicherungsschluessel
 4. Es zeigt eine Zeile zum Abholen mit `scp` (Zielordner `C:\Vertretung\Sicherung\` – hast du einen anderen angelegt, ersetze
    ihn). Die Frage „Abgeholt und Kopie geprüft?“ jetzt **noch nicht** beantworten.
 
-Am PC (zweites Fenster, PowerShell) – Dateinamen aus der Zeile des Servers übernehmen:
+Am PC (zweites Fenster, PowerShell) – Dateinamen aus der Zeile des Servers übernehmen. Die Zeile heißt: kopiere **von** der Datei
+`/root/sicherungsschluessel_<datum>.age` auf dem Server (`root@<adresse>:`) **nach** `C:\Vertretung\Sicherung\` auf diesem PC. `scp`
+fragt nach der **Passphrase deines SSH-Schlüssels** (tippen) und zeigt beim Kopieren eine Zeile mit 100 %:
 
 ```powershell
 scp root@<adresse>:/root/sicherungsschluessel_<datum>.age C:\Vertretung\Sicherung\
@@ -828,8 +845,12 @@ Alle Befehle in der Server-Konsole als `root`. `vertretung hilfe` zeigt die Übe
 | **VPS** | virtueller Server, den die Schule mietet; darauf laufen App und Datenbank |
 | **root** | Verwalter des Servers; alle Befehle dieser Anleitung laufen als root |
 | **Browser-Terminal** | Konsole des Servers im Kundenbereich des Anbieters (Hostinger: „Webkonsole“) |
-| **SSH, scp** | sichere Verbindung vom PC zum Server bzw. Kopieren von Dateien darüber |
-| **SSH-Schlüssel** | Paar aus privatem (bleibt am PC) und öffentlichem Schlüssel (liegt auf dem Server) statt eines Passworts |
+| **Server-Konsole** | Fenster, in dem Befehle auf dem Server laufen: das Browser-Terminal des Anbieters oder eine SSH-Verbindung; Zeile endet mit `root@srv…:~#` |
+| **PowerShell** | Befehlsfenster von Windows (Start → „PowerShell“); Zeile beginnt mit `PS C:\…>` |
+| **SSH** | „Secure Shell“: verschlüsselte Verbindung vom PC zum Server; `ssh root@<adresse>` öffnet in der PowerShell eine Server-Konsole |
+| **scp** | „secure copy“: kopiert Dateien über SSH, Form `scp <von> <nach>`; ein Pfad auf dem Server beginnt mit `root@<adresse>:` |
+| **SSH-Schlüssel** | Paar aus privatem (bleibt am PC, mit Passphrase geschützt) und öffentlichem Schlüssel (liegt auf dem Server) statt eines Passworts |
+| **Passphrase** | Kennwort, das einen privaten Schlüssel schützt (SSH-Schlüssel); unter Windows **tippen**, nie einfügen |
 | **DNS** | Telefonbuch des Internets: ordnet dem Namen des Servers seine IP-Adresse zu – über einen Eintrag vom Typ „A“ (für IPv4) bzw. „AAAA“ (für IPv6) |
 | **Domain** | Name im Internet, der einer Schule bzw. Stelle gehört, z. B. `meine-schule.de`; darunter lassen sich eigene Namen wie `klassenbuch.meine-schule.de` anlegen; verwaltet meist der Schulträger |
 | **IP-Adresse, IPv4** | Nummer eines Rechners im Internet, z. B. `203.0.113.10`; jeder gemietete Server hat eine feste |

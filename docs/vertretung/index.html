@@ -564,18 +564,18 @@
     <div class="feat-head">
       <p class="eyebrow">Ansichten</p>
       <h2>So sieht es aus.</h2>
-      <p>Alle Bildschirmfotos zeigen Testdaten (Beispiel-Stundenplan, Lehrkräfte L1, L2, …).</p>
+      <p>Alle Bildschirmfotos zeigen Testdaten (Beispiel-Stundenplan, Lehrkräfte L1, L2, …). Zum Vergrößern ein Bild anklicken.</p>
     </div>
     <div class="shots">
       <figure class="shot">
         <div class="bar"><i></i><i></i><i></i></div>
-        <img class="foto" src="vertretungseditor.png" alt="Vertretungseditor mit Lehrer- und Klassenplan einer Woche" loading="lazy">
-        <figcaption>Vertretungseditor · Woche einer Lehrkraft und einer Klasse</figcaption>
+        <img class="foto" src="vertretungseditor.png" alt="Vertretungseditor: Lehrer- und Klassenplan einer Woche, Menü einer Stunde mit Vorschlägen für die Vertretung" loading="lazy">
+        <figcaption>Vertretungseditor · Vorschläge für eine Stunde</figcaption>
       </figure>
       <figure class="shot">
         <div class="bar"><i></i><i></i><i></i></div>
-        <img class="foto" src="kontextmenue.png" alt="Menü einer Stunde im Vertretungseditor" loading="lazy">
-        <figcaption>Vertretungseditor · Menü einer Stunde</figcaption>
+        <img class="foto" src="vertretung-erfassen.png" alt="Vertretung erfassen: betroffene Stunden zweier Lehrkräfte über zwei Tage mit Art, Vertretung, Raum und Zählung" loading="lazy">
+        <figcaption>Vertretung erfassen · mehrere Tage und Lehrkräfte auf einmal</figcaption>
       </figure>
       <figure class="shot">
         <div class="bar"><i></i><i></i><i></i></div>
@@ -822,5 +822,12 @@
   })();
 </script>
 
+<script>
+  // Bildschirmfotos: Klick öffnet das Bild in voller Größe
+  document.querySelectorAll('img.foto').forEach(function(i){
+    i.style.cursor='zoom-in'; i.title='Zum Vergrößern anklicken';
+    i.addEventListener('click',function(){ window.open(i.src,'_blank','noopener'); });
+  });
+</script>
 </body>
 </html>

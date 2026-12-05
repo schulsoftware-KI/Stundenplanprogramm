@@ -560,7 +560,7 @@
     <div class="feat-head">
       <p class="eyebrow">Ansichten</p>
       <h2>So sieht es aus.</h2>
-      <p>Die Bildschirmfotos zeigen Testdaten aus dem lokalen Testpaket.</p>
+      <p>Die Bildschirmfotos zeigen Testdaten aus dem lokalen Testpaket. Zum Vergrößern ein Bild anklicken.</p>
     </div>
     <div class="shots">
       <figure class="shot">
@@ -827,5 +827,12 @@
   })();
 </script>
 
+<script>
+  // Bildschirmfotos: Klick öffnet das Bild in voller Größe
+  document.querySelectorAll('img.foto').forEach(function(i){
+    i.style.cursor='zoom-in'; i.title='Zum Vergrößern anklicken';
+    i.addEventListener('click',function(){ window.open(i.src,'_blank','noopener'); });
+  });
+</script>
 </body>
 </html>

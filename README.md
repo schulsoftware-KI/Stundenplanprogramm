@@ -13,6 +13,7 @@ Lehrkräfte, Schülerinnen und Schüler sowie Eltern. Website: https://schulsoft
 | Desktop-Programm (Windows 10/11, ohne Installation) | [`Stundenplan-Desktop.zip`](https://github.com/schulsoftware-KI/Stundenplanprogramm/releases/latest/download/Stundenplan-Desktop.zip) | [Vertretungsplanung](docs/Anleitung_Vertretungsplaner.docx) |
 | Lokaler Testserver – alles mit Testdaten auf einem Windows-Rechner ausprobieren | [`Stundenplan-Testserver.zip`](https://github.com/schulsoftware-KI/Stundenplanprogramm/releases/latest/download/Stundenplan-Testserver.zip) | [Lokal ausprobieren](docs/Lokal_ausprobieren.md) |
 | Server der Schule (Linux, gemietet) – App und Klassenbuch im Echtbetrieb | lädt der Server selbst (`installieren.sh`) | [Server einrichten und betreiben](docs/Server_einrichten_und_betreiben.md) |
+| Digitales Klassenbuch – für alle Rollen in der Schule | – | [Klassenbuch](docs/Anleitung_Klassenbuch.docx) |
 
 Alle Versionen und Änderungen: [Releases](https://github.com/schulsoftware-KI/Stundenplanprogramm/releases).
 
@@ -193,7 +194,7 @@ importieren · 7. UV als GPU exportieren · 8. Gezielt fixieren/ignorieren ·
 Vertretungsmodul, App und digitales Klassenbuch laufen auf einem gemieteten Linux-Server. Schritt für Schritt für Schulen:
 [`docs/Server_einrichten_und_betreiben.md`](docs/Server_einrichten_und_betreiben.md). Technische Referenz für
 Betreuer:innen und Entwicklung: [`VertretungApi/Betrieb/linux/LIESMICH.md`](VertretungApi/Betrieb/linux/LIESMICH.md).
-Für die Vertretungsplanung: [`docs/Anleitung_Vertretungsplaner.docx`](docs/Anleitung_Vertretungsplaner.docx).
+Für die Vertretungsplanung: [`docs/Anleitung_Vertretungsplaner.docx`](docs/Anleitung_Vertretungsplaner.docx). Für das Klassenbuch: [`docs/Anleitung_Klassenbuch.docx`](docs/Anleitung_Klassenbuch.docx).
 Das Programm für den Server gibt es als fertiges Paket unter
 [Releases](https://github.com/schulsoftware-KI/Stundenplanprogramm/releases) (gebaut vom Workflow `Pakete`).
 

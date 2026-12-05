@@ -1,7 +1,6 @@
 # Lokal ausprobieren – Testbetrieb auf dem eigenen Rechner
 
-**Stundenplanprogramm mit Vertretungsmodul und digitalem Klassenbuch** · Stand 05.12.2026 · gilt ab dem Release mit dem
-**lokalen Testserver** (`Stundenplan-Testserver.zip`; im stabilen Release *folgt*).
+**Stundenplanprogramm mit Vertretungsmodul und digitalem Klassenbuch** · Version 1.0, Stand Dezember 2026.
 
 Mit dem lokalen Testserver und dem Desktop-Programm können Sie alle Teile des Programms auf **einem Windows-Rechner**
 ausprobieren – das Desktop-Programm, die App für Lehrkräfte, Schülerinnen und Schüler sowie Eltern und das digitale Klassenbuch.
@@ -40,10 +39,13 @@ solange sein Fenster offen ist, und ist nur von diesem Rechner aus erreichbar.
 
 ## 2 Herunterladen und entpacken
 
-1. Auf der Release-Seite <https://github.com/schulsoftware-KI/Stundenplanprogramm/releases/latest> unter „Assets“ **beide**
-   Dateien herunterladen:
-   - **`Stundenplan-Testserver.zip`** – der lokale Testserver mit dem Beispiel-Stundenplan,
-   - **`Stundenplan-Desktop.zip`** – das Desktop-Programm.
+1. **Beide** Dateien herunterladen (immer die neueste Version):
+   - [**`Stundenplan-Testserver.zip`**](https://github.com/schulsoftware-KI/Stundenplanprogramm/releases/latest/download/Stundenplan-Testserver.zip) – der lokale Testserver mit dem
+     Beispiel-Stundenplan,
+   - [**`Stundenplan-Desktop.zip`**](https://github.com/schulsoftware-KI/Stundenplanprogramm/releases/latest/download/Stundenplan-Desktop.zip) – das Desktop-Programm.
+
+   Beide liegen auch auf der [Release-Seite](https://github.com/schulsoftware-KI/Stundenplanprogramm/releases/latest) unter
+   „Assets“.
 2. Jede Zip-Datei mit Rechtsklick → „Alle extrahieren…“ in einen eigenen Ordner entpacken, z. B. `C:\Stundenplan-Test\Testserver`
    und `C:\Stundenplan-Test\Desktop` (nicht in einen OneDrive-Ordner).
 3. In den Ordnern liegen:
@@ -95,11 +97,15 @@ diesem Rechner aus erreichbar.
 2. **„22. Vertretung: Schuljahreskalender“**: **„Erster Schultag“** und **„Letzter Schultag“** eintragen (z. B. 02.09.2026 und
    16.07.2027), **„Feiertage + NRW-Ferien importieren“** → **„Speichern und schließen“**. Ohne diesen Kalender öffnet sich der
    Vertretungseditor nicht.
-3. **„24. Vertretungseditor“** → **„Server verbinden…“** → **„Neu…“** → Name `Lokal`.
+3. **„24. Vertretungseditor“** → **„Server verbinden…“** → **„Neu…“** → Name `Lokal`. Stehen in der Liste schon andere
+   Verbindungen (z. B. „Entwicklung“), diese nicht ändern – immer eine eigene anlegen.
 4. **„Adresse:“** `http://localhost:5080` · **„Schlüssel:“** den Push-Schlüssel aus dem Fenster des Testservers bzw. aus
    `push-schluessel.txt` (Feld zuerst anklicken, dann einfügen).
-5. **„Verbindung testen“** → „1. Lebenszeichen: ok“ … „4. Betriebsart: Probebetrieb“ → **„Diese Verbindung benutzen“** → **OK**.
-   Die Werkzeugleiste zeigt „veröffentlicht nach: Lokal (Probebetrieb)“ in Violett.
+5. **„Verbindung testen“** → „1. Lebenszeichen: ok“ … „4. Betriebsart: Probebetrieb“ → **zuerst „Diese Verbindung benutzen“,
+   dann OK**. Die Werkzeugleiste zeigt „veröffentlicht nach: Lokal · http://localhost:5080 (Probebetrieb)“ in Violett.
+
+   ![Server verbinden: Verbindung „Lokal“ nach „Verbindung testen“](bilder/lokal-verbindung-testen.png)
+
 6. **„Grundplan veröffentlichen…“** – „gültig ab“ den **ersten Schultag** wählen (sonst gilt der Plan erst ab heute). Damit
    kennt die App den Stundenplan und den Kalender.
 
@@ -114,6 +120,9 @@ diesem Rechner aus erreichbar.
    gemeinsames Startpasswort** (Zugangszettel drucken oder als CSV speichern). Jedes Konto legt bei der ersten Anmeldung ein
    eigenes Passwort fest. Fehlt noch der Grundplan oder der Pseudo-Import, sagt die App, welches Konto deshalb noch nicht geht;
    ein späterer Klick legt die fehlenden an.
+
+   ![Testkonten angelegt (die Spalte mit dem Startpasswort ist hier abgeschnitten)](bilder/lokal-testkonten.png)
+
 3. **Elternzugang:** Kontomenü → „Einstellungen“ → Karte „Eltern“ → **„Elternzugang“** einschalten und **mindestens einen
    Bereich**, z. B. **„Eltern sehen den Plan (Sek I)“** – ab Werk ist jeder Bereich aus (sonst sieht `test-eltern` nur einen
    Hinweis).
@@ -121,8 +130,12 @@ diesem Rechner aus erreichbar.
 
 ## 7 Ausprobieren
 
-- **Vertretungen:** im Vertretungseditor eine Lehrkraft abwesend setzen, über „Vertretung durch …“ besetzen, **„Online veröffentlichen“**
-  – danach in der App beim Konto der Klasse oder der Vertretungslehrkraft ansehen.
+- **Vertretungen:** im Vertretungseditor eine Woche nach heute wählen, eine Stunde anklicken → **„Vertretung durch …“** → eine
+  Lehrkraft wählen (ganze Tage: „Lehrer am Bezugstag abwesend“) → **„Online veröffentlichen“** – danach in der App beim Konto der
+  Klasse, der Lehrkraft oder der Eltern ansehen.
+
+  ![Elternansicht: Plan des Kindes mit einer Vertretung am Dienstag](bilder/lokal-elternansicht.png)
+
 - **Klassenbuch:** als `test-lehrkraft` eine Stunde öffnen, Anwesenheit, Thema und Hausaufgabe eintragen; als
   `test-klassenleitung` die Übersicht und die Fehlzeiten ansehen; als `test-eltern` das Kind.
 - **Mehrere Rollen gleichzeitig:** für jedes weitere Konto ein **privates Fenster** (Firefox: Strg+Umschalt+P) oder ein anderer
@@ -146,9 +159,9 @@ diesem Rechner aus erreichbar.
   ohne HTTPS). Für Tests mit Kolleginnen und Kollegen oder echten Handys braucht es einen Server mit HTTPS – siehe
   [„Server einrichten und betreiben“](Server_einrichten_und_betreiben.md), Teil 2–6 (Probebetrieb).
 - **Nur erfundene Daten**, keine Umstellung auf den Echtbetrieb, keine Sicherung, keine Updates – zum Ausprobieren, nicht für den
-  Betrieb. Eine neue Version: neuen Ordner entpacken und dort frisch beginnen.
-- **Web-Push** (Benachrichtigungen) und die Installation der App auf dem Startbildschirm brauchen HTTPS und sind lokal nicht zu
-  testen; die **Aushang-Ansichten** lassen sich im Browser öffnen.
+  Betrieb. Eine neue Version: neuen Ordner entpacken und dort frisch beginnen (oder das neue Paket über den alten Ordner entpacken –
+  `Server\daten\` ist nicht im Paket und bleibt erhalten).
+- Die Installation der App auf dem Startbildschirm eines Handys braucht HTTPS und ist lokal nicht zu testen.
 
 ---
 

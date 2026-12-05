@@ -3,7 +3,21 @@
 Ein Windows-Desktop-Programm (WPF, .NET 10) zur automatischen Erstellung von
 Schul-Stundenplänen. Die Unterrichtsverteilung wird aus einer Excel-Arbeitsmappe
 gelesen, mit dem CP-SAT-Solver von **Google OR-Tools** verplant und wahlweise
-wieder nach **Untis** zurückgespielt.Siehe auch hier: https://schulsoftware-ki.github.io/Stundenplanprogramm/
+wieder nach **Untis** zurückgespielt. Dazu gehören ein **Vertretungsmodul** und ein **digitales Klassenbuch** mit App für
+Lehrkräfte, Schülerinnen und Schüler sowie Eltern. Website: https://schulsoftware-ki.github.io/Stundenplanprogramm/
+
+## Herunterladen
+
+| Was | Download | Anleitung |
+|---|---|---|
+| Desktop-Programm (Windows 10/11, ohne Installation) | [`Stundenplan-Desktop.zip`](https://github.com/schulsoftware-KI/Stundenplanprogramm/releases/latest/download/Stundenplan-Desktop.zip) | [Vertretungsplanung](docs/Anleitung_Vertretungsplaner.docx) |
+| Lokaler Testserver – alles mit Testdaten auf einem Windows-Rechner ausprobieren | [`Stundenplan-Testserver.zip`](https://github.com/schulsoftware-KI/Stundenplanprogramm/releases/latest/download/Stundenplan-Testserver.zip) | [Lokal ausprobieren](docs/Lokal_ausprobieren.md) |
+| Server der Schule (Linux, gemietet) – App und Klassenbuch im Echtbetrieb | lädt der Server selbst (`installieren.sh`) | [Server einrichten und betreiben](docs/Server_einrichten_und_betreiben.md) |
+
+Alle Versionen und Änderungen: [Releases](https://github.com/schulsoftware-KI/Stundenplanprogramm/releases).
+
+## Technik
+
 - **Framework:** .NET 10 (`net10.0-windows`), WPF
 - **Namespace:** `Stundenplan_V2`
 - **Abhängigkeiten:** `Google.OrTools` 9.15.6755, `ClosedXML` 0.105.0
@@ -177,7 +191,7 @@ importieren · 7. UV als GPU exportieren · 8. Gezielt fixieren/ignorieren ·
 ## Online-Anlage: Server einrichten und betreiben
 
 Vertretungsmodul, App und digitales Klassenbuch laufen auf einem gemieteten Linux-Server. Schritt für Schritt für Schulen:
-[`docs/Server_einrichten_und_betreiben.md`](docs/Server_einrichten_und_betreiben.md) (Entwurf). Technische Referenz für
+[`docs/Server_einrichten_und_betreiben.md`](docs/Server_einrichten_und_betreiben.md). Technische Referenz für
 Betreuer:innen und Entwicklung: [`VertretungApi/Betrieb/linux/LIESMICH.md`](VertretungApi/Betrieb/linux/LIESMICH.md).
 Für die Vertretungsplanung: [`docs/Anleitung_Vertretungsplaner.docx`](docs/Anleitung_Vertretungsplaner.docx).
 Das Programm für den Server gibt es als fertiges Paket unter
@@ -185,7 +199,7 @@ Das Programm für den Server gibt es als fertiges Paket unter
 
 **Lokal ausprobieren (ohne Server):** Mit dem lokalen Testserver (`Stundenplan-Testserver.zip`) und dem Desktop-Programm
 (`Stundenplan-Desktop.zip`) aus dem Release laufen Desktop, App und Klassenbuch mit Testdaten auf einem Windows-Rechner –
-[`docs/Lokal_ausprobieren.md`](docs/Lokal_ausprobieren.md) (im stabilen Release *folgt*).
+[`docs/Lokal_ausprobieren.md`](docs/Lokal_ausprobieren.md).
 
 ---
 

@@ -334,6 +334,9 @@ namespace Stundenplan_V2.Vertretung
             int entfallVorbelegt = 0, teilweiseAnwesend = 0;   // V4: Abwesenheit „Klasse“
             int freiVorbelegt = 0;                             // V4b (295): Abwesenheit „Lehrer“ an einem freien Tag der Klasse
 
+            // VV (436): je Tag/Stunde jede Lehrkraft nur einmal vorbelegen (mehrere Abwesende in derselben Stunde).
+            var vorbelegt = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+
             // Duplikate entfernen (z. B. gekoppelte Kurse über mehrere gewählte Klassen).
             var gesehen = new HashSet<string>();
             int schonGebucht = 0;
@@ -357,13 +360,21 @@ namespace Stundenplan_V2.Vertretung
                     else teilweiseAnwesend++;
                 }
 
-                var vorschlaege = VertretungsService.Vorschlaege(inst, _plan, _daten.Kalender, zaehler)
+                // VV (436): tagesaktuell – gespeicherte und gerade erfasste Abwesenheiten, Buchungen des Tages.
+                var vorschlaege = VertretungsService.Vorschlaege(inst, _plan, _daten.Kalender, zaehler,
+                        new VorschlagsKontext { Tag = TagFuer(inst.Datum), Abwesenheiten = sperren })
                     .Select(v => new VorschlagAnzeige
                     {
                         Lehrer = v.Lehrer,
                         Anzeige = $"{v.Lehrer}  ({v.Begruendung})"
                     })
                     .ToList();
+                string slot = $"{inst.Datum:yyyyMMdd}|{inst.Stunde}";
+                if (!vorbelegt.TryGetValue(slot, out var schonVorbelegt))
+                    vorbelegt[slot] = schonVorbelegt = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                string? erster = kursFindetStatt ? null
+                    : vorschlaege.Select(v => v.Lehrer).FirstOrDefault(l => !schonVorbelegt.Contains(l));
+                if (erster != null) schonVorbelegt.Add(erster);
 
                 var zeile = new InstanzZeile
                 {
@@ -377,7 +388,7 @@ namespace Stundenplan_V2.Vertretung
                     RaumOptionen = RaumOptionenFuer(inst, TagFuer(inst.Datum), sperren),
                     Art = alleKlassenFehlen ? Vertretungsart.Entfall : Vertretungsart.Vertretung,
                     Vorschlaege = vorschlaege,
-                    GewaehlterVertreter = kursFindetStatt ? null : vorschlaege.FirstOrDefault()?.Lehrer,
+                    GewaehlterVertreter = erster,
                     KursFindetStatt = kursFindetStatt,
                     // V4b (290): Ausfall „fehlt (0)“; bei Abwesenheit „Klasse“ ist die Lehrkraft nicht verhindert (−1).
                     AusfallWahl = klasseFehlt ? InstanzZeile.AusfallNichtVerhindert : InstanzZeile.AusfallFehlt,

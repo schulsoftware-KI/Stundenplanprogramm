@@ -36,7 +36,7 @@ namespace Stundenplan_V2.Vertretung
     //         Std.Folge ist nur ein Hinweis in der Begründung, kein Ausschluss.
     //
     //     Randstunden (vor der ersten bzw. nach der letzten eigenen Stunde) sind
-    //     KEINE Vorschläge – dafür gibt es im Wocheneditor „andere Lehrkraft …“.
+    //     KEINE Vorschläge – dafür gibt es im Vertretungseditor „andere Lehrkraft …“.
     //
     //     Tagesaktuell (mit VorschlagsKontext): Wer in der Stunde laut Tagesplan
     //     schon unterrichtet oder vertritt, und wer fehlt (Abwesenheit „Lehrer“

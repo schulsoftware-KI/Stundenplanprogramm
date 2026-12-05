@@ -31,7 +31,7 @@ namespace Stundenplan_V2.Vertretung
     /// NEUES Schuljahr an – eigene Datei mit Vertretungsarten und Kompetenzen, ohne
     /// Abwesenheiten und Vertretungen, leerer Kalender. Die Datei eines anderen
     /// Jahres wird nie überschrieben. „Schuljahr öffnen“ lädt eine vorhandene Datei
-    /// und macht sie zur jüngsten – damit arbeiten Wocheneditor und „Vertretung
+    /// und macht sie zur jüngsten – damit arbeiten Vertretungseditor und „Vertretung
     /// erfassen“ (wie bisher: die zuletzt geschriebene Vertretung_*.xlsx).
     ///
     /// P5b-2 (Nacharbeit F1, V1): Das gewählte Jahr steht zusätzlich in der Merkdatei
@@ -318,7 +318,7 @@ namespace Stundenplan_V2.Vertretung
                         $"Kompetenzen aus {alt}, ohne Abwesenheiten und Vertretungen. Der Kalender beginnt leer: erster und letzter " +
                         "Schultag eintragen, dann „Feiertage + NRW-Ferien importieren“.\n\n" +
                         $"Die Datei von {alt} bleibt unverändert (zurück mit „Schuljahr öffnen“). Nach dem Speichern arbeiten " +
-                        $"Wocheneditor und „Vertretung erfassen“ mit {neu}." +
+                        $"Vertretungseditor und „Vertretung erfassen“ mit {neu}." +
                         (_dirty ? $"\n\nUngespeicherte Änderungen am Kalender von {alt} gehen verloren." : ""),
                         "Neues Schuljahr", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
                 {
@@ -384,7 +384,7 @@ namespace Stundenplan_V2.Vertretung
                     Header = new TextBlock
                     {
                         Text = $"{JahrAusDatei(datei)}  ({Path.GetFileName(datei)}" +
-                               (GleicherPfad(datei, juengste) ? ", damit arbeiten Wocheneditor und „Vertretung erfassen“" : "") + ")"
+                               (GleicherPfad(datei, juengste) ? ", damit arbeiten Vertretungseditor und „Vertretung erfassen“" : "") + ")"
                     },
                     IsCheckable = false,
                     IsChecked = GleicherPfad(datei, _geladenPfad)
@@ -398,7 +398,7 @@ namespace Stundenplan_V2.Vertretung
 
         /// <summary>
         /// Öffnet die Datei eines Schuljahres und macht sie zur jüngsten (Änderungszeit = jetzt) – damit arbeiten
-        /// Wocheneditor und „Vertretung erfassen“ beim nächsten Öffnen (244). Der Inhalt bleibt unverändert.
+        /// Vertretungseditor und „Vertretung erfassen“ beim nächsten Öffnen (244). Der Inhalt bleibt unverändert.
         /// </summary>
         private void Oeffnen(string pfad, bool nachfragen)
         {
@@ -420,9 +420,9 @@ namespace Stundenplan_V2.Vertretung
             catch (Exception ex) { fehler ??= ex.Message; }
             if (gemerkt)
             {
-                _log?.Invoke($"Schuljahr {sj} geöffnet ({Path.GetFileName(pfad)}) – Wocheneditor und „Vertretung erfassen“ " +
+                _log?.Invoke($"Schuljahr {sj} geöffnet ({Path.GetFileName(pfad)}) – Vertretungseditor und „Vertretung erfassen“ " +
                              "arbeiten jetzt damit.");
-                SetzeStatus($"Schuljahr {sj} geöffnet ({Path.GetFileName(pfad)}, {_zeilen.Count} Einträge) – Wocheneditor und " +
+                SetzeStatus($"Schuljahr {sj} geöffnet ({Path.GetFileName(pfad)}, {_zeilen.Count} Einträge) – Vertretungseditor und " +
                             "„Vertretung erfassen“ arbeiten ab dem nächsten Öffnen damit (bereits offene Fenster erst schließen).");
             }
             else
@@ -699,12 +699,12 @@ namespace Stundenplan_V2.Vertretung
 
             _dirty = false;
             _geladenPfad = ziel;
-            try { VertretungsStore.ArbeitsDateiMerken(ziel); }   // P5b-2 (F1): damit arbeiten Wocheneditor und „Vertretung erfassen“
+            try { VertretungsStore.ArbeitsDateiMerken(ziel); }   // P5b-2 (F1): damit arbeiten Vertretungseditor und „Vertretung erfassen“
             catch (Exception ex) { _log?.Invoke($"Arbeitsjahr nicht gemerkt ({ex.Message}) – es gilt die jüngste Datei."); }
             _log?.Invoke(_neuesJahr
                 ? $"Neues Schuljahr {schuljahr} angelegt: {Path.GetFileName(ziel)} ({freie.Count} freie Zeiträume; " +
                   $"{_daten.Arten.Count} Vertretungsarten und {_daten.Kompetenzen.Count} Kompetenzen übernommen, ohne " +
-                  "Abwesenheiten und Vertretungen). Wocheneditor und „Vertretung erfassen“ arbeiten jetzt damit."
+                  "Abwesenheiten und Vertretungen). Vertretungseditor und „Vertretung erfassen“ arbeiten jetzt damit."
                 : $"Schuljahreskalender gespeichert: {Path.GetFileName(ziel)} " +
                   $"({freie.Count} freie Zeiträume).");
             _neuesJahr = false;

@@ -16,7 +16,7 @@ namespace Stundenplan_V2.Vertretung
     //  kleines Protokoll „untis_import.json“ neben der Plandatei – wann welche
     //  Datei für welche Tage veröffentlicht wurde, OHNE Inhalte. Je Tag zusätzlich
     //  Zeitpunkt und Prüfsumme des zuletzt gesendeten Stands (für die Rückfrage im
-    //  Wocheneditor und später für U-2 „nur geänderte Tage senden“).
+    //  Vertretungseditor und später für U-2 „nur geänderte Tage senden“).
     //  Außerdem der zuletzt gewählte Ordner (nicht die Datei).
     //  U-2 („Ordner beobachten“): Läufe tragen „Automatisch“ und die Zahl der
     //  unveränderten Tage; ein Tag gilt als unverändert, wenn die Prüfsumme
@@ -116,7 +116,7 @@ namespace Stundenplan_V2.Vertretung
             };
         }
 
-        /// <summary>Für die Rückfrage im Wocheneditor: „zuletzt am … aus Untis veröffentlicht“ oder null.</summary>
+        /// <summary>Für die Rückfrage im Vertretungseditor: „zuletzt am … aus Untis veröffentlicht“ oder null.</summary>
         public static string? TagText(string planOrdner, DateTime tag)
         {
             var p = Laden(planOrdner);

@@ -385,7 +385,7 @@ namespace Stundenplan_V2.Vertretung
         // =================================================================
 
         /// <summary>
-        /// Eintrag für einen Tag der Vorschau – wie eine einzelne Buchung im Wocheneditor (Zählwert der Art; ein
+        /// Eintrag für einen Tag der Vorschau – wie eine einzelne Buchung im Vertretungseditor (Zählwert der Art; ein
         /// UV-Einsatz zählt nicht, Entscheidung 160), dazu die SerienId. V4: Entfall = Lehrkraft fehlt (0);
         /// ein eigener Zählwert der Serie gilt als Sondergrund jeder Stunde.
         /// </summary>
@@ -452,7 +452,7 @@ namespace Stundenplan_V2.Vertretung
                    .OrderBy(s => s.Erster).ThenBy(s => s.Stunde)
                    .ToList();
 
-        /// <summary>Letzter Tag je Serie (für die Anzeige „⟳ bis …“ im Wocheneditor).</summary>
+        /// <summary>Letzter Tag je Serie (für die Anzeige „⟳ bis …“ im Vertretungseditor).</summary>
         public static Dictionary<string, DateTime> SerienEnde(IEnumerable<VertretungsEintrag> alle)
         {
             var d = new Dictionary<string, DateTime>(Cmp);

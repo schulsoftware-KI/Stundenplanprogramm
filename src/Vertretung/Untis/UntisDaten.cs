@@ -104,7 +104,7 @@ namespace Stundenplan_V2.Vertretung
         public string LehrerText { get; set; } = "";
         public string RaumText { get; set; } = "";
         public string AppText { get; set; } = "";
-        /// <summary>Zeilenfarbe der Vorschau (wie die Legende im Wocheneditor; Klausur pink wie in der App).</summary>
+        /// <summary>Zeilenfarbe der Vorschau (wie die Legende im Vertretungseditor; Klausur pink wie in der App).</summary>
         public string Farbe { get; set; } = "#FFFFFF";
     }
 

@@ -329,7 +329,7 @@ Hilfe zu jeder Seite gibt der Knopf **„?“**; alle Themen stehen im Kontomen�
 
 Am Verwaltungsrechner im Desktop-Programm (*folgt:* fertiges Installationspaket):
 
-1. Hauptfenster → **„24. Tages-Vertretungseditor“** (der Wocheneditor) → **„Server verbinden…“**.
+1. Hauptfenster → **„24. Vertretungseditor“** → **„Server verbinden…“**.
 2. **„Neu…“** → Name der Verbindung, z. B. `Schulserver` (1–30 Zeichen: Buchstaben, Ziffern, Leerzeichen, `-`, `_`).
 3. Rechts **„Adresse:“** `https://<adresse>` · **„Schlüssel:“** den Push-Schlüssel (Feld zuerst anklicken, dann einfügen –
    „Nur den Schlüssel selbst einfügen.“). Auf dem Server zeigt ihn `vertretung schluessel`.
@@ -338,7 +338,7 @@ Am Verwaltungsrechner im Desktop-Programm (*folgt:* fertiges Installationspaket)
 5. **„Diese Verbindung benutzen“** → **OK**. Der Schlüssel liegt danach verschlüsselt für deinen Windows-Benutzer auf diesem
    Rechner – nicht in der Datei neben dem Plan. Lösche ihn überall sonst (Zettel, Nachricht, Zwischenablage).
 
-Die Werkzeugleiste des Wocheneditors (ebenso das SchILD- und das Untis-Fenster) zeigt jetzt „veröffentlicht nach: …“ in der
+Die Werkzeugleiste des Vertretungseditors (ebenso das SchILD- und das Untis-Fenster) zeigt jetzt „veröffentlicht nach: …“ in der
 **Farbe der Betriebsart**:
 
 | Farbe | Bedeutung |
@@ -348,7 +348,7 @@ Die Werkzeugleiste des Wocheneditors (ebenso das SchILD- und das Untis-Fenster) 
 | **weiß auf Dunkelrot „ECHTBETRIEB – veröffentlicht nach: …“** | echte Lehrkräfte, Schüler:innen und Eltern sehen, was gesendet wird |
 | orange | Betriebsart noch nicht festgestellt („Verbindung testen“) oder ein Problem |
 
-6. **Grundplan und Kalender:** Schuljahreskalender in „22. Vertretung: Schuljahreskalender“ pflegen, dann im Wocheneditor
+6. **Grundplan und Kalender:** Schuljahreskalender in „22. Vertretung: Schuljahreskalender“ pflegen, dann im Vertretungseditor
    **„Grundplan veröffentlichen…“** – das schickt den Kalender mit. Danach einzelne Tage mit „Online veröffentlichen“ bzw.
    „Zeitraum veröffentlichen…“. Einzelheiten: [Anleitung für die Vertretungsplanung](Anleitung_Vertretungsplaner.docx), Teil 4.
 
@@ -359,7 +359,7 @@ Die Werkzeugleiste des Wocheneditors (ebenso das SchILD- und das Untis-Fenster) 
 Im Probebetrieb nimmt der Server **nur erfundene Daten** an (SchILD-Daten nur mit dem Kennzeichen „Pseudodaten“; ein echter
 SchILD-Export wird abgelehnt). Alles andere funktioniert wie später: Anmeldung, zweiter Faktor, HTTPS, Sicherung, Updates.
 
-- **Pseudodaten:** im Wocheneditor „SchILD-Daten…“ → „Pseudo-Export erzeugen…“ → Ordner → „Prüflauf“ → Reiter „Import“ →
+- **Pseudodaten:** im Vertretungseditor „SchILD-Daten…“ → „Pseudo-Export erzeugen…“ → Ordner → „Prüflauf“ → Reiter „Import“ →
   „Vorschau berechnen“ → „Importieren…“. Danach gibt es erfundene Schüler:innen, Klassen und Kurse.
 - **Ausprobieren lassen:** Kolleg:innen bekommen Konten mit einem Kürzel aus den Pseudodaten (z. B. `L88`), **nie** mit echten
   Namen; in Textfelder keine echten Namen oder Vorfälle.
@@ -560,7 +560,7 @@ Beim nächsten Senden fragt der Desktop: „Die Verbindung „…“ (…) zeigt
 Der Desktop schickt SchILD-Daten nie im Klartext: Statt Geburtsdatum und SchILD-ID gehen nur Prüfsummen an den Server. Dafür
 braucht er einen eigenen Schlüssel für echte Daten, der **auf dem Verwaltungsrechner** liegt.
 
-Wocheneditor → „SchILD-Daten…“ → Reiter „Import“ → **„Schlüssel für echte Daten anlegen…“**:
+Vertretungseditor → „SchILD-Daten…“ → Reiter „Import“ → **„Schlüssel für echte Daten anlegen…“**:
 
 1. Erklärung lesen → **Speicherort** für die Sicherungsdatei wählen: ein USB-Stick oder ein Ordner außerhalb von OneDrive (bei
    einem Cloud-Ordner warnt das Programm). Datei: `SchILD-Schluessel_<Kennung>_<Datum>.schluessel`.

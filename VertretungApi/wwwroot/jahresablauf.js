@@ -717,7 +717,7 @@ async function jaRwErzeugen() {
     const c = await senden("POST", "api/schild/rueckweg/code", { von: zr.von, bis: zr.bis });
     el("rwCode").textContent = c.code;
     el("rwCodeInfo").textContent = `Gültig bis ${jaUhr(c.gueltigBis)} Uhr (${c.minuten} Minuten), nur ein Abruf · Zeitraum ` +
-      `${kurzDatum(c.von)} – ${kurzDatum(c.bis)}. Im Desktop: Wocheneditor → „SchILD-Daten…“ → aktuellen SchILD-Export ` +
+      `${kurzDatum(c.von)} – ${kurzDatum(c.bis)}. Im Desktop: Vertretungseditor → „SchILD-Daten…“ → aktuellen SchILD-Export ` +
       "prüfen → Reiter „Rückweg“ → Code eingeben → „Abrufen“.";
     el("rwCodeBox").hidden = false;
     el("rwVerwerfen").hidden = false;

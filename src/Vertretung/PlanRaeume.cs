@@ -23,7 +23,7 @@ namespace Stundenplan_V2.Vertretung
     //  Die Plandatei wird nur gelesen.
     // =====================================================================
 
-    /// <summary>Ein Raum als Vorschlag (Wocheneditor-Menü, Spalte „neuer Raum“).</summary>
+    /// <summary>Ein Raum als Vorschlag (Vertretungseditor-Menü, Spalte „neuer Raum“).</summary>
     public class RaumVorschlag
     {
         public string Name { get; set; } = "";

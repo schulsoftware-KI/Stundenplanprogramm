@@ -15,7 +15,7 @@ namespace Stundenplan_V2.Vertretung
 {
     // =====================================================================
     //  ServerVerbindenDialog – PB-2 (Entscheidung 302), EB-2 (401–406):
-    //  „Server verbinden…“ (Wocheneditor, SchILD- und Untis-Fenster).
+    //  „Server verbinden…“ (Vertretungseditor, SchILD- und Untis-Fenster).
     //
     //  - Links die Liste frei benannter Verbindungen (höchstens 10) mit Marke der
     //    gemerkten Betriebsart, eine aktiv; „Neu…“, „Umbenennen…“, „Entfernen…“.
@@ -209,7 +209,7 @@ namespace Stundenplan_V2.Vertretung
             var qPanel = new StackPanel { Margin = new Thickness(6) };
             var rbModul = new RadioButton
             {
-                Content = "Vertretungsmodul (Wocheneditor, „Vertretung erfassen“)", GroupName = "quelle",
+                Content = "Vertretungsmodul (Vertretungseditor, „Vertretung erfassen“)", GroupName = "quelle",
                 IsChecked = !einst.QuelleIstUntis, Margin = new Thickness(0, 0, 0, 2)
             };
             var rbUntis = new RadioButton

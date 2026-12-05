@@ -11,7 +11,7 @@ using System.Windows.Media;
 namespace Stundenplan_V2.Vertretung
 {
     /// <summary>
-    /// Vertretungs-Wocheneditor (Konzept §15). Zeigt – wie der Plan-Editor – für
+    /// Vertretungseditor (Konzept §15). Zeigt – wie der Plan-Editor – für
     /// Lehrkraft und Klasse die GANZE WOCHE (Tage × Stunden) nebeneinander,
     /// farbcodiert aus <see cref="TagesplanBerechnung"/>. Optional 2 Wochen.
     ///
@@ -114,7 +114,7 @@ namespace Stundenplan_V2.Vertretung
             {
                 MessageBox.Show("Keine Vertretungsdatei gefunden. Bitte zuerst über Button 22 " +
                     "einen Schuljahreskalender anlegen und speichern.",
-                    "Wocheneditor", MessageBoxButton.OK, MessageBoxImage.Information);
+                    "Vertretungseditor", MessageBoxButton.OK, MessageBoxImage.Information);
                 TxtInfo.Text = "Keine Vertretungsdatei.";
                 return;
             }
@@ -123,14 +123,14 @@ namespace Stundenplan_V2.Vertretung
             catch (Exception ex)
             {
                 MessageBox.Show("Vertretungsdatei konnte nicht gelesen werden:\n\n" + ex.Message,
-                    "Wocheneditor", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    "Vertretungseditor", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
 
             if (_daten.Kalender.Start == default || _daten.Kalender.Ende == default)
             {
                 MessageBox.Show("Im Schuljahreskalender fehlen erster/letzter Schultag (Button 22).",
-                    "Wocheneditor", MessageBoxButton.OK, MessageBoxImage.Information);
+                    "Vertretungseditor", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
 
@@ -138,7 +138,7 @@ namespace Stundenplan_V2.Vertretung
             catch (Exception ex)
             {
                 MessageBox.Show("Plan konnte nicht gelesen werden:\n\n" + ex.Message,
-                    "Wocheneditor", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    "Vertretungseditor", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
 
@@ -163,7 +163,7 @@ namespace Stundenplan_V2.Vertretung
 
             _bereit = true;
             _laedt = false;
-            Title = $"Vertretungs-Wocheneditor – {_daten.Schuljahr}";
+            Title = $"Vertretungseditor – {_daten.Schuljahr}";
             Zeichne();
         }
 
@@ -1200,7 +1200,7 @@ namespace Stundenplan_V2.Vertretung
                 ? (warSondergrund ? "zurück auf " : "") + $"Standard ({Zaehlung.WertText(e.ZaehlwertSnapshot)})"
                 : $"Sondergrund {Zaehlung.WertText(e.ZaehlwertSnapshot)}";
             if (ok) SetzeInfo($"{datum:dd.MM.} Std {z.Stunde} ({z.OriginalLehrer}): Zählwert {was} für {Zaehlung.Zaehlperson(e)}{wasAusfall}.");
-            _log?.Invoke($"Wocheneditor: Zählwert {datum:dd.MM.yyyy} Std {z.Stunde} UNr {z.UNr} → {was}{wasAusfall}.");
+            _log?.Invoke($"Vertretungseditor: Zählwert {datum:dd.MM.yyyy} Std {z.Stunde} UNr {z.UNr} → {was}{wasAusfall}.");
         }
 
         /// <summary>
@@ -1240,7 +1240,7 @@ namespace Stundenplan_V2.Vertretung
             bool ok = Speichere();
             Zeichne();
             if (ok) SetzeInfo($"{datum:dd.MM.} Std {z.Stunde} ({z.OriginalLehrer}, frei laut Kalender): Zählwert {was}. Geht nicht in die App.");
-            _log?.Invoke($"Wocheneditor: Zählwert freie Zeit {datum:dd.MM.yyyy} Std {z.Stunde} UNr {z.UNr} → {was}.");
+            _log?.Invoke($"Vertretungseditor: Zählwert freie Zeit {datum:dd.MM.yyyy} Std {z.Stunde} UNr {z.UNr} → {was}.");
         }
 
         private void Entferne(TagesZelle z, DateTime datum)
@@ -1645,19 +1645,19 @@ namespace Stundenplan_V2.Vertretung
             {
                 // Nachtrag V4b (Befund 1): nichts überschreiben – den Stand der Datei laden, die Änderung ist verworfen.
                 NeuLaden();
-                MessageBox.Show(ex.Message + "\n\nDer Wocheneditor zeigt jetzt den Stand der Datei. Bitte die letzte Änderung " +
-                    "wiederholen.", "Wocheneditor", MessageBoxButton.OK, MessageBoxImage.Warning);
-                _log?.Invoke("Wocheneditor: nicht gespeichert – Vertretungsdatei inzwischen geändert, neu geladen.");
+                MessageBox.Show(ex.Message + "\n\nDer Vertretungseditor zeigt jetzt den Stand der Datei. Bitte die letzte Änderung " +
+                    "wiederholen.", "Vertretungseditor", MessageBoxButton.OK, MessageBoxImage.Warning);
+                _log?.Invoke("Vertretungseditor: nicht gespeichert – Vertretungsdatei inzwischen geändert, neu geladen.");
                 return false;
             }
             catch (Exception ex)
             {
                 MessageBox.Show("Fehler beim Speichern:\n\n" + ex.Message +
                     "\n\n(Häufigste Ursache: Datei ist parallel in Excel geöffnet.)",
-                    "Wocheneditor", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    "Vertretungseditor", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return false;
             }
-            _log?.Invoke($"Wocheneditor: gespeichert ({Path.GetFileName(_vertretungsPfad)}).");
+            _log?.Invoke($"Vertretungseditor: gespeichert ({Path.GetFileName(_vertretungsPfad)}).");
 
             // Partnerfenster über die geänderten Daten informieren.
             Partner?.NeuLaden();

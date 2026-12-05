@@ -500,7 +500,7 @@ namespace Stundenplan_V2.Vertretung
                 return;
             }
 
-            // Nachtrag V4b (N-1): „Abwesend“, Datum, Stunden oder Namen nach dem Ermitteln geändert (auch über den Wocheneditor,
+            // Nachtrag V4b (N-1): „Abwesend“, Datum, Stunden oder Namen nach dem Ermitteln geändert (auch über den Vertretungseditor,
             // der die Felder mitsetzt)? Dann nur nach Rückfrage die Zeilen der Liste buchen.
             bool subjAnders = CbSubjekt.SelectedItem is AbwesenheitsSubjekt subjJetzt && _letzteAbwesenheiten[0].Subjekt != subjJetzt;
             if ((subjAnders || EingabeSchluessel() != _ermitteltFuer) &&
@@ -564,7 +564,7 @@ namespace Stundenplan_V2.Vertretung
             }
 
             // V1: Was geschieht mit schon gebuchten Stunden? Unverändert = bleibt, wie es ist;
-            // geändert = erst nach Rückfrage; Verlegungen (zwei verknüpfte Einträge) nur im Wocheneditor.
+            // geändert = erst nach Rückfrage; Verlegungen (zwei verknüpfte Einträge) nur im Vertretungseditor.
             var geaenderte = _zeilen.Where(z => z.Bestehend != null && !z.IstVerlegung && !z.Unveraendert()).ToList();
             bool aenderungenBuchen = true;
             if (geaenderte.Count > 0)
@@ -657,7 +657,7 @@ namespace Stundenplan_V2.Vertretung
                     sondergruende++;
                 }
                 // V4b (287, 292, 296): ausfallende Lehrkraft – Anlass aus der Spalte „Ausfall“; ein vorhandener Sondergrund
-                // dafür (Wocheneditor/Dauervertretung) bleibt, solange weiter eine andere Lehrkraft hält.
+                // dafür (Vertretungseditor/Dauervertretung) bleibt, solange weiter eine andere Lehrkraft hält.
                 if (Zaehlung.UebernimmAusfall(z.Bestehend, eintrag, z.AusfallAnlassGewaehlt)) ausfallWeg++;
                 if (Zaehlung.HatAusfall(eintrag))
                 {
@@ -710,7 +710,7 @@ namespace Stundenplan_V2.Vertretung
             if (behalten > 0) teile.Add($"{behalten} Änderung(en) nicht übernommen");
             if (uebersprungen > 0) teile.Add($"{uebersprungen} übersprungen (keine Vertretungskraft gewählt)");
             if (ohneRaum > 0) teile.Add($"{ohneRaum} Raumvertretung(en) übersprungen (kein neuer Raum gewählt)");
-            if (verlegungen > 0) teile.Add($"{verlegungen} Verlegung(en) nicht geändert – Verlegungen im Wocheneditor ändern");
+            if (verlegungen > 0) teile.Add($"{verlegungen} Verlegung(en) nicht geändert – Verlegungen im Vertretungseditor ändern");
             string msg = string.Join(", ", teile) + ".";
             SetzeStatus(msg);
             _log?.Invoke("Vertretung: " + msg + $" ({Path.GetFileName(_vertretungsPfad)})");
@@ -866,7 +866,7 @@ namespace Stundenplan_V2.Vertretung
         //  Zähler
         // =====================================================
 
-        /// <summary>Nachtrag V4b (K2): liest die Vertretungsdatei neu (auch Änderungen aus dem Wocheneditor) und rechnet.</summary>
+        /// <summary>Nachtrag V4b (K2): liest die Vertretungsdatei neu (auch Änderungen aus dem Vertretungseditor) und rechnet.</summary>
         private void BtnZaehlerAktualisieren_Click(object sender, RoutedEventArgs e)
         {
             if (!_bereit) return;
@@ -1167,8 +1167,8 @@ namespace Stundenplan_V2.Vertretung
                 => $"Warum fehlt {OrigLehrer}? „fehlt (0)“ = krank bzw. dienstlich verhindert; „nicht verhindert (−1)“ = sie hätte " +
                    "eigentlich einen Entfall gehabt." +
                    (_bestehend != null && Zaehlung.HatAusfall(_bestehend) && _bestehend.SondergrundAusfall
-                       ? $"\nGebucht: Sondergrund {Zaehlung.WertText(_bestehend.ZaehlwertAusfall)} – bleibt beim Buchen (ändern im Wocheneditor)."
-                       : "\nEinen eigenen Wert dafür im Wocheneditor („Zählwert festlegen …“) bzw. in der Dauervertretung.");
+                       ? $"\nGebucht: Sondergrund {Zaehlung.WertText(_bestehend.ZaehlwertAusfall)} – bleibt beim Buchen (ändern im Vertretungseditor)."
+                       : "\nEinen eigenen Wert dafür im Vertretungseditor („Zählwert festlegen …“) bzw. in der Dauervertretung.");
 
             // ---- V4: Zählung je Zeile (275, 277, 278) ----
             /// <summary>Schlüssel der Auswahl „Standard (…)“.</summary>
@@ -1273,12 +1273,12 @@ namespace Stundenplan_V2.Vertretung
             /// <summary>Gespeicherte Buchung dieser Stunde (null = noch nicht gebucht).</summary>
             public VertretungsEintrag? Bestehend => _bestehend;
             public bool IstGebucht => _bestehend != null;
-            /// <summary>Teil einer Verlegung (zwei verknüpfte Einträge) – nur im Wocheneditor änderbar.</summary>
+            /// <summary>Teil einer Verlegung (zwei verknüpfte Einträge) – nur im Vertretungseditor änderbar.</summary>
             public bool IstVerlegung => _bestehend != null && !string.IsNullOrEmpty(_bestehend.VerlegungsId);
             /// <summary>Spalte „gebucht“: gespeicherte Art und Vertretung.</summary>
             /// <summary>V4b (289): mit Zählung und Anlass, bei vertretenen Stunden beide Teile.</summary>
             public string GebuchtText => _bestehend == null ? ""
-                : IstVerlegung ? "Verlegung (im Wocheneditor ändern)"
+                : IstVerlegung ? "Verlegung (im Vertretungseditor ändern)"
                 : BuchungText(_bestehend.Art, _bestehend.VertretungsLehrer, _bestehend.VertretungsRaum)
                   + ": " + Zaehlung.KurzText(_bestehend);
 

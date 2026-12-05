@@ -7,7 +7,7 @@ using System.Windows.Controls;
 namespace Stundenplan_V2.Vertretung
 {
     /// <summary>
-    /// Phase 2, Schritt 1: Button „Grundplan veröffentlichen…" im Wocheneditor.
+    /// Phase 2, Schritt 1: Button „Grundplan veröffentlichen…" im Vertretungseditor.
     /// Teil der partiellen Klasse TagesEditorDialog (nutzt _plan, _planPfad, _daten,
     /// _ordner, _log, CbPlan, SetzeInfo).
     ///

@@ -459,7 +459,7 @@ namespace Stundenplan_V2.Vertretung
                 {
                     Art = UntisProblemArt.Warnung,
                     Grund = $"{ohne} Zeilen ohne Gegenstück im Plan „{plan.GewaehltePlanSpalte}“. Passt die Plan-Spalte im " +
-                            "Wocheneditor? Wurde der Plan in Untis geändert, die GPU001.TXT neu importieren (Knopf 3) und den " +
+                            "Vertretungseditor? Wurde der Plan in Untis geändert, die GPU001.TXT neu importieren (Knopf 3) und den " +
                             "Grundplan neu veröffentlichen."
                 });
             if (offenAbHeute > 0)

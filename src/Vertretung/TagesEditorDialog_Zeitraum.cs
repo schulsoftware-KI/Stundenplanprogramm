@@ -12,7 +12,7 @@ namespace Stundenplan_V2.Vertretung
 {
     /// <summary>
     /// R3-D-Nachtrag, Entscheidung 161 (aus V3 Dauervertretung vorgezogen): Knopf „Zeitraum veröffentlichen…“ im
-    /// Wocheneditor. Statt nur des einen Tags im Feld „Woche um“ werden alle Schultage von–bis (laut Kalender)
+    /// Vertretungseditor. Statt nur des einen Tags im Feld „Woche um“ werden alle Schultage von–bis (laut Kalender)
     /// veröffentlicht – wie im Untis-Fenster mit Fortschritt, Abbruch und der Meldung „n von m Tag(en)
     /// veröffentlicht“. Jeder Tag wird in der App komplett ersetzt (wie bei „Online veröffentlichen“); Tage ohne
     /// Buchungen werden dort leer. Steht die Quelle („Server verbinden…“) auf „Untis“, wird vorher

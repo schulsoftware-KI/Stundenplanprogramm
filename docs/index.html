@@ -3,7 +3,8 @@
   ============================================================================
   Stundenplan-Generator – Landingpage für GitHub Pages
   Repo:     https://github.com/schulsoftware-KI/Stundenplanprogramm
-  Release:  https://github.com/schulsoftware-KI/Stundenplanprogramm/releases/tag/V48
+  Release:  https://github.com/schulsoftware-KI/Stundenplanprogramm/releases/latest
+  Unterseiten: vertretung/index.html, klassenbuch/index.html (je mit eigenen Bildschirmfotos)
   Seite:    https://schulsoftware-ki.github.io/Stundenplanprogramm/
 
   Diese Dateien gehören zusammen in denselben Ordner:
@@ -252,7 +253,7 @@
   .intro{padding:64px 0;}
   .intro .feat-head{max-width:68ch;margin-bottom:0;}
   .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;}
-  @media(max-width:860px){.cards{grid-template-columns:1fr;}}
+  @media(max-width:860px){.cards{grid-template-columns:1fr !important;}}
   .card{
     background:var(--paper-2);border:1px solid var(--line);border-radius:14px;padding:26px 24px;
     transition:border-color .15s ease, transform .15s ease;
@@ -365,6 +366,7 @@
       <a href="#editor">Plan-Editor</a>
       <a href="#untis">Untis-Import</a>
       <a href="#ablauf">Ablauf</a>
+      <a href="#erweiterungen">Vertretung &amp; Klassenbuch</a>
       <a href="#faq">FAQ</a>
       <a href="#kontakt">Kontakt</a>
     </nav>
@@ -415,7 +417,7 @@
       <p class="eyebrow">Für allgemeinbildende Schulen</p>
       <h2>Stundenplan erstellen für Gymnasium, Gesamtschule und Realschule.</h2>
       <p>Der Stundenplan-Generator ist ein kostenloses Stundenplanprogramm für Windows. Er erstellt den Stundenplan für Sek I und Sek II automatisch – von den Klassenplänen der Sek I bis zu den Kursschienen der gymnasialen Oberstufe.</p>
-      <p>Arbeitest du bereits mit Untis, übernimmst du deine Daten per GPU-Import und nutzt das Programm als kostenlose Alternative zum Untis-Planer: Der Solver berechnet einen optimierten Plan, den du anschließend wieder in Untis einspielst.</p>
+      <p>Arbeiten Sie bereits mit Untis, übernehmen Sie Ihre Daten per GPU-Import und nutzen das Programm als kostenlose Alternative zum Untis-Planer: Der Solver berechnet einen optimierten Plan, den Sie anschließend wieder in Untis einspielen.</p>
     </div>
   </div>
 </section>
@@ -425,8 +427,8 @@
   <div class="wrap">
     <div>
       <p class="eyebrow">Untis-kompatibel</p>
-      <h2>Du musst nicht bei null anfangen.</h2>
-      <p>Wer schon mit Untis arbeitet, hat seine Unterrichtsverteilung längst erfasst. Diese Software liest das GPU-Format direkt ein, optimiert den Plan mit einem echten Constraint-Solver und gibt das Ergebnis im selben Format zurück. Ein voller Umstieg ist nicht nötig – du kannst beide Werkzeuge nebeneinander nutzen.</p>
+      <h2>Sie müssen nicht bei null anfangen.</h2>
+      <p>Wer schon mit Untis arbeitet, hat seine Unterrichtsverteilung längst erfasst. Diese Software liest das GPU-Format direkt ein, optimiert den Plan mit einem echten Constraint-Solver und gibt das Ergebnis im selben Format zurück. Ein voller Umstieg ist nicht nötig – Sie können beide Werkzeuge nebeneinander nutzen.</p>
     </div>
     <div class="flow">
       <div class="flow-item">
@@ -458,12 +460,12 @@
       <div class="card">
         <div class="ic">🎚️</div>
         <h3>Hart schaltbare Constraints (Stammdaten)</h3>
-        <p>Hohlstunden, Stundenfolge, Stunden pro Tag, Doppel-/Dreifach-Hohlstunden, freie Tage und Bad Units lassen sich je Lehrkraft in den Stammdaten (StD) einzeln als harte Regel schalten – statt sie nur zu bestrafen. So spielst du die Stärke des OR-Tools-Solvers voll aus.</p>
+        <p>Hohlstunden, Stundenfolge, Stunden pro Tag, Doppel-/Dreifach-Hohlstunden, freie Tage und Bad Units lassen sich je Lehrkraft in den Stammdaten (StD) einzeln als harte Regel schalten – statt sie nur zu bestrafen. So spielen Sie die Stärke des OR-Tools-Solvers voll aus.</p>
       </div>
       <div class="card">
         <div class="ic">🔀</div>
         <h3>Lehrertausch</h3>
-        <p>Lehrertausch-Funktion! Über die von dir gesetzten Tauschbarkeitskennzeichen (LTKZ) legst du fest, welche Lehrkräfte gegeneinander tauschbar sind; daraus trifft der Solver eine möglichst aussichtsreiche Vorauswahl, indem er die Täusche mit den wenigsten Konflikten favorisiert.</p>
+        <p>Über die von Ihnen gesetzten Tauschbarkeitskennzeichen (LTKZ) legen Sie fest, welche Lehrkräfte gegeneinander tauschbar sind; daraus trifft der Solver eine möglichst aussichtsreiche Vorauswahl, indem er die Tausche mit den wenigsten Konflikten favorisiert.</p>
       </div>
       <div class="card">
         <div class="ic">🔍</div>
@@ -483,7 +485,7 @@
       <div class="card">
         <div class="ic">🛡️</div>
         <h3>Datensicherheit – rein lokal</h3>
-        <p>Der Solver rechnet vollständig auf deinem Rechner – ohne Internetverbindung, ohne Cloud, ohne Konto. Lehrer-, Klassen- und Stundendaten verlassen den PC nie. Ideal für den datenschutzsensiblen Schulbetrieb.</p>
+        <p>Der Solver rechnet vollständig auf Ihrem Rechner – ohne Internetverbindung, ohne Cloud, ohne Konto. Lehrer-, Klassen- und Stundendaten verlassen den PC nie. Ideal für den datenschutzsensiblen Schulbetrieb.</p>
       </div>
       <div class="card">
         <div class="ic">🎼</div>
@@ -586,7 +588,7 @@
     <div class="showcase-head">
       <p class="eyebrow">Diagnose &amp; Qualität</p>
       <h2>Jede Kennzahl je Lehrkraft im Blick.</h2>
-      <p class="sub">Die Diagnose-Tabelle listet für jede Lehrkraft Hohlstunden, Doppel- und Dreifach-Hohlstunden, Stundenfolge, Std./Tag, verletzte Zeitwünsche und späte Einheiten auf – farbig markiert und mit einem Gesamt-Qualitätsfaktor. So erkennst du sofort, wo ein Plan noch klemmt.</p>
+      <p class="sub">Die Diagnose-Tabelle listet für jede Lehrkraft Hohlstunden, Doppel- und Dreifach-Hohlstunden, Stundenfolge, Std./Tag, verletzte Zeitwünsche und späte Einheiten auf – farbig markiert und mit einem Gesamt-Qualitätsfaktor. So erkennen Sie sofort, wo ein Plan noch klemmt.</p>
     </div>
     <figure class="shot shot-wide">
       <div class="bar"><i></i><i></i><i></i></div>
@@ -604,7 +606,7 @@
     <div class="showcase-head">
       <p class="eyebrow">Volle Kontrolle</p>
       <h2>Transparente Qualitätsfunktion.</h2>
-      <p class="sub">Wie gut ein Plan ist, entscheidet eine offengelegte Qualitätsfunktion – keine Blackbox. In der Tabelle PM (Parameter) stellst du jede Gewichtung selbst ein: Wie stark zählen Hohlstunden, späte Doppelstunden, verletzte Zeitwünsche, Std./Tag und vieles mehr? So bestimmst du individuell, worauf der Solver optimiert.</p>
+      <p class="sub">Wie gut ein Plan ist, entscheidet eine offengelegte Qualitätsfunktion – keine Blackbox. In der Tabelle PM (Parameter) stellen Sie jede Gewichtung selbst ein: Wie stark zählen Hohlstunden, späte Doppelstunden, verletzte Zeitwünsche, Std./Tag und vieles mehr? So bestimmen Sie selbst, worauf der Solver optimiert.</p>
     </div>
     <figure class="shot shot-wide">
       <div class="bar"><i></i><i></i><i></i></div>
@@ -622,7 +624,7 @@
     <div class="showcase-head">
       <p class="eyebrow">Je Lehrkraft</p>
       <h2>Individuelle Stammdaten (StD).</h2>
-      <p class="sub">Für jede Lehrkraft legst du eigene Vorgaben fest: freie Tage, freie Stundenbänder, Hohlstunden-Grenzen, Stundenfolge, Stunden pro Tag und mehr – und schaltest sie bei Bedarf als harte Regel. Die aus Untis stammenden Spalten (gelb) lassen sich per GPU004-Import übernehmen und aktualisieren, deine zusätzlichen Einstellungen (weiß) bleiben dabei erhalten.</p>
+      <p class="sub">Für jede Lehrkraft legen Sie eigene Vorgaben fest: freie Tage, freie Stundenbänder, Hohlstunden-Grenzen, Stundenfolge, Stunden pro Tag und mehr – und schalten sie bei Bedarf als harte Regel. Die aus Untis stammenden Spalten (gelb) lassen sich per GPU004-Import übernehmen und aktualisieren, Ihre zusätzlichen Einstellungen (weiß) bleiben dabei erhalten.</p>
     </div>
     <figure class="shot shot-wide">
       <div class="bar"><i></i><i></i><i></i></div>
@@ -647,8 +649,8 @@
     <div class="split-text">
       <p class="eyebrow">Nachträgliche Änderungen</p>
       <h2>Nah am bestehenden Plan bleiben.</h2>
-      <p class="sub">Verschiebt sich mitten im Schuljahr eine Vorgabe, rechnet der Modus „Minimale Änderungen" den Plan neu und bleibt dabei so nah wie möglich am Ausgangsplan – Zeitwünsche, Fixierungen und alle Qualitätskriterien gelten weiter oder werden entsprechend neuer Vorgaben angepasst. Über das Stabilitätsgewicht steuerst du, wie stark der Solver am bisherigen Plan festhält.</p>
-      <p class="sub">Bei langen Suchläufen zeigt der Live-Modus jederzeit den aktuellen Zwischenstand an, ohne den Solver zu unterbrechen – und du kannst den Lauf jederzeit abbrechen.</p>
+      <p class="sub">Verschiebt sich mitten im Schuljahr eine Vorgabe, rechnet der Modus „Minimale Änderungen" den Plan neu und bleibt dabei so nah wie möglich am Ausgangsplan – Zeitwünsche, Fixierungen und alle Qualitätskriterien gelten weiter oder werden entsprechend neuer Vorgaben angepasst. Über das Stabilitätsgewicht steuern Sie, wie stark der Solver am bisherigen Plan festhält.</p>
+      <p class="sub">Bei langen Suchläufen zeigt der Live-Modus jederzeit den aktuellen Zwischenstand an, ohne den Solver zu unterbrechen – und Sie können den Lauf jederzeit abbrechen.</p>
     </div>
   </div>
 </section>
@@ -685,16 +687,44 @@
   </div>
 </section>
 
+<!-- Erweiterungen: Vertretungsmodul und digitales Klassenbuch -->
+<section class="section" id="erweiterungen">
+  <div class="wrap">
+    <div class="feat-head">
+      <p class="eyebrow">Erweiterungen</p>
+      <h2>Vom Stundenplan zum Schulalltag.</h2>
+      <p>Zum Stundenplan-Generator gehören zwei Erweiterungen, die auf einem Server der Schule laufen. Beide arbeiten mit einem
+        Stundenplan aus dem Stundenplan-Generator oder mit einem aus Untis eingelesenen Stundenplan (GPU-Import).</p>
+    </div>
+    <div class="cards" style="grid-template-columns:repeat(2,1fr);">
+      <div class="card">
+        <div class="ic">🔄</div>
+        <h3><a href="vertretung/">Vertretungsmodul</a></h3>
+        <p>Abwesenheiten erfassen, Vertretungen mit Vorschlägen und Raumauswahl besetzen und den Vertretungsplan in einer App
+          für Lehrkräfte, Schülerinnen und Schüler veröffentlichen.</p>
+        <p style="margin-top:14px;"><a href="vertretung/">Zum Vertretungsmodul →</a></p>
+      </div>
+      <div class="card">
+        <div class="ic">📓</div>
+        <h3><a href="klassenbuch/">Digitales Klassenbuch</a></h3>
+        <p>Anwesenheit, Themen, Hausaufgaben, Einträge und Fehlzeiten im Browser – für Sek I und Sek II, mit Daten aus
+          SchILD-NRW 3.</p>
+        <p style="margin-top:14px;"><a href="klassenbuch/">Zum digitalen Klassenbuch →</a></p>
+      </div>
+    </div>
+  </div>
+</section>
+
 <!-- Download -->
 <section class="section" id="download">
   <div class="wrap">
     <div class="download">
       <p class="eyebrow" style="justify-content:center;">Download</p>
       <h2>Kostenlos nutzen für nicht-kommerzielle Zwecke.</h2>
-      <p>Exe-Datei herunterladen, starten. Keine Anmeldung, keine Lizenzgebühr.</p>
+      <p>Stundenplan-Desktop.zip herunterladen, entpacken, starten. Keine Registrierung, keine Lizenzgebühr. <a href="https://github.com/schulsoftware-KI/Stundenplanprogramm/releases/latest" target="_blank" rel="noopener">Alle Dateien des aktuellen Release</a>.</p>
       <p style="margin-top:10px;color:var(--primary);font-weight:600;">🔒 Datensicherheit: Der Solver läuft rein lokal – ganz ohne Internetverbindung.</p>
       <div class="cta-row">
-        <a class="btn btn-primary" href="https://github.com/schulsoftware-KI/Stundenplanprogramm/releases/tag/V48" target="_blank" rel="noopener">
+        <a class="btn btn-primary" href="https://github.com/schulsoftware-KI/Stundenplanprogramm/releases/latest/download/Stundenplan-Desktop.zip">
           Neueste Version herunterladen
         </a>
         <a class="btn btn-ghost" href="Stundenplan-Benutzerhandbuch.pdf" download>
@@ -707,15 +737,15 @@
       <div class="req">
         <span>Windows 10 / 11</span>
         <span>keine .NET-Installation nötig</span>
-        <span>.exe direkt starten</span>
-        <span>läuft komplett offline</span>
+        <span>ohne Installation</span>
+        <span>Stundenplanung komplett offline</span>
       </div>
       <p style="margin-top:18px;color:var(--ink-soft);font-size:.95rem;">
         ℹ️ Beim ersten Start kann eine Warnung des SmartScreen-Filters erscheinen – über „Weitere Informationen" und „Trotzdem ausführen" starten.
       </p>
       <p style="margin-top:22px;color:var(--ink-soft);font-size:.95rem;">
         Das vollständige Benutzerhandbuch (Excel-Aufbau, alle 21 Funktionen, PM-Parameter und Fehlerbehebung) gibt es
-        <a href="Stundenplan-Benutzerhandbuch.pdf" download>hier als PDF</a>. Zum schnellen Einstieg kannst du die
+        <a href="Stundenplan-Benutzerhandbuch.pdf" download>hier als PDF</a>. Zum schnellen Einstieg können Sie die
         <a href="Beispiel-Stundenplan.xlsx" download>Excel-Beispieldatei</a> herunterladen und einfach einlesen.
       </p>
     </div>
@@ -729,15 +759,15 @@
     <div class="qa">
       <details open>
         <summary>Ist die Stundenplan-Software wirklich kostenlos?</summary>
-        <div class="a">Ja. Das Programm ist kostenlos. Du kannst es herunterladen, an deiner Schule einsetzen. Kommerzielle Nutzung ist nur mit Genehmigung des Entwicklers möglich.</div>
+        <div class="a">Ja, für Schulen und jede andere nicht-kommerzielle Nutzung. Sie können es herunterladen und an Ihrer Schule einsetzen. Kommerzielle Nutzung ist nur mit Genehmigung des Entwicklers möglich.</div>
       </details>
       <details>
         <summary>Warum nicht direkt den Untis-Planer benutzen?</summary>
-        <div class="a">Untis ist mächtig und weit verbreitet – aber sein automatischer Planer arbeitet <strong>heuristisch</strong>: Er setzt die Stunden Schritt für Schritt nach Faustregeln und übernimmt die erste brauchbare Lösung, die er findet. Dabei bleibt er leicht in einer lokalen Sackgasse hängen und lässt vermeidbare Hohl- und Randstunden stehen. Dieses Programm nutzt stattdessen einen <strong>echten Optimierungs-Solver</strong> (Google OR-Tools, CP-SAT): Er fasst den gesamten Plan als ein mathematisches Problem auf, durchsucht den Lösungsraum systematisch und kann die Qualität einer Lösung sogar beweisen. So findet der Google-Solver nachweislich bessere Pläne – mit weniger Hohlstunden und späten Einheiten – und liefert dank des schnellen Solver-Modus in der Praxis schnellere und deutlich bessere Ergebnisse. Statt durch Hunderte Pläne zu klicken, bekommst du den optimierten Plan direkt.</div>
+        <div class="a">Untis ist mächtig und weit verbreitet – aber sein automatischer Planer arbeitet <strong>heuristisch</strong>: Er setzt die Stunden Schritt für Schritt nach Faustregeln und übernimmt die erste brauchbare Lösung, die er findet. Dabei bleibt er leicht in einer lokalen Sackgasse hängen und lässt vermeidbare Hohl- und Randstunden stehen. Dieses Programm nutzt stattdessen einen <strong>echten Optimierungs-Solver</strong> (Google OR-Tools, CP-SAT): Er fasst den gesamten Plan als ein mathematisches Problem auf, durchsucht den Lösungsraum systematisch und kann die Qualität einer Lösung sogar beweisen. So findet der Google-Solver nachweislich bessere Pläne – mit weniger Hohlstunden und späten Einheiten – und liefert dank des schnellen Solver-Modus in der Praxis schnellere und deutlich bessere Ergebnisse. Statt durch Hunderte Pläne zu klicken, bekommen Sie den optimierten Plan direkt.</div>
       </details>
       <details>
         <summary>Kann ich meine bestehenden Untis-Daten (GPU) importieren?</summary>
-        <div class="a">Ja. Die Software liest das Untis-GPU-Format direkt ein und kann fertige Pläne auch wieder als GPU-Datei exportieren. Du musst deine Unterrichtsverteilung nicht neu erfassen und kannst beide Programme parallel nutzen.</div>
+        <div class="a">Ja. Die Software liest das Untis-GPU-Format direkt ein und kann fertige Pläne auch wieder als GPU-Datei exportieren. Sie müssen Ihre Unterrichtsverteilung nicht neu erfassen und können beide Programme parallel nutzen.</div>
       </details>
       <details>
         <summary>Läuft das Programm auf dem Mac?</summary>
@@ -745,7 +775,7 @@
       </details>
       <details>
         <summary>Werden meine Daten hochgeladen?</summary>
-        <div class="a">Nein, alles bleibt lokal auf deinem Rechner. Der Solver rechnet vollständig offline – ohne Internetverbindung, ohne Cloud und ohne Konto. Lehrer-, Klassen- und Stundendaten verlassen den PC nicht. Das ist gerade im datenschutzsensiblen Schulbetrieb ein wichtiger Vorteil.</div>
+        <div class="a">Nein, alles bleibt lokal auf Ihrem Rechner. Der Solver rechnet vollständig offline – ohne Internetverbindung, ohne Cloud und ohne Konto. Lehrer-, Klassen- und Stundendaten verlassen den PC nicht. Das ist gerade im datenschutzsensiblen Schulbetrieb ein wichtiger Vorteil.</div>
       </details>
       <details>
         <summary>Wie werden die Zeitwünsche der Lehrkräfte berücksichtigt?</summary>
@@ -753,7 +783,7 @@
       </details>
       <details>
         <summary>Eignet sich das Programm für die gymnasiale Oberstufe?</summary>
-        <div class="a">Ja – gerade in der Oberstufe mit mehreren Kursen desselben Fachs hilft die <strong>Lehrertausch-Funktion</strong>. Über die von dir gesetzten Tauschbarkeitskennzeichen (LTKZ) legst du fest, welche Lehrkräfte gegeneinander tauschbar sind; daraus trifft der Solver eine möglichst aussichtsreiche Vorauswahl, indem er die Tausche mit den wenigsten Konflikten favorisiert.</div>
+        <div class="a">Ja – gerade in der Oberstufe mit mehreren Kursen desselben Fachs hilft die <strong>Lehrertausch-Funktion</strong>. Über die von Ihnen gesetzten Tauschbarkeitskennzeichen (LTKZ) legen Sie fest, welche Lehrkräfte gegeneinander tauschbar sind; daraus trifft der Solver eine möglichst aussichtsreiche Vorauswahl, indem er die Tausche mit den wenigsten Konflikten favorisiert.</div>
       </details>
       <details>
         <summary>Was passiert, wenn sich mitten im Schuljahr etwas ändert?</summary>
@@ -765,11 +795,11 @@
       </details>
       <details>
         <summary>Wie gebe ich meine Daten ein?</summary>
-        <div class="a">Die gesamte Konfiguration – Unterrichte, Lehrer-Stammdaten, Zeitwünsche und Parameter – liegt in einer einzigen Excel-Datei, in die das Programm auch alle Ergebnisse zurückschreibt. Alternativ übernimmst du die Unterrichtsverteilung per GPU-Import direkt aus Untis.</div>
+        <div class="a">Die gesamte Konfiguration – Unterrichte, Lehrer-Stammdaten, Zeitwünsche und Parameter – liegt in einer einzigen Excel-Datei, in die das Programm auch alle Ergebnisse zurückschreibt. Alternativ übernehmen Sie die Unterrichtsverteilung per GPU-Import direkt aus Untis.</div>
       </details>
       <details>
         <summary>Gibt es eine Anleitung?</summary>
-        <div class="a">Ja. Das vollständige Benutzerhandbuch als PDF erklärt den Aufbau der Excel-Datei, alle Funktionen Schritt für Schritt, die Solver-Parameter und die Fehlerbehebung. Du findest es im Download-Bereich dieser Seite.</div>
+        <div class="a">Ja. Das vollständige Benutzerhandbuch als PDF erklärt den Aufbau der Excel-Datei, alle Funktionen Schritt für Schritt, die Solver-Parameter und die Fehlerbehebung. Sie finden es im Download-Bereich dieser Seite.</div>
       </details>
     </div>
   </div>
@@ -781,7 +811,7 @@
     <div class="feat-head">
       <p class="eyebrow" style="justify-content:center;">Kontakt</p>
       <h2>Frage oder Rückmeldung?</h2>
-      <p>Schreib direkt hier – die Nachricht geht per E-Mail an den Entwickler.</p>
+      <p>Schreiben Sie direkt hier – die Nachricht geht per E-Mail an den Entwickler.</p>
     </div>
 
     <form class="contact-form" id="contactForm">
@@ -808,7 +838,7 @@
       <p class="form-status" id="formStatus" role="status" aria-live="polite"></p>
     </form>
 
-    <p class="contact-note">Deine Angaben werden nur zur Beantwortung deiner Nachricht verwendet.</p>
+    <p class="contact-note">Ihre Angaben werden nur zur Beantwortung Ihrer Nachricht verwendet.</p>
   </div>
 </section>
 
@@ -825,7 +855,7 @@
       <a href="#download">Download</a> ·
       <a href="Stundenplan-Benutzerhandbuch.pdf" download>Handbuch</a> ·
       <a href="#faq">FAQ</a> ·
-      <a href="#kontakt">Kontakt</a> · Lizenz: siehe GitHub
+      <a href="#kontakt">Kontakt</a> · <a href="https://github.com/schulsoftware-KI/Stundenplanprogramm/blob/master/LICENSE" target="_blank" rel="noopener">Lizenz</a>: nur nicht-kommerzielle Nutzung
     </div>
   </div>
 </footer>
@@ -853,16 +883,16 @@
   "@context":"https://schema.org",
   "@type":"FAQPage",
   "mainEntity":[
-    {"@type":"Question","name":"Ist die Stundenplan-Software wirklich kostenlos?","acceptedAnswer":{"@type":"Answer","text":"Ja. Das Programm ist kostenlos. Du kannst es herunterladen, an deiner Schule einsetzen. Kommerzielle Nutzung ist nur mit Genehmigung des Entwicklers möglich."}},
+    {"@type":"Question","name":"Ist die Stundenplan-Software wirklich kostenlos?","acceptedAnswer":{"@type":"Answer","text":"Ja, für Schulen und jede andere nicht-kommerzielle Nutzung. Sie können es herunterladen und an Ihrer Schule einsetzen. Kommerzielle Nutzung ist nur mit Genehmigung des Entwicklers möglich."}},
     {"@type":"Question","name":"Warum nicht direkt den Untis-Planer benutzen?","acceptedAnswer":{"@type":"Answer","text":"Der automatische Planer von Untis arbeitet heuristisch: Er setzt die Stunden nach Faustregeln und nimmt die erste brauchbare Lösung, wodurch vermeidbare Hohl- und Randstunden bleiben. Dieses Programm nutzt einen echten Optimierungs-Solver (Google OR-Tools, CP-SAT), der den ganzen Plan als mathematisches Problem löst, die Qualität beweisen kann und so schnellere und nachweislich bessere Ergebnisse liefert."}},
     {"@type":"Question","name":"Kann ich meine bestehenden Untis-Daten (GPU) importieren?","acceptedAnswer":{"@type":"Answer","text":"Ja. Die Software liest das Untis-GPU-Format direkt ein und exportiert fertige Pläne wieder als GPU-Datei."}},
     {"@type":"Question","name":"Läuft das Programm auf dem Mac?","acceptedAnswer":{"@type":"Answer","text":"Es ist eine Windows-Anwendung und läuft unter Windows 10 oder 11 ohne separate .NET-Installation. Auf dem Mac nur über eine Windows-Umgebung."}},
-    {"@type":"Question","name":"Werden meine Daten hochgeladen?","acceptedAnswer":{"@type":"Answer","text":"Nein, alles bleibt lokal auf deinem Rechner. Der Solver rechnet vollständig offline – ohne Internetverbindung, ohne Cloud und ohne Konto. Lehrer-, Klassen- und Stundendaten verlassen den PC nicht, was gerade im datenschutzsensiblen Schulbetrieb ein wichtiger Vorteil ist."}},
+    {"@type":"Question","name":"Werden meine Daten hochgeladen?","acceptedAnswer":{"@type":"Answer","text":"Nein, alles bleibt lokal auf Ihrem Rechner. Der Solver rechnet vollständig offline – ohne Internetverbindung, ohne Cloud und ohne Konto. Lehrer-, Klassen- und Stundendaten verlassen den PC nicht, was gerade im datenschutzsensiblen Schulbetrieb ein wichtiger Vorteil ist."}},
     {"@type":"Question","name":"Wie werden die Zeitwünsche der Lehrkräfte berücksichtigt?","acceptedAnswer":{"@type":"Answer","text":"Freie Tage, gesperrte Stunden und Wunschzeiten werden eingelesen und vom Solver eingehalten; Zeitwünsche lassen sich zudem in Untis im- und exportieren."}},
-    {"@type":"Question","name":"Eignet sich das Programm für die gymnasiale Oberstufe?","acceptedAnswer":{"@type":"Answer","text":"Ja – gerade in der Oberstufe mit mehreren Kursen desselben Fachs hilft die Lehrertausch-Funktion. Über die von dir gesetzten Tauschbarkeitskennzeichen (LTKZ) legst du fest, welche Lehrkräfte tauschbar sind; der Solver trifft daraus eine aussichtsreiche Vorauswahl und favorisiert die Tausche mit den wenigsten Konflikten."}},
+    {"@type":"Question","name":"Eignet sich das Programm für die gymnasiale Oberstufe?","acceptedAnswer":{"@type":"Answer","text":"Ja – gerade in der Oberstufe mit mehreren Kursen desselben Fachs hilft die Lehrertausch-Funktion. Über die von Ihnen gesetzten Tauschbarkeitskennzeichen (LTKZ) legen Sie fest, welche Lehrkräfte tauschbar sind; der Solver trifft daraus eine aussichtsreiche Vorauswahl und favorisiert die Tausche mit den wenigsten Konflikten."}},
     {"@type":"Question","name":"Was passiert, wenn sich mitten im Schuljahr etwas ändert?","acceptedAnswer":{"@type":"Answer","text":"Ein Solver-Modus für minimale Änderungen passt den bestehenden Plan an, ohne den ganzen Stundenplan umzuwerfen."}},
     {"@type":"Question","name":"Wie unterscheidet sich der Solver von einer einfachen Automatik?","acceptedAnswer":{"@type":"Answer","text":"Statt einer Heuristik nutzt das Programm einen echten Constraint-Solver (Google OR-Tools), der konfliktfreie Pläne erzeugt, Hohl- und Randstunden minimiert und maximale Teilpläne liefern kann."}},
-    {"@type":"Question","name":"Wie gebe ich meine Daten ein?","acceptedAnswer":{"@type":"Answer","text":"Die gesamte Konfiguration liegt in einer einzigen Excel-Datei, in die das Programm auch alle Ergebnisse zurückschreibt. Alternativ übernimmst du die Unterrichtsverteilung per GPU-Import aus Untis."}},
+    {"@type":"Question","name":"Wie gebe ich meine Daten ein?","acceptedAnswer":{"@type":"Answer","text":"Die gesamte Konfiguration liegt in einer einzigen Excel-Datei, in die das Programm auch alle Ergebnisse zurückschreibt. Alternativ übernehmen Sie die Unterrichtsverteilung per GPU-Import aus Untis."}},
     {"@type":"Question","name":"Gibt es eine Anleitung?","acceptedAnswer":{"@type":"Answer","text":"Ja, ein vollständiges Benutzerhandbuch als PDF erklärt den Excel-Aufbau, alle Funktionen, die Solver-Parameter und die Fehlerbehebung. Es steht im Download-Bereich der Seite."}}
   ]
 }
@@ -893,7 +923,7 @@
       .then(function(r){
         if(r.ok){
           status.className = 'form-status ok';
-          status.textContent = 'Danke! Deine Nachricht wurde gesendet.';
+          status.textContent = 'Danke! Ihre Nachricht wurde gesendet.';
           form.reset();
         } else {
           status.className = 'form-status err';

@@ -156,7 +156,9 @@ Checkliste → „Echte Daten freigeben…“.
 **Zurück:** `vertretung probebetrieb` – nur ohne echte Schüler und ohne echten SchILD-Import (Prüfung per SQL; sonst Abbruch).
 Beim Start im Probebetrieb nimmt die API Freigabe und Vermerk „Probedaten entfernt“ zurück; die Bestätigungen bleiben. Enthält
 die Datenbank doch echte Daten, verweigert die API den Start („PROBEBETRIEB VERWEIGERT“, Rückgabe 78), und das Skript stellt den
-Echtbetrieb wieder her.
+Echtbetrieb wieder her. Hat jemand den Schalter **von Hand** auf `true` gestellt, nennt `vertretung neustart` den Weg zurück:
+`vertretung echtbetrieb` erkennt den verweigerten Start (ohne die API zu fragen), stellt nach einer Rückfrage (`[J/n]`) auf
+`false` und startet neu – ohne Sicherung, der verweigerte Start hat nichts geändert (EB-E-2).
 
 ## Aufbau auf dem Server
 
@@ -216,8 +218,12 @@ Nach einer Installation bzw. einem Update auf einem Testserver (Ziel jeweils ang
    `vertretung aktualisieren` ohne neues Paket → „nichts zu tun“, mit neuem Paket → Update ohne Bau.
 5. **Probebetrieb mit echten Daten verweigert** (nur auf einem Server mit Musterdaten): `vertretung probebetrieb` → abgelehnt; von
    Hand `Betrieb:Probebetrieb = true` + `vertretung neustart` → `vertretung log` „PROBEBETRIEB VERWEIGERT“,
-   `systemctl status vertretung` → `status=78/CONFIG`, `systemctl show -p NRestarts vertretung` bleibt gleich →
-   `vertretung echtbetrieb` stellt es wieder her.
+   `systemctl status vertretung` → `status=78/CONFIG`, `systemctl show -p NRestarts vertretung` bleibt gleich;
+   `vertretung neustart` endet mit „Die API verweigert den Probebetrieb … zurück in den Echtbetrieb: vertretung echtbetrieb“
+   (nicht mit „oft ein Tippfehler …“) → `vertretung echtbetrieb` erkennt den Fall (EB-E-2: letzter Start mit Rückgabe 78 und
+   „PROBEBETRIEB VERWEIGERT“, ohne API-Abfragen), zeigt die Zahlen, fragt „Zurück in den Echtbetrieb? [J/n]“, setzt
+   `Betrieb:Probebetrieb = false` (ohne Sicherung – der verweigerte Start hat nichts geändert), startet neu → „läuft wieder im
+   Echtbetrieb“, Freigabe unverändert. Andere Startfehler bleiben bei „Die API antwortet nicht“.
 6. **Sicherung age:** `vertretung sicherungsschluessel` → Volltest ok; `vertretung status` → age, Volltest; App Punkt 3 grün; nach
    einem Update die Rückweg-Sicherung gpg; nach 8 Tagen Rückweg-gpg gelöscht (`vertretung log sicherung`);
    `vertretung zurueckspielen <age> --schluessel …` und `vertretung pruefen --schluessel …` mit falschem und richtigem Kennwort.

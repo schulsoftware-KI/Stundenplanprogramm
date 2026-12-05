@@ -132,13 +132,20 @@ namespace Stundenplan_V2.Vertretung
 
             zeileArt.Children.Add(Beschriftung("durch:"));
             var cbVertreter = new ComboBox { Width = 330 };
-            var inst = new StundenInstanz
-            {
-                Datum = datum, Stunde = z.Stunde, UNr = z.UNr,
-                Lehrer = z.OriginalLehrer, Fach = z.Fach, Klassen = new List<string>(z.Klassen)
-            };
-            foreach (var v in VertretungsService.Vorschlaege(inst, plan, _daten.Kalender, Saldo()))
+            var inst = InstanzVon(z, datum);
+            // VV (436): Vorschläge tagesaktuell für den gewählten Tag, danach alle übrigen Lehrkräfte – ob sie an den
+            // einzelnen Tagen fehlen oder belegt sind, prüft die Vorschau (Lücke statt Buchung).
+            var vorschlaege = VertretungsService.Vorschlaege(inst, plan, _daten.Kalender, Saldo(), KontextFuer(datum));
+            foreach (var v in vorschlaege)
                 cbVertreter.Items.Add(new VertreterWahl { Lehrer = v.Lehrer, Anzeige = $"{v.Lehrer}  ({v.Begruendung})" });
+            int nVorschlaege = vorschlaege.Count;
+            var weitere = plan.AlleLehrer
+                .Where(kuerzel => !string.Equals(kuerzel, z.OriginalLehrer, StringComparison.OrdinalIgnoreCase)
+                                  && !vorschlaege.Any(vs => string.Equals(vs.Lehrer, kuerzel, StringComparison.OrdinalIgnoreCase)))
+                .OrderBy(kuerzel => kuerzel, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            foreach (var weiterer in weitere)
+                cbVertreter.Items.Add(new VertreterWahl { Lehrer = weiterer, Anzeige = $"{weiterer}  (weitere Lehrkraft – an diesem Tag ohne Lücke)" });
             string? bisher = z.Eintrag != null && !string.IsNullOrWhiteSpace(z.Eintrag.VertretungsLehrer)
                 ? z.Eintrag.VertretungsLehrer!.Trim() : null;
             if (bisher != null && !cbVertreter.Items.OfType<VertreterWahl>().Any(w =>
@@ -151,9 +158,10 @@ namespace Stundenplan_V2.Vertretung
             oben.Children.Add(zeileArt);
             var txtKeinVertreter = new TextBlock
             {
-                Text = "(Für diese Stunde gibt es laut Plan keine freie Lehrkraft – nur EVA oder Entfall möglich.)",
+                Text = "(An diesem Tag hat keine Lehrkraft in dieser Stunde eine Lücke – oben stehen nur weitere Lehrkräfte; " +
+                       "an Tagen, an denen sie fehlen oder belegt sind, bleibt die Stunde offen.)",
                 Foreground = DauerLueckeBrush, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 6),
-                Visibility = cbVertreter.Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed
+                Visibility = nVorschlaege == 0 ? Visibility.Visible : Visibility.Collapsed
             };
             oben.Children.Add(txtKeinVertreter);
 

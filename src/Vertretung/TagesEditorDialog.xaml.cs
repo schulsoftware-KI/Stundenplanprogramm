@@ -780,11 +780,11 @@ namespace Stundenplan_V2.Vertretung
             menu.Items.Add(miEntfall);
 
             var miVertr = new MenuItem { Header = "Vertretung durch …" };
-            FuelleVorschlagMenu(miVertr, z, datum, Vertretungsart.Vertretung);
+            BaueVorschlagMenu(miVertr, z, datum, Vertretungsart.Vertretung);
             menu.Items.Add(miVertr);
 
             var miBetr = new MenuItem { Header = "Betreuung/Aufsicht durch …" };
-            FuelleVorschlagMenu(miBetr, z, datum, Vertretungsart.BetreuungAufsicht);
+            BaueVorschlagMenu(miBetr, z, datum, Vertretungsart.BetreuungAufsicht);
             menu.Items.Add(miBetr);
 
             var miEva = new MenuItem { Header = "Eigenverantw. Arbeiten (EVA)" };
@@ -835,22 +835,48 @@ namespace Stundenplan_V2.Vertretung
             return menu;
         }
 
+        /// <summary>
+        /// VV (436): Untermenü mit den Vorschlägen – erst beim Öffnen berechnet (tagesaktuell, wie „Raum ändern …“).
+        /// </summary>
+        private void BaueVorschlagMenu(MenuItem parent, TagesZelle z, DateTime datum, Vertretungsart art)
+        {
+            parent.Items.Add(new MenuItem { Header = "…", IsEnabled = false });   // Platzhalter, damit das Untermenü aufgeht
+            bool gefuellt = false;
+            parent.SubmenuOpened += (_, e) =>
+            {
+                if (gefuellt || !ReferenceEquals(e.OriginalSource, parent)) return;
+                gefuellt = true;
+                parent.Items.Clear();
+                FuelleVorschlagMenu(parent, z, datum, art);
+            };
+        }
+
+        private StundenInstanz InstanzVon(TagesZelle z, DateTime datum) => new()
+        {
+            Datum = datum, Stunde = z.Stunde, UNr = z.UNr,
+            Lehrer = z.OriginalLehrer, Fach = z.Fach, Klassen = new List<string>(z.Klassen)
+        };
+
+        private VorschlagsKontext KontextFuer(DateTime datum)
+            => new() { Tag = Tagesplan(datum), Abwesenheiten = _daten.Abwesenheiten };
+
         private void FuelleVorschlagMenu(MenuItem parent, TagesZelle z, DateTime datum, Vertretungsart art)
         {
             if (_plan == null) return;
 
-            var inst = new StundenInstanz
-            {
-                Datum = datum, Stunde = z.Stunde, UNr = z.UNr,
-                Lehrer = z.OriginalLehrer, Fach = z.Fach, Klassen = new List<string>(z.Klassen)
-            };
-            var vorschlaege = VertretungsService.Vorschlaege(inst, _plan, _daten.Kalender, Saldo());
+            var vorschlaege = VertretungsService.Vorschlaege(InstanzVon(z, datum), _plan, _daten.Kalender, Saldo(),
+                KontextFuer(datum));
+
+            // VV (436): Plan ohne Bereitschaften – sagen, warum oben keine UV/Vber-Lehrkräfte stehen.
+            if (!_plan.KenntBereitschaft)
+                parent.Items.Add(new MenuItem
+                {
+                    Header = "(Im Plan ist niemand als vertretungsbereit (VBer) gekennzeichnet – angeboten werden alle Lehrkräfte mit einer Lücke.)",
+                    IsEnabled = false
+                });
 
             if (vorschlaege.Count == 0)
-            {
-                parent.Items.Add(new MenuItem { Header = "(keine freie Lehrkraft)", IsEnabled = false });
-                return;
-            }
+                parent.Items.Add(new MenuItem { Header = "(keine Lehrkraft mit einer Lücke frei)", IsEnabled = false });
             foreach (var v in vorschlaege.Take(MaxVorschlaegeImMenu))
             {
                 var mi = new MenuItem { Header = $"{v.Lehrer}  ({v.Begruendung})" };
@@ -861,9 +887,150 @@ namespace Stundenplan_V2.Vertretung
             if (vorschlaege.Count > MaxVorschlaegeImMenu)
                 parent.Items.Add(new MenuItem
                 {
-                    Header = $"… {vorschlaege.Count - MaxVorschlaegeImMenu} weitere",
+                    Header = $"… {vorschlaege.Count - MaxVorschlaegeImMenu} weitere (über „andere Lehrkraft …“)",
                     IsEnabled = false
                 });
+
+            // VV (436): jede Lehrkraft wählbar – Randstunden, belegte oder abwesende mit Rückfrage.
+            parent.Items.Add(new Separator());
+            var miAndere = new MenuItem { Header = "andere Lehrkraft …" };
+            miAndere.Click += (_, __) =>
+            {
+                string? l = WaehleAndereLehrkraft(z, datum, art);
+                if (l != null) Buche(z, datum, art, l);
+            };
+            parent.Items.Add(miAndere);
+        }
+
+        /// <summary>Eintrag der Liste „andere Lehrkraft …“.</summary>
+        private sealed class AndereLehrkraft
+        {
+            public string Lehrer { get; init; } = "";
+            public string Zustand { get; init; } = "";
+            public string? Warnung { get; init; }     // belegt bzw. fehlt → Rückfrage
+            public int Rang { get; init; }
+            public string Anzeige { get; init; } = "";
+            public override string ToString() => Anzeige;
+        }
+
+        /// <summary>
+        /// VV (436): Auswahl aller Lehrkräfte mit ihrem Zustand in der Stunde. Belegte oder abwesende Lehrkräfte lassen sich
+        /// nach Rückfrage wählen. Liefert das Kürzel oder null (abgebrochen).
+        /// </summary>
+        private string? WaehleAndereLehrkraft(TagesZelle z, DateTime datum, Vertretungsart art)
+        {
+            if (_plan == null) return null;
+            var tp = Tagesplan(datum);
+            string? wtag = _daten.Kalender.RasterTagFuer(datum);
+            if (wtag == null) return null;
+            var saldo = Saldo();
+            bool IstDieseStunde(TagesZelle c)
+                => c.Stunde == z.Stunde && c.UNr == z.UNr
+                   && string.Equals(c.OriginalLehrer, z.OriginalLehrer, StringComparison.OrdinalIgnoreCase);
+
+            var eintraege = new List<AndereLehrkraft>();
+            foreach (var l in _plan.AlleLehrer)
+            {
+                if (string.Equals(l, z.OriginalLehrer, StringComparison.OrdinalIgnoreCase)) continue;
+                string? fehlt = VertretungsService.FehltText(tp, _daten.Abwesenheiten, l, datum, z.Stunde);
+                var belegt = fehlt == null ? VertretungsService.BelegtMit(tp, l, z.Stunde, IstDieseStunde) : null;
+                string zustand; string? warnung = null; int rang;
+                if (fehlt != null) { zustand = fehlt; warnung = $"{l} {fehlt}."; rang = 3; }
+                else if (belegt != null)
+                {
+                    string was = $"{belegt.Fach} {string.Join(", ", belegt.Klassen)}".Trim();
+                    bool eigen = string.Equals(belegt.OriginalLehrer, l, StringComparison.OrdinalIgnoreCase)
+                                 && belegt.Status == ZellStatus.Normal;
+                    zustand = $"belegt: {was}" + (eigen ? "" : $" ({(string.IsNullOrWhiteSpace(belegt.Info) ? "Buchung" : belegt.Info)})");
+                    warnung = $"{l} ist in der {z.Stunde}. Stunde schon belegt ({was}).";
+                    rang = 2;
+                }
+                else
+                {
+                    var stunden = VertretungsService.StundenImHaus(_plan, tp, l, wtag);
+                    stunden.Remove(z.Stunde);
+                    if (stunden.Count == 0) { zustand = "heute ohne Unterricht"; rang = 1; }
+                    else if (z.Stunde < stunden.Min) { zustand = $"Randstunde (Unterricht ab der {stunden.Min}.)"; rang = 1; }
+                    else if (z.Stunde > stunden.Max) { zustand = $"Randstunde (Unterricht bis zur {stunden.Max}.)"; rang = 1; }
+                    else { zustand = "Lücke"; rang = 0; }
+                }
+                string fach = _plan.Fachnah(l, z.Fach) ? "fachgerecht" : "fachfremd";
+                int sd = saldo.TryGetValue(l, out var w) ? w : 0;
+                eintraege.Add(new AndereLehrkraft
+                {
+                    Lehrer = l, Zustand = zustand, Warnung = warnung, Rang = rang,
+                    Anzeige = $"{l}  –  {zustand}  ·  {fach}  ·  Saldo {Zaehlung.WertText(sd)}"
+                });
+            }
+            var sortiert = eintraege.OrderBy(x => x.Rang).ThenBy(x => x.Lehrer, StringComparer.OrdinalIgnoreCase).ToList();
+
+            var win = new Window
+            {
+                Title = $"{Dauervertretung.ArtText(art)} durch andere Lehrkraft",
+                Width = 560, Height = 520,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                Owner = this, ResizeMode = ResizeMode.CanResizeWithGrip
+            };
+            var root = new Grid { Margin = new Thickness(12) };
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+            var kopf = new TextBlock
+            {
+                Text = $"{datum:ddd dd.MM.yyyy}, {z.Stunde}. Std  ·  {z.Fach} {string.Join(", ", z.Klassen)}  ·  statt {z.OriginalLehrer}\n" +
+                       "Oben stehen Lehrkräfte mit einer Lücke, dann Randstunden; belegte und abwesende nur mit Rückfrage.",
+                TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8)
+            };
+            Grid.SetRow(kopf, 0); root.Children.Add(kopf);
+
+            var suche = new TextBox { Margin = new Thickness(0, 0, 0, 6), ToolTip = "Kürzel suchen" };
+            Grid.SetRow(suche, 1); root.Children.Add(suche);
+
+            var liste = new ListBox { Margin = new Thickness(0, 0, 0, 8) };
+            void Fuelle()
+            {
+                string f = suche.Text.Trim();
+                liste.Items.Clear();
+                foreach (var e in sortiert.Where(x => f.Length == 0 || x.Lehrer.Contains(f, StringComparison.OrdinalIgnoreCase)))
+                    liste.Items.Add(new ListBoxItem
+                    {
+                        Content = e.Anzeige, Tag = e,
+                        Foreground = e.Rang >= 2 ? Brushes.DimGray : Brushes.Black
+                    });
+                if (liste.Items.Count > 0) liste.SelectedIndex = 0;
+            }
+            suche.TextChanged += (_, __) => Fuelle();
+            Grid.SetRow(liste, 2); root.Children.Add(liste);
+
+            var btnZeile = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+            var btnOk = new Button { Content = "Eintragen", Width = 110, Margin = new Thickness(0, 0, 6, 0), IsDefault = true };
+            var btnAbbr = new Button { Content = "Abbrechen", Width = 110, IsCancel = true };
+            btnZeile.Children.Add(btnOk); btnZeile.Children.Add(btnAbbr);
+            Grid.SetRow(btnZeile, 3); root.Children.Add(btnZeile);
+
+            string? ergebnis = null;
+            void Uebernehmen()
+            {
+                if (liste.SelectedItem is not ListBoxItem it || it.Tag is not AndereLehrkraft k)
+                {
+                    MessageBox.Show(win, "Bitte eine Lehrkraft auswählen.", win.Title, MessageBoxButton.OK, MessageBoxImage.Information);
+                    return;
+                }
+                if (k.Warnung != null && MessageBox.Show(win, k.Warnung + "\n\nTrotzdem eintragen?", win.Title,
+                        MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+                    return;
+                ergebnis = k.Lehrer;
+                win.DialogResult = true;
+            }
+            btnOk.Click += (_, __) => Uebernehmen();
+            liste.MouseDoubleClick += (_, __) => Uebernehmen();
+
+            win.Content = root;
+            Fuelle();
+            win.Loaded += (_, __) => suche.Focus();
+            return win.ShowDialog() == true ? ergebnis : null;
         }
 
         // =====================================================

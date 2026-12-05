@@ -272,7 +272,13 @@ neustart() {
     [[ -n "$(version_aktiv)" ]] || fehler "Hier ist noch nichts installiert."
     schritt "Neustart"
     systemctl stop "$DIENST" 2>/dev/null || true
-    dienst_starten_pruefen || fehler "Die API startet nicht – Meldung oben (oft ein Tippfehler in $EINSTELLUNGEN); danach: vertretung neustart"
+    if ! dienst_starten_pruefen; then
+        # EB-E-2: Probebetrieb mit echten Daten – der Weg zurück ist „vertretung echtbetrieb“, kein Tippfehler
+        if probebetrieb_verweigert; then
+            fehler "Die API verweigert den Probebetrieb (echte Daten in der Datenbank) – zurück in den Echtbetrieb: vertretung echtbetrieb"
+        fi
+        fehler "Die API startet nicht – Meldung oben (oft ein Tippfehler in $EINSTELLUNGEN); danach: vertretung neustart"
+    fi
     aussen_pruefen
 }
 

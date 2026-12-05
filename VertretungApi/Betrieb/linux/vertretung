@@ -555,7 +555,14 @@ echtbetrieb() {
         true) info "Betriebsart:  Probebetrieb" ;;
         *)    fehler "In $EINSTELLUNGEN steht Betrieb:Probebetrieb weder true noch false – bitte prüfen (nano $EINSTELLUNGEN)." ;;
     esac
-    gesund_lokal || fehler "Die API antwortet nicht – erst: vertretung status bzw. vertretung log 50."
+    if ! gesund_lokal; then
+        # EB-E-2: Startet die API nicht, weil sie den Probebetrieb mit echten Daten verweigert, führt der Weg ohne API zurück.
+        if probebetrieb_verweigert; then
+            echtbetrieb_nach_verweigerung
+            return 0
+        fi
+        fehler "Die API antwortet nicht – erst: vertretung status bzw. vertretung log 50."
+    fi
     zahlen_zeigen || true
     if [[ "${Z_ADMINS:-}" == 0 ]]; then
         warnung "Es gibt noch kein Admin-Konto – danach: vertretung admin-anlegen"
@@ -598,6 +605,31 @@ echtbetrieb() {
     journal_seit "$seit" | grep -E 'ECHTBETRIEB:' | cut -c1-200 | sed 's/^/      /' || true
     ok "Der Server läuft im Echtbetrieb – echte Daten sind noch NICHT freigegeben."
     info "Weiter in der App: Kontomenü → Betrieb (Probedaten entfernen…, Checkliste, Echte Daten freigeben…)."
+}
+
+# EB-E-2: Betrieb:Probebetrieb steht auf true, die API verweigert deshalb den Start (echte Daten, Rückgabe 78). Echte Daten gibt
+# es nur nach dem Echtbetrieb (echte Importe erst nach der Freigabe), und der verweigerte Start hat nichts geändert (die Prüfung
+# kommt vor dem Zurücknehmen der Freigabe) – also ohne Sicherung und ohne API-Abfragen zurück: false setzen, neu starten, prüfen.
+echtbetrieb_nach_verweigerung() {
+    local seit
+    warnung "Die API startet nicht: Sie verweigert den Probebetrieb, weil echte Daten in der Datenbank sind"
+    warnung "(Log: „PROBEBETRIEB VERWEIGERT“, Rückgabe 78)."
+    zahlen_zeigen || true
+    info "Was passiert: Betrieb:Probebetrieb = false → Neustart. Die Daten bleiben, wie sie sind (der verweigerte Start hat nichts"
+    info "geändert, daher keine Sicherung); eine Freigabe der echten Daten bleibt bestehen."
+    if ! frage_jn "Zurück in den Echtbetrieb?" j; then
+        info "Abgebrochen – nichts geändert (die API startet weiter nicht)."
+        return 0
+    fi
+    probebetrieb_setzen false
+    ok "Einstellungsdatei: Betrieb:Probebetrieb = false"
+    seit=$(date +%s)
+    if ! neu_starten_als false; then
+        fehler "Auch der Echtbetrieb startet nicht (Meldung oben) – Betrieb:Probebetrieb bleibt false; bitte: vertretung log 100"
+    fi
+    journal_seit "$seit" | grep -E 'ECHTBETRIEB:' | cut -c1-200 | sed 's/^/      /' || true
+    ok "Der Server läuft wieder im Echtbetrieb."
+    umstellung_zeigen
 }
 
 probebetrieb() {

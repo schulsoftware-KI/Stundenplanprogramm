@@ -345,6 +345,17 @@
     .hero .lede{max-width:100%;}
     .section{padding:64px 0;}
   }
+  /* Dateien im Überblick */
+  .dateien-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:#fff;}
+  .dateien{width:100%;border-collapse:collapse;font-size:.92rem;min-width:680px;}
+  .dateien th,.dateien td{padding:10px 14px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line);}
+  .dateien th{font-family:var(--mono);font-size:.72rem;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-soft);}
+  .dateien td:first-child{font-weight:600;white-space:normal;min-width:190px;}
+  .dateien td:nth-child(2),.dateien td:nth-child(3){color:var(--ink-soft);}
+  .dateien code{font-family:var(--mono);font-size:.82rem;}
+  .dateien tr.grp td{background:#F3F5F0;color:var(--primary);font-family:var(--mono);font-size:.74rem;
+                     text-transform:uppercase;letter-spacing:.05em;font-weight:600;}
+  .dateien tbody tr:last-child td{border-bottom:0;}
 </style>
 
 <!-- GoatCounter: cookiefreie Besucherzählung -->
@@ -721,7 +732,7 @@
     <div class="download">
       <p class="eyebrow" style="justify-content:center;">Download</p>
       <h2>Kostenlos nutzen für nicht-kommerzielle Zwecke.</h2>
-      <p>Stundenplan-Desktop.zip herunterladen, entpacken, starten. Keine Registrierung, keine Lizenzgebühr. <a href="https://github.com/schulsoftware-KI/Stundenplanprogramm/releases/latest" target="_blank" rel="noopener">Alle Dateien des aktuellen Release</a>.</p>
+      <p>Stundenplan-Desktop.zip herunterladen, entpacken, starten. Keine Registrierung, keine Lizenzgebühr. <a href="#dateien">Alle Dateien im Überblick</a> · <a href="https://github.com/schulsoftware-KI/Stundenplanprogramm/releases/latest" target="_blank" rel="noopener">Alle Dateien des aktuellen Release</a>.</p>
       <p style="margin-top:10px;color:var(--primary);font-weight:600;">🔒 Datensicherheit: Der Solver läuft rein lokal – ganz ohne Internetverbindung.</p>
       <div class="cta-row">
         <a class="btn btn-primary" href="https://github.com/schulsoftware-KI/Stundenplanprogramm/releases/latest/download/Stundenplan-Desktop.zip">
@@ -753,6 +764,34 @@
 </section>
 
 <!-- FAQ -->
+<section class="section" id="dateien" style="padding-top:0;">
+  <div class="wrap">
+    <div class="feat-head">
+      <p class="eyebrow">Dateien</p>
+      <h2>Alle Dateien im Überblick.</h2>
+      <p>Für den Stundenplan-Generator genügt das Desktop-Programm mit der eigenen Eingabedatei. Die Links zeigen immer auf die neueste Version.</p>
+    </div>
+    <div class="dateien-wrap">
+      <table class="dateien">
+        <thead><tr><th>Datei</th><th>Inhalt</th><th>Wofür</th></tr></thead>
+        <tbody>
+          <tr class="grp"><td colspan="3">Herunterladen – Programm für den Windows-Rechner</td></tr>
+          <tr><td><a href="https://github.com/schulsoftware-KI/Stundenplanprogramm/releases/latest/download/Stundenplan-Desktop.zip">Stundenplan-Desktop.zip</a></td><td><code>Stundenplan V4.exe</code> (Programm), <code>ferien_nrw.json</code> (NRW-Ferien bis 2029/30), <code>LIESMICH.txt</code>, <code>LICENSE</code>, <code>STAND</code> (Version) und Programmbibliotheken</td><td>Entpacken und <code>Stundenplan V4.exe</code> starten – ohne Installation, ohne .NET. Enthält Stundenplan-Generator, Vertretungsmodul und SchILD-Einlesen. Die NRW-Ferien aus <code>ferien_nrw.json</code> übernimmt „22. Vertretung: Schuljahreskalender“ → „Feiertage + NRW-Ferien importieren“; bewegliche Ferientage trägt die Schule selbst ein.</td></tr>
+          <tr><td><a href="https://schulsoftware-ki.github.io/Stundenplanprogramm/Beispiel-Stundenplan.xlsx">Beispiel-Stundenplan.xlsx</a></td><td>Excel-Eingabedatei mit erfundenen Lehrkräften, Klassen und Räumen</td><td>Vorlage für die eigene Eingabedatei bzw. Testdaten; dieselbe Datei liegt im Testpaket.</td></tr>
+          <tr class="grp"><td colspan="3">Anleitungen</td></tr>
+          <tr><td><a href="https://schulsoftware-ki.github.io/Stundenplanprogramm/Stundenplan-Benutzerhandbuch.pdf">Stundenplan-Benutzerhandbuch.pdf</a></td><td>Handbuch Stundenplan-Generator (PDF)</td><td>Eingabedatei, Solver, Plan-Editor, Ausgaben.</td></tr>
+          <tr><td><a href="https://github.com/schulsoftware-KI/Stundenplanprogramm/blob/master/LICENSE" target="_blank" rel="noopener">LICENSE</a></td><td>Lizenz (PolyForm Noncommercial 1.0.0 mit Zusätzen)</td><td>Nur nicht-kommerzielle Nutzung; liegt auch in jedem Zip.</td></tr>
+          <tr class="grp"><td colspan="3">Für Vertretungsmodul und Klassenbuch (optional)</td></tr>
+          <tr><td><a href="https://github.com/schulsoftware-KI/Stundenplanprogramm/releases/latest/download/Stundenplan-Testserver.zip">Stundenplan-Testserver.zip</a></td><td><code>Testserver starten.cmd</code>, <code>Admin-Passwort neu.cmd</code>, Ordner <code>Server\</code> (<code>VertretungApi.exe</code> mit der App), <code>Testdaten\Beispiel-Stundenplan.xlsx</code>, <code>LIESMICH.txt</code>, <code>LICENSE</code></td><td>Nur zum Ausprobieren auf einem Rechner: App und Klassenbuch mit Testdaten unter <code>http://localhost:5080</code>.</td></tr>
+          <tr><td><a href="https://github.com/schulsoftware-KI/Stundenplanprogramm/blob/master/docs/Server_einrichten_und_betreiben.md" target="_blank" rel="noopener">Anleitung „Server einrichten und betreiben“</a></td><td>für Schulleitung und Server-Betreuung</td><td>Vorher klären, Server mieten, installieren, Probebetrieb, Echtbetrieb, Sicherung, Updates.</td></tr>
+          <tr><td><a href="https://github.com/schulsoftware-KI/Stundenplanprogramm/blob/master/docs/Lokal_ausprobieren.md" target="_blank" rel="noopener">Anleitung „Lokal ausprobieren“</a></td><td>Testbetrieb auf dem eigenen Rechner</td><td>Testserver starten, Desktop verbinden, Testdaten und Testkonten.</td></tr>
+          <tr><td>Untis-Dateien (nur wer Untis nutzt)</td><td>Stundenplan als <code>GPU001.TXT</code>, Vertretungen als <code>GPU014.TXT</code></td><td>Optional: Knopf „3. Plan importieren“ bzw. „Untis-Vertretungen…“ im Vertretungseditor.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
 <section class="section faq" id="faq">
   <div class="wrap">
     <h2>Häufige Fragen</h2>

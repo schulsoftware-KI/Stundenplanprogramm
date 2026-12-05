@@ -96,7 +96,7 @@ diesem Rechner aus erreichbar.
 1. **`Desktop\Stundenplan V4.exe`** starten → Knopf **1** → `Testserver\Testdaten\Beispiel-Stundenplan.xlsx` öffnen.
 2. **„22. Vertretung: Schuljahreskalender“**: **„Erster Schultag“** und **„Letzter Schultag“** eintragen (z. B. 02.09.2026 und
    16.07.2027), **„Feiertage + NRW-Ferien importieren“** → **„Speichern und schließen“**. Ohne diesen Kalender öffnet sich der
-   Vertretungseditor nicht.
+   Vertretungseditor nicht. Die Ferientermine liest der Knopf aus `Desktop\ferien_nrw.json` (NRW bis 2029/30).
 3. **„24. Vertretungseditor“** → **„Server verbinden…“** → **„Neu…“** → Name `Lokal`. Stehen in der Liste schon andere
    Verbindungen (z. B. „Entwicklung“), diese nicht ändern – immer eine eigene anlegen.
 4. **„Adresse:“** `http://localhost:5080` · **„Schlüssel:“** den Push-Schlüssel aus dem Fenster des Testservers bzw. aus

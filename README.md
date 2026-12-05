@@ -181,7 +181,11 @@ Vertretungsmodul, App und digitales Klassenbuch laufen auf einem gemieteten Linu
 Betreuer:innen und Entwicklung: [`VertretungApi/Betrieb/linux/LIESMICH.md`](VertretungApi/Betrieb/linux/LIESMICH.md).
 Für die Vertretungsplanung: [`docs/Anleitung_Vertretungsplaner.docx`](docs/Anleitung_Vertretungsplaner.docx).
 Das Programm für den Server gibt es als fertiges Paket unter
-[Releases](https://github.com/schulsoftware-KI/Stundenplanprogramm/releases) (gebaut vom Workflow `Serverpaket`).
+[Releases](https://github.com/schulsoftware-KI/Stundenplanprogramm/releases) (gebaut vom Workflow `Pakete`).
+
+**Lokal ausprobieren (ohne Server):** Mit dem lokalen Testserver (`Stundenplan-Testserver.zip`) und dem Desktop-Programm
+(`Stundenplan-Desktop.zip`) aus dem Release laufen Desktop, App und Klassenbuch mit Testdaten auf einem Windows-Rechner –
+[`docs/Lokal_ausprobieren.md`](docs/Lokal_ausprobieren.md) (im stabilen Release *folgt*).
 
 ---
 

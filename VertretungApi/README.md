@@ -873,6 +873,45 @@ Lokal zum Ausprobieren: `$env:Betrieb__Sicherungsordner = "C:\Vertretung\EB1"` u
 Aufrufe (alle nur Admin): `GET api/betrieb/status`, `POST api/betrieb/umstellung/punkt`, `POST …/umstellung/freigeben`,
 `POST api/betrieb/probedaten/zaehlen`, `POST …/probedaten/entfernen`. Prüfung im Produktionstest: `pruefungen/api/EB-1.ps1`.
 
+## Lokaler Testserver für Windows (LT)
+
+Entscheidungen 437, 439–441 (Nutzer 05.12.2026): Ausprobieren auf **einem** Rechner ohne Server und ohne .NET-Installation.
+Das Release hat dafür zwei Windows-Anhänge (433, F1 getrennte Lieferung), gebaut vom Workflow (Job `windows`,
+`Betrieb/windows/pakete_bauen.ps1`):
+
+- **`Stundenplan-Desktop.zip`** – Desktop-Programm self-contained win-x64, `ferien_nrw.json`, `LIESMICH.txt`, `LICENSE`.
+- **`Stundenplan-Testserver.zip`** – `Testserver starten.cmd`, `Admin-Passwort neu.cmd`, `Server\starten.ps1`,
+  `Server\app\` (diese API self-contained win-x64), `Server\STAND`/`COMMIT`/`ZWEIG`, `Testdaten\Beispiel-Stundenplan.xlsx`.
+
+**Startskript** (`Betrieb/windows/starten.ps1`): Beim ersten Start legt es `Server\daten\einstellungen.json` an (zufällige
+`Jwt:Key` und `Api:PushKey`, `DefaultSchuljahr` und Klassenbuch-Daten leer), dazu `push-schluessel.txt`, und ruft
+`admin-anlegen admin` auf (Startpasswort nur im Fenster). Bei **jedem** Start setzt es `ASPNETCORE_ENVIRONMENT=Production`,
+`VERTRETUNG_EINSTELLUNGEN`, `Betrieb__LokalerTest=true`, `Betrieb__Probebetrieb=true`, `Betrieb__HttpsErzwingen=false`,
+SQLite (`daten\vertretung.db`) und `--urls http://localhost:5080` – Umgebung und Befehlszeile gehen der Datei vor.
+
+**Kennzeichen `Betrieb:LokalerTest`** (`Helpers/Betrieb.cs`): wirksam nur zusammen mit dem Probebetrieb. Die Startprüfung
+bricht mit **78** ab, wenn es in der Entwicklung, ohne Probebetrieb (F4: keine Umstellung auf den Echtbetrieb), mit
+PostgreSQL oder mit einer Adresse außerhalb dieses Rechners steht (`urls`, `HTTP_PORTS`/`HTTPS_PORTS`, `Kestrel:Endpoints`;
+erlaubt nur `localhost`, `127.0.0.0/8`, `::1`). Nach dem Start prüft `Program.cs` die tatsächlich gebundenen Adressen noch
+einmal (sonst Ende mit 78). Wirkung:
+
+- `api/auth/optionen` und das Band der Admins (`api/auth/me` → `betrieb`) melden `lokalerTest`; die App zeigt
+  **„Lokaler Test – nur Testdaten. Nur auf diesem Rechner erreichbar …“** statt „Probebetrieb – nur Testdaten“.
+- Seite „Betrieb“: Betriebsart „Probebetrieb – lokaler Test“, Text der Umstellung, Punkt 1 und Freigabe ohne Umstellung;
+  `freigeben` 409, „Probedaten entfernen“ nicht möglich. `status.betrieb` bleibt „Probebetrieb“ (Desktop, TS).
+- **Zweiter Faktor (F2 → 439):** Der Schalter „Zweiter Faktor für Admins Pflicht“ gilt wie in der Entwicklung (Standard aus);
+  auf einem Server (Probe- und Echtbetrieb) bleibt er für Admins Pflicht (`ZweiterFaktor.Pflicht`).
+- Startprüfung ohne den SQLite-Hinweis; `admin-anlegen` nennt den zweiten Faktor freiwillig.
+
+**Testkonten (F3 → 441):** `POST api/konten/testkonten { anlegen }` (nur Admin; nur solange die API Pseudodaten erwartet –
+Probebetrieb eines Servers, lokaler Test, Entwicklung – und ohne echte Schüler, sonst 409), Knopf in der Sammelanlage
+(`sammel/uebersicht` → `testkonten`). Legt fehlende Konten `test-lehrkraft`, `test-klassenleitung`, `test-schueler`,
+`test-eltern` an (Logik: `Services/Testkonten.cs`): Klasse C = erste Klasse des gültigen Grundplans mit Pseudo-Schülern (bzw.
+aus vorhandenen Testkonten), Kürzel K = Lehrkraft mit den meisten Stunden in C (Lehrkraft und Klassenleitung beide K), Kind =
+Pseudo-Schüler in C ohne Konto (Minderjährige zuerst), Elternkonto direkt verknüpft (`IstPseudo`). Ein gemeinsames
+Startpasswort (nur in der Antwort), Kontenprotokoll „Testkonten“. Antwort wie die Sammelanlage (`SammelErgebnisDto`, Art „Test“,
+`hinweise`).
+
 ## Desktop: Server verbinden (PB-2)
 
 > Seit EB-2 frei benannte Verbindungen und Format 3 – siehe „Desktop: Verbindungen (EB-2)“. Dieser Abschnitt beschreibt PB-2.

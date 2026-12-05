@@ -112,8 +112,11 @@ const HI_THEMEN = [
       "**Passwort vergessen?** Ein neues Startpasswort bekommst du von deiner Klassenleitung bzw. " +
         "Stufenkoordination, Lehrkräfte und das Sekretariat vom Admin. Per E-Mail geht das nicht.",
       // PB-1a (299 c): Testserver
-      { nur: "probebetrieb", teile: ["Steht oben **„Probebetrieb – nur Testdaten“**, ist das ein Testserver: Alle Namen " +
+      { nur: "probeServer", teile: ["Steht oben **„Probebetrieb – nur Testdaten“**, ist das ein Testserver: Alle Namen " +
         "und Pläne sind erfunden. Trag dort bitte nichts Echtes ein – keine echten Namen und keine echten Vorfälle."] },
+      // LT (437): lokaler Testserver (Testserver-Paket für Windows)
+      { nur: "lokalerTest", teile: ["Steht oben **„Lokaler Test – nur Testdaten“**, läuft das Programm zum Ausprobieren nur auf " +
+        "diesem Rechner (Testserver-Paket). Alle Namen und Pläne sind erfunden – bitte nichts Echtes eintragen."] },
     ],
   },
   {
@@ -655,6 +658,11 @@ const HI_THEMEN = [
         "Schüler, bei Personalkonten kompakt (siehe „Auskunft nach Art. 15“).",
       "**Sammelanlage:** Lehrkräfte aus dem Grundplan bzw. Schüler je Klasse oder Stufe. Danach die Zugangszettel " +
         "drucken oder als CSV speichern, bevor du die Liste schließt – die Startpasswörter sind danach weg.",
+      // LT (437, F3)
+      "**Testkonten anlegen** (Sammelanlage, nur im Probebetrieb): je ein Konto für eine Lehrkraft, eine Klassenleitung, eine " +
+        "Schülerin bzw. einen Schüler und die Eltern (test-lehrkraft, test-klassenleitung, test-schueler, test-eltern) – Kürzel " +
+        "und Klasse aus dem Grundplan, das Kind aus dem Pseudo-SchILD-Import, alle mit demselben Startpasswort. Vorhandene " +
+        "bleiben, fehlende kommen beim nächsten Klick dazu. Für das Elternkonto den Elternzugang in den Einstellungen einschalten.",
       "**Protokoll:** wer wann was an welchem Konto geändert hat – ohne Passwörter. Wie lange es aufbewahrt wird, " +
         "steht unter Kontomenü → „Einstellungen“ → Datenschutz (Standard ein Jahr).",
       "**Downloads:** wer wann welche Datei mit Schülerdaten geladen hat.",
@@ -744,7 +752,8 @@ const HI_THEMEN = [
       // P6a (226, 229, 230)
       "**Zweiter Faktor Pflicht** (Karte „Anmeldung“): für Klassenleitung und Stufenkoordination bzw. für alle Lehrkräfte. " +
         "Wer noch keinen hat, kann ab dem nächsten Abruf nur noch ihn einrichten – vorher ankündigen. Für Admin-Konten ist " +
-        "er im Echtbetrieb immer Pflicht; der Schalter dafür wirkt nur in der Entwicklung.",
+        "er auf einem Server (Probe- und Echtbetrieb) immer Pflicht; der Schalter dafür wirkt nur in der Entwicklung und im " +
+        "lokalen Test (dort Standard aus – zum Ausprobieren einschalten, dann muss auch das eigene Admin-Konto ihn einrichten).",
       // P6b (233, 236)
       "**Leseprotokoll** (Karte „Datenschutz“, Standard aus): An, zeichnet die App auf, wer wann welche Schülerdaten " +
         "angesehen hat – je Tag, Konto, Ansicht und Gegenstand ein Eintrag. Es zeigt auch, wann welche Lehrkraft gearbeitet " +
@@ -977,6 +986,9 @@ const HI_THEMEN = [
         "importiert sind – die Freigabe ist dann zurückgenommen, die Bestätigungen bleiben.",
       "Im Probebetrieb und in der Entwicklung zeigt die Seite dieselbe Checkliste – zum Vorbereiten; entfernt und " +
         "freigegeben wird dort nichts.",
+      // LT (437, F4)
+      "Im **lokalen Test** (Testserver-Paket für Windows) gibt es keine Umstellung: Er läuft immer im Probebetrieb und ist nur " +
+        "auf diesem Rechner erreichbar. Für echte Daten richtet die Schule einen Server ein.",
     ],
   },
   {
@@ -1102,6 +1114,8 @@ function hiNur(nur, r) {
   if (nur === "bleiben") return state.bleibenTage > 0;       // P3
   if (nur === "ohneBleiben") return !(state.bleibenTage > 0);
   if (nur === "probebetrieb") return state.probebetrieb === true;   // PB-1a (299)
+  if (nur === "probeServer") return state.probebetrieb === true && state.lokalerTest !== true;   // LT: Band „Probebetrieb“
+  if (nur === "lokalerTest") return state.lokalerTest === true;      // LT (437): Band „Lokaler Test“
   if (nur === "faktor") return r.personal || r.sekretariat;           // P7a
   if (nur === "sekEntschuldigung") return r.sekretariat && !!ml.rechte && ml.rechte.giltAlsEntschuldigung;   // P7a
   if (nur === "sekEltern") return r.sekretariat && !!ml.rechte && !!ml.rechte.elternCodes;   // P7b-1 (358)

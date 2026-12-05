@@ -1,0 +1,19 @@
+﻿Stundenplan - Desktop-Programm für Windows
+===========================================
+
+Stundenplan erstellen, Vertretungen planen und veröffentlichen, SchILD-Daten einlesen (zum Testen auch Pseudodaten).
+Läuft ohne Installation und ohne .NET (Windows 10 bzw. 11, 64 Bit).
+
+So geht es los
+  1. Die Zip-Datei mit Rechtsklick -> „Alle extrahieren…“ entpacken.
+  2. „Stundenplan V4.exe“ starten. Fragt Windows nach („Der Computer wurde durch Windows geschützt“):
+     „Weitere Informationen“ -> „Trotzdem ausführen“.
+
+Ohne Server ausprobieren: Stundenplan-Testserver.zip (eigener Download im selben Release) ist ein lokaler Testserver
+für diesen Rechner, mit Beispiel-Stundenplan. Anleitung:
+  https://github.com/schulsoftware-KI/Stundenplanprogramm/blob/master/docs/Lokal_ausprobieren.md
+Mit dem Server der Schule:
+  https://github.com/schulsoftware-KI/Stundenplanprogramm/blob/master/docs/Server_einrichten_und_betreiben.md
+
+Version: Datei STAND. Lizenz: Datei LICENSE (PolyForm Noncommercial 1.0.0 mit Zusätzen) – nur für nicht-kommerzielle
+Zwecke.

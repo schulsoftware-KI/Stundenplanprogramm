@@ -80,7 +80,12 @@ public class BetriebController : ControllerBase
     public async Task<IActionResult> Freigeben([FromBody] BtFreigebenDto dto)
     {
         if (!Betrieb.Echtbetrieb(Produktiv))
-            return Conflict(new { fehler = "Echte Daten freigeben geht nur im Echtbetrieb." });
+            return Conflict(new
+            {
+                fehler = Betrieb.LokalerTest
+                    ? "Im lokalen Test gibt es keinen Echtbetrieb – echte Daten freigeben geht nur auf einem Server im Echtbetrieb."
+                    : "Echte Daten freigeben geht nur im Echtbetrieb."
+            });
         var u = await Umstellung.StandAsync(_db, _einst, _status, _cfg, Produktiv, Request.IsHttps, HttpContext.RequestAborted);
         if (u.Freigabe.Freigegeben)
             return Conflict(new { fehler = $"Die echten Daten sind schon freigegeben {u.Freigabe.Bestaetigt}." });

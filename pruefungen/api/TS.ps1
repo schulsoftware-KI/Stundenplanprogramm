@@ -14,6 +14,9 @@
 #    EB-1a: Seite Betrieb (api/betrieb/...) in der Tor-Tabelle; in den Sonderzustaenden Status, Einordnung der Tabellen,
 #      Entfernen/Freigeben nur im Echtbetrieb (409), Checkliste mit Protokoll, ungueltige Eingaben, Band in api/auth/me,
 #      "volljaehrig ab" nur Monatserster. Die Faelle des Echtbetriebs prueft EB-1.ps1 im Produktionstest.
+#    LT (437, 439-441): Testkonten (api/konten/testkonten) in der Tor-Tabelle und als letzter Sonderzustand; danach Schritt 12:
+#      zweite Wegwerf-API als lokaler Testserver (Production, Probebetrieb, Kennzeichen "lokaler Test", SQLite, Port 5082) -
+#      Startpruefung, Anmeldung ohne zweiten Faktor, Band, Seite Betrieb, Echtbetrieb gesperrt, Testkonten, PB-1a, Faktor-Pflicht.
 #  Laeuft mit Windows PowerShell 5.1 und PowerShell 7. Nur ASCII (5.1 liest .ps1 ohne BOM als ANSI).
 #
 #  Lokaler Lauf (keine laufende API noetig, die Entwicklungs-API und vertretung.db bleiben unberuehrt):
@@ -31,7 +34,8 @@
 #       Verknuepfungen von eltern; P7b-2: Eintraege, Meldung fuer morgen, Anmeldung sVoll) mit Sonderzustand "Startpasswort"
 #   10. Objekt-Tabelle: erst alle lesenden Zeilen, dann die schreibenden
 #   11. Sonderzustaende: gesperrtes Konto (Klassenleitung/Stufenkoordination sperren und entsperren), Faktor-Pflicht,
-#       Sekretariat (aus, Faktor-Pflicht, "gilt als Entschuldigung" mit Ruecknahme), Elternzugang (P7b-1)
+#       Sekretariat (aus, Faktor-Pflicht, "gilt als Entschuldigung" mit Ruecknahme), Elternzugang (P7b-1), Testkonten (LT)
+#   12. LT: lokaler Testserver (zweite Wegwerf-API, Port 5082, C:\Vertretung\TS\lt) - siehe LokalerTestTeil
 #    Am Ende: API beenden, Bericht C:\Vertretung\TS\bericht_<zeit>.csv, "TS: n OK, 0 FEHL".
 #
 #  Lesender Lauf gegen den Testserver (336): -Testserver <adresse>
@@ -42,6 +46,9 @@
 #    (Klasse, Unterricht, Schueler, Kind von ts-eltern) ermittelt das Skript aus dem Server. Ist das Sekretariat dort aus:
 #    -OhneSekretariat; ist der Elternzugang aus bzw. ts-eltern nicht eingerichtet: -OhneEltern.
 #    Ohne weiteren Schalter nur gegen einen Server im Probebetrieb (Abbruch sonst).
+#    LT: auch gegen den lokalen Testserver dieses Rechners: -Testserver localhost:5080 (dann http; verlangt das Kennzeichen
+#    "lokaler Test"), Pruefkonten z. B. die Testkonten: -PruefLehrer test-lehrkraft -PruefKlassenleitung test-klassenleitung
+#    -PruefSchueler test-schueler -PruefEltern test-eltern -OhneSekretariat.
 #
 #  TS-E (EB-E): lesender Lauf gegen einen Server im Echtbetrieb: -Testserver <adresse> -Echtbetrieb
 #    Nur fuer einen Testserver mit Musterdaten (Server 2). Verlangt: kein Probebetrieb, kein Testdatum, OpenAPI 404 (kein
@@ -56,7 +63,7 @@
 #    -OhneBuild     den Build aus dem letzten Lauf nehmen (schneller, nur wenn sich am Code nichts geaendert hat)
 #    -Filter text   nur Zeilen, deren "METHODE pfad" den Text enthaelt (beide Tabellen); Vollstaendigkeit immer
 #    -Offenlassen   die Wegwerf-API danach weiterlaufen lassen (zum Nachsehen; Beenden: siehe Ausgabe)
-#    -NurTor        nur Stufe 1 (TS-1), ohne Objekte und Sonderzustaende
+#    -NurTor        nur Stufe 1 (TS-1), ohne Objekte, Sonderzustaende und lokalen Testserver (LT)
 #    -FremdeKlasse  Testserver: fremde Klasse (Standard 06B)
 #    -PruefLehrer, -PruefKlassenleitung, -PruefSchueler, -PruefSekretariat, -PruefEltern   Testserver: Namen der Pruefkonten
 #    -OhneSekretariat  Testserver: ohne das Pruefkonto des Sekretariats (z. B. wenn das Sekretariat dort aus ist)
@@ -96,6 +103,13 @@ $DbDatei = Join-Path $Basis "ts.db"
 $LogDatei = Join-Path $Basis "api.log"
 $LogFehlerDatei = Join-Path $Basis "api_fehler.log"
 $PidDatei = Join-Path $Basis "api.pid"
+# LT (437): zweite Wegwerf-API als lokaler Testserver (Production, Probebetrieb, Kennzeichen "lokaler Test")
+$LtPort = 5082
+$LtOrdner = Join-Path $Basis "lt"
+$LtDatei = Join-Path $LtOrdner "einstellungen.json"
+$LtDb = Join-Path $LtOrdner "lt.db"
+$LtLog = Join-Path $LtOrdner "api.log"
+$LtLogFehler = Join-Path $LtOrdner "api_fehler.log"
 $CsvDatei = Join-Path $PSScriptRoot "TS_rechte.csv"
 $ObjDatei = Join-Path $PSScriptRoot "TS_objekte.csv"
 $DatenDatei = Join-Path $PSScriptRoot "TS_daten.json"
@@ -120,6 +134,7 @@ $script:OkJe = @{}
 $script:FehlJe = @{}
 $script:abbruch = $null
 $script:proc = $null
+$script:ltProc = $null
 $script:pb1a = $false
 $script:Tokens = @{}
 $script:Werte = @{}
@@ -1098,6 +1113,7 @@ function Sonderzustaende() {
   BetriebSonder           # EB-1a
   ElternP7b2Sonder
   ElternSonderzustaende
+  TestkontenSonder        # LT (437, F3) - zuletzt: legt vier Konten an
 }
 
 # EB-1a (389-396): Seite Betrieb in der Entwicklung - Status, Einordnung aller Tabellen fuer "Probedaten entfernen", Entfernen und
@@ -1539,6 +1555,222 @@ function ElternSonderzustaende() {
 }
 
 # ---------------------------------------------------------------------
+#  LT (437, 439-441): Testkonten und lokaler Testserver
+# ---------------------------------------------------------------------
+
+# Startpasswort aus einer Antwort von api/konten/testkonten (leer, wenn keins). Wird nicht ausgegeben.
+function TestkontenPasswort($e) {
+  if ($null -eq $e -or -not $e.Gut) { return "" }
+  $doc = JsonLesen $e.R.Text
+  foreach ($z in (Feld $doc "zeilen")) {
+    $p = [string](Feld $z "startPasswort")
+    if ($p) { return $p }
+  }
+  return ""
+}
+
+# LT (437, F3): Knopf "Testkonten anlegen" in der Entwicklung (Grundplan TS-Plan, Pseudodaten): Vorschau, Anlegen, zweiter Aufruf,
+# Zuordnung (Klassenleitung 05A mit L1, Schueler der 05A, Eltern mit Kind), Anmeldung mit dem gemeinsamen Startpasswort.
+# Laeuft als letzter Sonderzustand - die vier neuen Konten stoeren so keine andere Pruefung.
+function TestkontenSonder() {
+  $admin = KopfFuer "admin"
+  Write-Host "Testkonten (LT, Entwicklung):"
+  [void](Sonder "Testkonten: Knopf in der Sammelanlage angeboten" "GET" "api/konten/sammel/uebersicht" $null $admin "200 json:testkonten=true" "admin")
+  [void](Sonder "Testkonten: Vorschau - vier neu, nichts angelegt" "POST" "api/konten/testkonten" '{"anlegen":false}' $admin "200 json:art=Test json:neu=4 json:angelegt=0 anzahl:zeilen=4 alle:zeilen.status=neu" "admin")
+  $e = Sonder "Testkonten anlegen - vier Konten mit einem Startpasswort" "POST" "api/konten/testkonten" '{"anlegen":true}' $admin "200 json:angelegt=4 json:neu=0 alle:zeilen.status=angelegt" "admin"
+  $pw = TestkontenPasswort $e
+  [void](Sonder "Testkonten: zweiter Aufruf legt nichts an (alle vorhanden)" "POST" "api/konten/testkonten" '{"anlegen":true}' $admin "200 json:angelegt=0 json:vorhanden=4" "admin")
+  [void](Sonder "Testkonten: Lehrkraft mit Kuerzel L1" "GET" "api/konten?q=test-lehrkraft" $null $admin "200 anzahl:konten=1 alle:konten.rolle=Lehrer alle:konten.lehrerKuerzel=L1 alle:konten.mussPasswortAendern=true" "admin")
+  [void](Sonder "Testkonten: Klassenleitung 05A mit Kuerzel L1" "GET" "api/konten?q=test-klassenleitung" $null $admin "200 anzahl:konten=1 alle:konten.rolle=Klassenlehrer alle:konten.zustaendig=05A alle:konten.lehrerKuerzel=L1" "admin")
+  [void](Sonder "Testkonten: Schueler der 05A" "GET" "api/konten?q=test-schueler" $null $admin "200 anzahl:konten=1 alle:konten.rolle=Schueler alle:konten.klasse=05A" "admin")
+  [void](Sonder "Testkonten: Elternkonto mit Kind" "GET" "api/konten?q=test-eltern" $null $admin '200 anzahl:konten=1 alle:konten.rolle=Eltern T:"kinder":" !T:"kinder":""' "admin")
+  [void](Sonder "Testkonten: Lehrkraft darf den Knopf nicht" "POST" "api/konten/testkonten" '{"anlegen":true}' (KopfFuer "lehrer") "403" "lehrer")
+  if ($pw) {
+    [void](Sonder "Testkonten: Anmeldung mit dem Startpasswort -> eigenes Passwort festlegen" "POST" "api/auth/login" ('{"benutzername":"test-klassenleitung","passwort":' + (J $pw) + '}') @{} "200 json:mussPasswortAendern=true json:rolle=Klassenlehrer" "")
+    [void](Sonder "Testkonten: Elternkonto mit demselben Startpasswort" "POST" "api/auth/login" ('{"benutzername":"test-eltern","passwort":' + (J $pw) + '}') @{} "200 json:mussPasswortAendern=true json:rolle=Eltern" "")
+  } else {
+    Feststellen "Sonder" "Testkonten: Startpasswort in der Antwort" $false "kein Startpasswort - siehe oben"
+  }
+}
+
+# Wie Sonder, aber im Teil "LT" gezaehlt
+function LtSonder([string]$name, [string]$methode, [string]$pfad, $koerper, $kopf, [string]$feld, [string]$zugang) {
+  $e = Zelle "LT" "-" $methode $pfad ([string]$koerper) $zugang $feld @() $kopf
+  if ($e.Gut) { Write-Host ("OK    " + $name) -ForegroundColor Green }
+  else { Write-Host ("FEHL  " + $name + " - " + $e.Text) -ForegroundColor Red }
+  return $e
+}
+
+function LtBeenden() {
+  if ($null -ne $script:ltProc -and -not $script:ltProc.HasExited) {
+    Stop-Process -Id $script:ltProc.Id -Force -ErrorAction SilentlyContinue
+    [void]$script:ltProc.WaitForExit(15000)
+  }
+  $script:ltProc = $null
+}
+
+# Einstellungsdatei des lokalen Testservers (wie Server\starten.ps1; Provider und Probebetrieb fuer die Faelle der Startpruefung)
+function LtEinstellungen([string]$provider, [string]$probe) {
+  $json = '{"Betrieb":{"LokalerTest":true,"Probebetrieb":' + $probe + ',"HttpsErzwingen":false,"Zeitzone":"Europe/Berlin"},' +
+    '"Database":{"Provider":' + (J $provider) + ',"SchemaNachruesten":true},' +
+    '"ConnectionStrings":{"Sqlite":' + (J ("Data Source=" + $LtDb)) + '},' +
+    '"Jwt":{"Key":' + (J $script:LtJwt) + '},"Api":{"PushKey":' + (J $script:LtSchluessel) + '},' +
+    '"AllowedHosts":"localhost;127.0.0.1;[::1]","DefaultSchuljahr":"","Klassenbuch":{"ErfassungAb":"","ThemaAb":"","HalbjahrAb":""}}'
+  [IO.File]::WriteAllText($LtDatei, $json, (New-Object System.Text.UTF8Encoding($false)))
+}
+
+# Umgebung fuer die LT-API: alles aus diesem Lauf (Entwicklung) weg, dann Umgebung und Einstellungsdatei; $extra = weitere Variablen
+function LtUmgebung([string]$umgebung, [hashtable]$extra) {
+  foreach ($e in @(Get-ChildItem Env:)) {
+    $n = [string]$e.Name
+    if ($n -match '^[A-Za-z][A-Za-z0-9]*__' -or $n -like "ASPNETCORE_*" -or $n -eq "DOTNET_ENVIRONMENT" -or $n -eq "VERTRETUNG_EINSTELLUNGEN") {
+      [Environment]::SetEnvironmentVariable($n, $null, "Process")
+    }
+  }
+  $env:ASPNETCORE_ENVIRONMENT = $umgebung
+  $env:VERTRETUNG_EINSTELLUNGEN = $LtDatei
+  if ($null -ne $extra) { foreach ($k in $extra.Keys) { [Environment]::SetEnvironmentVariable($k, [string]$extra[$k], "Process") } }
+}
+
+# LT-API mit Argumenten starten; mit $warten: bis zum Ende (hoechstens 90 s) und Rueckgabe/Ausgabe liefern
+function LtProzess([string[]]$argumente, [bool]$warten) {
+  foreach ($d in @($LtLog, $LtLogFehler)) { if (Test-Path $d) { Remove-Item -Path $d -Force } }
+  $liste = @(('"' + $dll + '"')) + $argumente
+  $p = Start-Process -FilePath "dotnet" -ArgumentList $liste -WorkingDirectory $AppOrdner `
+    -RedirectStandardOutput $LtLog -RedirectStandardError $LtLogFehler -NoNewWindow -PassThru
+  $null = $p.Handle   # sonst fehlt ExitCode (Windows PowerShell 5.1)
+  if (-not $warten) { return $p }
+  $fertig = $p.WaitForExit(90000)
+  if (-not $fertig) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+  $text = ""
+  foreach ($d in @($LtLog, $LtLogFehler)) { if (Test-Path $d) { $text += [IO.File]::ReadAllText($d) + "`n" } }
+  $code = -1
+  if ($fertig) { $code = [int]$p.ExitCode }
+  return [pscustomobject]@{ Fertig = $fertig; Code = $code; Text = $text }
+}
+
+# Startpruefung: die API startet nicht (Rueckgabe 78) und nennt den Grund
+function LtStartAbgelehnt([string]$name, [string]$umgebung, [string]$provider, [string]$probe, [string]$urls, [hashtable]$extra, [string]$erwartet) {
+  LtEinstellungen $provider $probe
+  LtUmgebung $umgebung $extra
+  $e = LtProzess @("--urls", $urls) $true
+  $gut = ($e.Fertig -and $e.Code -eq 78 -and $e.Text.Contains($erwartet))
+  $info = "Rueckgabe " + $e.Code + ", Text '" + $erwartet + "' "
+  if ($e.Text.Contains($erwartet)) { $info += "da" } else { $info += "fehlt - " + (Kuerzen $e.Text 300) }
+  Feststellen "LT" ("Startpruefung: " + $name) $gut $info
+}
+
+# LT (437, 439-441): zweite Wegwerf-API als lokaler Testserver - wie Server\starten.ps1 (Production, Probebetrieb, Kennzeichen,
+# SQLite, nur localhost), mit dem Release-Build aus Schritt 2 (framework-abhaengig; das Paket ist self-contained, sonst gleich).
+function LokalerTestTeil() {
+  $sicher = $script:Adresse
+  $script:Adresse = "http://localhost:" + $LtPort
+  try {
+    if (Test-Path $LtOrdner) { Remove-Item -Path $LtOrdner -Recurse -Force }
+    [void](New-Item -ItemType Directory -Path $LtOrdner)
+    $script:LtJwt = -join ((1..64) | ForEach-Object { [char](Get-Random -Minimum 97 -Maximum 123) })
+    $script:LtSchluessel = -join ((1..40) | ForEach-Object { [char](Get-Random -Minimum 97 -Maximum 123) })
+    $belegt = $null
+    try { $belegt = @(Get-NetTCPConnection -LocalPort $LtPort -State Listen -ErrorAction SilentlyContinue) } catch { $belegt = $null }
+    if ($null -ne $belegt -and $belegt.Count -gt 0) { throw ("Port " + $LtPort + " ist belegt - fuer den lokalen Test (LT) bitte freigeben.") }
+    $url = $script:Adresse
+
+    Write-Host "Startpruefung (die API startet nicht, Rueckgabe 78):"
+    LtStartAbgelehnt "in der Entwicklung" "Development" "Sqlite" "true" $url $null "nur im Modus Production"
+    LtStartAbgelehnt "ohne Probebetrieb (keine Umstellung auf den Echtbetrieb)" "Production" "Sqlite" "false" $url $null "Betrieb:Probebetrieb muss true"
+    LtStartAbgelehnt "mit PostgreSQL" "Production" "Postgres" "true" $url $null "nur mit SQLite"
+    LtStartAbgelehnt "Adresse 0.0.0.0 (alle Netzwerkkarten)" "Production" "Sqlite" "true" ("http://0.0.0.0:" + $LtPort) $null ("http://0.0.0.0:" + $LtPort)
+    LtStartAbgelehnt "Rechnername statt localhost" "Production" "Sqlite" "true" ("http://ts-rechner:" + $LtPort) $null ("http://ts-rechner:" + $LtPort)
+    LtStartAbgelehnt "ASPNETCORE_HTTP_PORTS" "Production" "Sqlite" "true" $url @{ "ASPNETCORE_HTTP_PORTS" = "5083" } "HTTP_PORTS"
+    LtStartAbgelehnt "Kestrel-Endpunkt im Netz" "Production" "Sqlite" "true" $url @{ "Kestrel__Endpoints__Netz__Url" = "http://0.0.0.0:5084" } "Kestrel:Endpoints:Netz"
+
+    Write-Host "Lokaler Testserver (Production, Probebetrieb, lokaler Test, SQLite, nur localhost):"
+    LtEinstellungen "Sqlite" "true"
+    LtUmgebung "Production" $null
+    $a = LtProzess @("admin-anlegen", "admin") $true
+    $m = [regex]::Match($a.Text, 'Startpasswort \(wird nur jetzt angezeigt\):\s*(\S+)')
+    Feststellen "LT" "admin-anlegen: Startpasswort und Hinweis 'zweiter Faktor freiwillig'" ($a.Code -eq 0 -and $m.Success -and $a.Text.Contains("lokalen Test freiwillig")) ("Rueckgabe " + $a.Code)
+    if (-not $m.Success) { throw "admin-anlegen ohne Startpasswort - LT abgebrochen." }
+    $start = $m.Groups[1].Value
+
+    $script:ltProc = LtProzess @("--urls", $url) $false
+    $bereit = $false
+    for ($i = 0; $i -lt 180; $i++) {
+      if ($script:ltProc.HasExited) { break }
+      $r = Anfrage "GET" "api/gesundheit" $null @{}
+      if ($r.Status -eq 200) { $bereit = $true; break }
+      Start-Sleep -Milliseconds 500
+    }
+    if (-not $bereit) {
+      foreach ($d in @($LtLog, $LtLogFehler)) { if (Test-Path $d) { Get-Content -Path $d -Tail 25 | ForEach-Object { Write-Host ("  " + $_) } } }
+      throw "Der lokale Testserver (LT) ist nicht bereit geworden (Log oben)."
+    }
+    $o = Objekt (Anfrage "GET" "api/auth/optionen" $null @{})
+    Feststellen "LT" "optionen: probebetrieb = true, lokalerTest = true (Band 'Lokaler Test')" ($null -ne $o -and $o.probebetrieb -eq $true -and $o.lokalerTest -eq $true) ("probebetrieb " + $o.probebetrieb + ", lokalerTest " + $o.lokalerTest)
+    Feststellen "LT" "kein Testdatum, OpenAPI 404 (kein Entwicklungsserver)" ($null -eq $o.testdatum -and (Anfrage "GET" "openapi/v1.json" $null @{}).Status -eq 404) ""
+
+    # Anmeldung mit dem Startpasswort -> eigenes Passwort -> kein zweiter Faktor noetig (Schalter Standard aus, 439)
+    $r = Anfrage "POST" "api/auth/login" ('{"benutzername":"admin","passwort":' + (J $start) + '}') @{}
+    $o = Objekt $r
+    Feststellen "LT" "Anmeldung admin mit dem Startpasswort (ohne Code)" ($r.Status -eq 200 -and $null -ne $o -and $o.token -and $o.mussPasswortAendern -eq $true -and -not $o.codeNoetig) ("HTTP " + $r.Status)
+    if ($r.Status -ne 200 -or $null -eq $o -or -not $o.token) { throw "Anmeldung admin (LT) gescheitert - LT abgebrochen." }
+    $neu = NeuesPasswort
+    $r = Anfrage "POST" "api/auth/passwort" ('{"altesPasswort":' + (J $start) + ',"neuesPasswort":' + (J $neu) + '}') @{ "Authorization" = ("Bearer " + [string]$o.token) }
+    $o = Objekt $r
+    if ($r.Status -ne 200 -or $null -eq $o -or -not $o.token) { throw ("Passwort admin (LT): HTTP " + $r.Status + " " + (Kuerzen $r.Text 200)) }
+    $admin = @{ "Authorization" = ("Bearer " + [string]$o.token) }
+    $desktop = @{ "X-Api-Key" = $script:LtSchluessel }
+    [void](LtSonder "LT: ohne zweiten Faktor angemeldet, Band nennt den lokalen Test" "GET" "api/auth/me" $null $admin "200 json:faktorEinrichten=null json:betrieb.art=Probebetrieb json:betrieb.lokalerTest=true json:betrieb.umstellungOffen=false" "")
+    [void](LtSonder "LT: Seite Betrieb - Probebetrieb, lokaler Test, keine Freigabe" "GET" "api/betrieb/status" $null $admin "200 json:status.betrieb=Probebetrieb json:umstellung.freigabe.moeglich=false T:Lokaler T:lokalen" "")
+    $r = Anfrage "POST" "api/betrieb/umstellung/freigeben" '{"passwort":"ts-falsch","verantwortung":true}' $admin
+    Feststellen "LT" "LT: echte Daten freigeben -> 409 (kein Echtbetrieb im lokalen Test)" ($r.Status -eq 409 -and $r.Text.Contains("lokalen")) ("HTTP " + $r.Status + " " + (Kuerzen $r.Text 160))
+    [void](LtSonder "LT: Probedaten entfernen nicht moeglich" "POST" "api/betrieb/probedaten/zaehlen" $null $admin "200 json:moeglich=false T:lokalen" "")
+    [void](LtSonder "LT: Testkonten angeboten" "GET" "api/konten/sammel/uebersicht" $null $admin "200 json:testkonten=true" "")
+    [void](LtSonder "LT: Testkonten ohne Grundplan und Schueler - nichts moeglich" "POST" "api/konten/testkonten" '{"anlegen":true}' $admin "200 json:angelegt=0 json:konflikte=4" "")
+
+    # Grundplan wie vom Desktop (aus Schritt 4) und Pseudo-SchILD-Import von zwei Schuelern der 05A (wie EB-1.ps1 -Teil probe)
+    $r = Anfrage "POST" "api/grundplan/push" $grundplan $desktop
+    Feststellen "LT" "Grundplan vom Desktop angenommen" ($r.Status -eq 200) ("HTTP " + $r.Status + " " + (Kuerzen $r.Text 200))
+    $heuteEcht = (Get-Date).ToString("yyyy-MM-dd", [Globalization.CultureInfo]::InvariantCulture)
+    $zeilen = '{"extId":"TSLTPseudoSchueler01","nachname":"LT-Probe","vorname":"Lea","stufe":"05","klasse":"05A","status":2,"kurse":[]},' +
+      '{"extId":"TSLTPseudoSchueler02","nachname":"LT-Probe","vorname":"Leo","stufe":"05","klasse":"05A","status":2,"kurse":[]}'
+    $kopf = '"akteur":"TS.ps1","schuljahr":' + (J $Schuljahr) + ',"abschnitt":1,"giltAb":' + (J $heuteEcht) +
+      ',"pseudo":true,"plan":"TS-Plan","kennung":"7E57-0001","planSchluessel":["05A","07A","DL1_Q1_L2"],"schueler":[' + $zeilen + ']}'
+    $r = Anfrage "POST" "api/schild/import" ('{"probelauf":true,' + $kopf) $desktop
+    $o = Objekt $r
+    $vorschau = ""
+    if ($r.Status -eq 200 -and $null -ne $o) { $vorschau = [string]$o.vorschau }
+    Feststellen "LT" "Pseudo-SchILD-Vorschau ohne Sperre" ($vorschau -ne "") ("HTTP " + $r.Status + " " + (Kuerzen $r.Text 200))
+    if ($vorschau) {
+      $r = Anfrage "POST" "api/schild/import" ('{"probelauf":false,"vorschau":' + (J $vorschau) + ',"abgaenge":[],' + $kopf) $desktop
+      $o = Objekt $r
+      Feststellen "LT" "Pseudo-SchILD-Import (zwei Schueler der 05A)" ($r.Status -eq 200 -and $null -ne $o -and $o.importiert -eq $true) ("HTTP " + $r.Status + " " + (Kuerzen $r.Text 200))
+    }
+    [void](LtSonder "LT: Testkonten anlegen - jetzt alle vier" "POST" "api/konten/testkonten" '{"anlegen":true}' $admin "200 json:angelegt=4 json:konflikte=0" "")
+    [void](LtSonder "LT: Klassenleitung 05A mit Kuerzel L1" "GET" "api/konten?q=test-klassenleitung" $null $admin "200 alle:konten.zustaendig=05A alle:konten.lehrerKuerzel=L1" "")
+
+    # PB-1a gegen den lokalen Testserver (Betriebsart Probebetrieb, Seeds 404, Desktop-Schnittstelle)
+    $ok = $false
+    try {
+      $global:LASTEXITCODE = 0
+      & $Pb1aDatei -Erwartet Probebetrieb -Adresse $url -PushKey $script:LtSchluessel
+      $ok = ($LASTEXITCODE -eq 0)
+    } catch {
+      Write-Host ("PB-1a (LT) abgebrochen: " + (Innerste $_.Exception)) -ForegroundColor Red
+    }
+    Feststellen "LT" "PB-1a gegen den lokalen Testserver (Probebetrieb)" $ok ""
+
+    # Zuletzt: Schalter "Zweiter Faktor fuer Admins Pflicht" an -> auch das eigene Konto muss ihn einrichten (439)
+    [void](LtSonder "LT: Faktor-Pflicht fuer Admins einschalten" "PUT" "api/einstellungen" (EinstellungKoerper @(,@("Anmeldung.FaktorPflichtAdmin", "true"))) $admin "200" "")
+    [void](LtSonder "LT: Faktor-Pflicht wirkt (api/auth/me meldet einrichten)" "GET" "api/auth/me" $null $admin "200 json:faktorEinrichten=einrichten" "")
+    [void](LtSonder "LT: Faktor-Pflicht - Seite Betrieb gesperrt bis zur Einrichtung" "GET" "api/betrieb/status" $null $admin "403A T:faktorEinrichten" "")
+  } finally {
+    LtBeenden
+    $script:Adresse = $sicher
+  }
+}
+
+# ---------------------------------------------------------------------
 #  Lesender Lauf gegen den Testserver: Anmeldung und Objekte
 # ---------------------------------------------------------------------
 
@@ -1671,8 +1903,15 @@ try {
   if ($TsModus) {
     # =================== lesender Lauf gegen den Testserver ===================
     $h = $Testserver.Trim().TrimEnd("/")
-    if ($h -match '^http://') { throw "Der Testserver nur mit https." }
-    if ($h -notmatch '^https://') { $h = "https://" + $h }
+    # LT: der lokale Testserver dieses Rechners laeuft ohne https (http://localhost:5080) - sonst nur https
+    $lokalerTs = ($h -match '^(http://)?(localhost|127\.0\.0\.1)(:[0-9]{1,5})?$')
+    if ($lokalerTs) {
+      if ($Echtbetrieb) { throw "-Echtbetrieb nicht gegen localhost - der lokale Testserver laeuft immer im Probebetrieb." }
+      if ($h -notmatch '^http://') { $h = "http://" + $h }
+    } else {
+      if ($h -match '^http://') { throw "Der Testserver nur mit https." }
+      if ($h -notmatch '^https://') { $h = "https://" + $h }
+    }
     $script:Adresse = $h
     $script:MinAbstand = 1000
     $wohin = "den Testserver"
@@ -1699,6 +1938,7 @@ try {
       Feststellen "Server" "OpenAPI im Echtbetrieb nicht erreichbar (404)" ($openApi -eq 404) "openapi/v1.json antwortet"
     } else {
       if ($o.probebetrieb -ne $true) { throw "Der Server meldet keinen Probebetrieb - TS laeuft nur gegen den Testserver mit Pseudodaten (Server im Echtbetrieb: -Echtbetrieb, nur Server 2)." }
+      if ($lokalerTs -and $o.lokalerTest -ne $true) { throw "Unter localhost nur gegen den lokalen Testserver (Kennzeichen 'lokaler Test', Testserver starten.cmd)." }
       Write-Host ("Lebenszeichen ok, Probebetrieb, Schule: " + $o.schule.name)
       Feststellen "Server" "OpenAPI im Probebetrieb nicht erreichbar (404)" ($openApi -eq 404) "openapi/v1.json antwortet"
     }
@@ -1745,7 +1985,7 @@ try {
     # =================== lokaler Lauf mit Wegwerf-API ===================
     Write-Host ("TS: Testsammlung der API - Wegwerf-API " + $script:Adresse + " (PowerShell " + $PSVersionTable.PSVersion.ToString() + ")")
 
-    Schritt "1/11 Vorbereitung"
+    Schritt "1/12 Vorbereitung"
     $repo = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
     $csproj = Join-Path $repo "VertretungApi\VertretungApi.csproj"
     if (-not (Test-Path $csproj)) { throw ("Datei fehlt: " + $csproj) }
@@ -1776,7 +2016,7 @@ try {
       }
     }
 
-    Schritt "2/11 Release-Build nach C:\Vertretung\TS\app"
+    Schritt "2/12 Release-Build nach C:\Vertretung\TS\app"
     if ($OhneBuild) {
       Write-Host "uebersprungen (-OhneBuild) - es laeuft der Build aus dem letzten Lauf."
     } else {
@@ -1788,7 +2028,7 @@ try {
     $dll = Join-Path $AppOrdner "VertretungApi.dll"
     if (-not (Test-Path $dll)) { throw ("Kein Build vorhanden: " + $dll + " fehlt (ohne -OhneBuild starten).") }
 
-    Schritt "3/11 Wegwerf-API starten (Entwicklung, Port 5081, C:\Vertretung\TS\ts.db)"
+    Schritt "3/12 Wegwerf-API starten (Entwicklung, Port 5081, C:\Vertretung\TS\ts.db)"
     foreach ($datei in @($DbDatei, ($DbDatei + "-wal"), ($DbDatei + "-shm"), $LogDatei, $LogFehlerDatei)) {
       if (Test-Path $datei) { Remove-Item -Path $datei -Force }
     }
@@ -1837,7 +2077,7 @@ try {
     }
     Write-Host ("bereit (Prozess " + $script:proc.Id + ", Log " + $LogDatei + ")")
 
-    Schritt "4/11 Datenstand aus TS_daten.json"
+    Schritt "4/12 Datenstand aus TS_daten.json"
     $desktop = @{ "X-Api-Key" = $Schluessel }
     # Grundplan + Kalender wie vom Desktop (GrundplanSync.Baue)
     $rt = New-Object System.Collections.Generic.List[string]
@@ -1893,7 +2133,7 @@ try {
     }
     Write-Host "Testkonten angelegt (seed-konten)"
 
-    Schritt "5/11 Anmeldungen"
+    Schritt "5/12 Anmeldungen"
     $liste = New-Object System.Collections.Generic.List[string]
     $angemeldet = New-Object System.Collections.Generic.List[string]
     foreach ($z in $Zugaenge) {
@@ -1923,7 +2163,7 @@ try {
     if ($r.Status -ne 200) { throw ("Elternzugang nicht eingeschaltet: HTTP " + $r.Status + " " + (Auszug $r.Text 200)) }
     Write-Host "Elternzugang eingeschaltet (Plan Sek I und II, Fehlzeiten Sek I, Hausaufgaben Sek I und II, Themen Sek I, Krankmeldung Sek I, Eintraege Sek I: Hinweis)"
 
-    Schritt "6/11 Vollstaendigkeit (/openapi/v1.json)"
+    Schritt "6/12 Vollstaendigkeit (/openapi/v1.json)"
     $r = Anfrage "GET" "openapi/v1.json" $null @{}
     $doc = $null
     try {
@@ -1976,10 +2216,10 @@ try {
       Write-Host ("OK    " + $script:Ops.Count + " Aufrufe, alle mit Rechtezeile; jede Zeile beider Tabellen passt zu einem Aufruf") -ForegroundColor Green
     }
 
-    Schritt "7/11 Tor-Tabelle (TS_rechte.csv)"
+    Schritt "7/12 Tor-Tabelle (TS_rechte.csv)"
     TorTabelle
 
-    Schritt "8/11 PB-1a gegen die Wegwerf-API"
+    Schritt "8/12 PB-1a gegen die Wegwerf-API"
     $script:pb1a = $false
     try {
       $global:LASTEXITCODE = 0
@@ -1993,17 +2233,21 @@ try {
       Write-Host ""
       Write-Host "-NurTor: Objekt-Tabelle und Sonderzustaende uebersprungen." -ForegroundColor Yellow
     } else {
-      Schritt "9/11 Datenstand TS-2 (Konten, Stundenblaetter, Entschuldigung, Meldungen, Elternzugang) und Startpasswort"
+      Schritt "9/12 Datenstand TS-2 (Konten, Stundenblaetter, Entschuldigung, Meldungen, Elternzugang) und Startpasswort"
       Ts2Datenstand
 
-      Schritt "10/11 Objekt-Tabelle (TS_objekte.csv): erst lesend, dann schreibend"
+      Schritt "10/12 Objekt-Tabelle (TS_objekte.csv): erst lesend, dann schreibend"
       if ($Filter) { Write-Host ("nur Zeilen mit '" + $Filter + "'") -ForegroundColor Yellow }
       ObjektTabelle $false
       Write-Host "-- schreibende Zeilen --"
       ObjektTabelle $true
 
-      Schritt "11/11 Sonderzustaende"
+      Schritt "11/12 Sonderzustaende"
       Sonderzustaende
+
+      # LT (437, 439-441): zweite Wegwerf-API als lokaler Testserver (die Entwicklungs-API laeuft weiter)
+      Schritt "12/12 Lokaler Testserver (LT): Production, Probebetrieb, Kennzeichen, Port 5082, C:\Vertretung\TS\lt"
+      LokalerTestTeil
     }
   }
 } catch {
@@ -2012,6 +2256,7 @@ try {
   Write-Host ("ABBRUCH: " + $script:abbruch) -ForegroundColor Red
   if ($null -ne $script:proc -and $script:proc.HasExited) { LogZeigen }
 } finally {
+  LtBeenden   # LT: zweite Wegwerf-API immer beenden (auch mit -Offenlassen)
   if (-not $TsModus) {
     if ($Offenlassen -and $null -ne $script:proc -and -not $script:proc.HasExited) {
       Set-Content -Path (Join-Path $Basis "pushkey.txt") -Value $Schluessel -Encoding ASCII
@@ -2040,7 +2285,7 @@ if (Test-Path $Basis) {
   [IO.File]::WriteAllLines($berichtDatei, $script:Bericht.ToArray(), (New-Object System.Text.UTF8Encoding($false)))
 }
 $teile = New-Object System.Collections.Generic.List[string]
-foreach ($t in @("Server", "Tor", "PB-1a", "Objekte", "Sonder")) {
+foreach ($t in @("Server", "Tor", "PB-1a", "Objekte", "Sonder", "LT")) {
   $a = [int]$script:OkJe[$t]
   $b = [int]$script:FehlJe[$t]
   if ($a + $b -eq 0) { continue }

@@ -93,17 +93,22 @@ public record SammelZeileDto(
     string? Name = null);         // 5.2c-2 (194): Lehrkräfte – Name laut Lehrkraefte.dat
 
 public record SammelErgebnisDto(
-    string Art,
+    string Art,                   // "Lehrer" | "Schueler" | LT: "Test" (Testkonten)
     IReadOnlyList<SammelZeileDto> Zeilen,
     int Neu, int Vorhanden, int Angelegt, int Konflikte,
-    string? Grundplan);           // Lehrkräfte: aus welchem Grundplan
+    string? Grundplan,            // Lehrkräfte: aus welchem Grundplan
+    IReadOnlyList<string>? Hinweise = null);   // LT: Hinweise zu den Testkonten (z. B. Elternzugang aus)
+
+/// <summary>LT (437, F3): Testkonten – anlegen = false: nur Vorschau.</summary>
+public record TestkontenDto(bool Anlegen = false);
 
 public record SammelGruppeDto(string Gruppe, string Art, int Schueler, int MitKonto);   // Art: Klasse | Stufe
 
 public record SammelUebersichtDto(
     int Lehrkraefte, int LehrkraefteMitKonto, string? Grundplan,
     IReadOnlyList<SammelGruppeDto> Gruppen,
-    int Klassenleitungen = 0);        // 5.2c-2: Klassen mit Klassenleitung laut SchILD (Häkchen in der Sammelanlage)
+    int Klassenleitungen = 0,         // 5.2c-2: Klassen mit Klassenleitung laut SchILD (Häkchen in der Sammelanlage)
+    bool Testkonten = false);         // LT (437, F3): Knopf „Testkonten anlegen“ (nur, solange die API Pseudodaten erwartet)
 
 // ---- Phase 5.2c-2 (Entscheidung 192): Vorschläge aus SchILD (Klassenleitung laut Klassen.dat) ----
 

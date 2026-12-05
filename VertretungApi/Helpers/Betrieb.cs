@@ -33,6 +33,13 @@ namespace VertretungApi.Helpers;
 //  Betrieb:Sicherungsordner = Ordner der Sicherungen mit den Vermerk-Dateien (Linux: /var/backups/vertretung).
 //  EB-1a-N (398): Rückgabewert 78 (Konfigurationsfehler) beim Abbruch des Starts wegen der Einstellungen bzw. der Betriebsart –
 //  systemd startet dann nicht neu (RestartPreventExitStatus=78 in vertretung.service); Datenbankfehler bleiben 1 (Neustart).
+//
+//  LT (Entscheidungen 437, 439–441): Kennzeichen „lokaler Test“ – Schalter Betrieb:LokalerTest, gesetzt nur vom Startskript des
+//  Testserver-Pakets für Windows (Stundenplan-Testserver.zip). Die Startprüfung bricht ab, wenn es zusammen mit der Entwicklung,
+//  ohne Probebetrieb (keine Umstellung auf den Echtbetrieb, F4), mit PostgreSQL oder mit einer Adresse außerhalb dieses Rechners
+//  steht (urls, http_ports/https_ports, Kestrel:Endpoints) – ein Server kann es also nicht bekommen. Wirkung: Band und Seite
+//  „Betrieb“ nennen den lokalen Test; der Schalter „Zweiter Faktor für Admins Pflicht“ gilt wie in der Entwicklung (Standard aus,
+//  F2 → 439); Program.cs prüft nach dem Start zusätzlich die tatsächlich gebundenen Adressen.
 // =====================================================================
 
 public static class Betrieb
@@ -83,6 +90,92 @@ public static class Betrieb
 
     /// <summary>EB-1a: Echtbetrieb im engeren Sinn – produktiv und nicht im Probebetrieb (hier gehören echte Daten hin).</summary>
     public static bool Echtbetrieb(bool produktiv) => produktiv && !Probebetrieb;
+
+    // -----------------------------------------------------------------
+    //  LT (437, 439–441): Kennzeichen „lokaler Test“ (Testserver-Paket für Windows)
+    // -----------------------------------------------------------------
+
+    public const string LokalerTestSchluessel = "Betrieb:LokalerTest";
+
+    /// <summary>
+    /// Lokaler Test wirksam: im Probebetrieb mit Betrieb:LokalerTest = true (beim Start gesetzt, nach
+    /// <see cref="ProbebetriebFestlegen"/>). Ob die übrigen Bedingungen stimmen (SQLite, nur dieser Rechner), prüft
+    /// <see cref="Pruefen"/> – mit Fehlern startet die API nicht (außer beim Befehl admin-anlegen, dort nur für Texte).
+    /// </summary>
+    public static bool LokalerTest { get; private set; }
+
+    /// <summary>Beim Start (Program.cs), nach <see cref="ProbebetriebFestlegen"/>.</summary>
+    public static void LokalerTestFestlegen(IConfiguration cfg, bool produktiv)
+        => LokalerTest = produktiv && Probebetrieb && Zugriffsschutz.Schalter(cfg, LokalerTestSchluessel, out _);
+
+    /// <summary>LT: Name der Betriebsart für Menschen (Statusseite) – „Probebetrieb – lokaler Test“ bzw. wie <see cref="Art"/>.
+    /// Maschinen (Desktop, TS) lesen weiter <see cref="Art"/>.</summary>
+    public static string ArtText(bool produktiv) => LokalerTest ? "Probebetrieb – lokaler Test" : Art(produktiv);
+
+    /// <summary>
+    /// LT: Ist die Adresse nur auf diesem Rechner erreichbar? Erlaubt sind „localhost“ und Adressen aus 127.0.0.0/8 bzw. ::1
+    /// (http oder https, mit Port). Alles andere – auch „*“, „+“, 0.0.0.0, [::] und Rechnernamen (Kestrel bindet sie an alle
+    /// Netzwerkkarten) – ist es nicht.
+    /// </summary>
+    public static bool NurDieserRechner(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return false;
+        var u = url.Trim();
+        int s = u.IndexOf("://", StringComparison.Ordinal);
+        if (s <= 0) return false;
+        var schema = u[..s];
+        if (!schema.Equals("http", StringComparison.OrdinalIgnoreCase) && !schema.Equals("https", StringComparison.OrdinalIgnoreCase))
+            return false;
+        var rest = u[(s + 3)..];
+        string host;
+        if (rest.StartsWith('['))
+        {
+            int e = rest.IndexOf(']');
+            if (e < 0) return false;
+            host = rest[1..e];
+        }
+        else
+        {
+            int e = rest.IndexOfAny(new[] { ':', '/' });
+            host = e < 0 ? rest : rest[..e];
+        }
+        if (host.Equals("localhost", StringComparison.OrdinalIgnoreCase)) return true;
+        return IPAddress.TryParse(host, out var ip) && IPAddress.IsLoopback(ip);
+    }
+
+    /// <summary>LT: Fehler der Startprüfung für das Kennzeichen „lokaler Test“ (leer = in Ordnung).</summary>
+    private static void LokalerTestPruefen(IConfiguration cfg, bool produktiv, bool probe, List<string> fehler)
+    {
+        const string k = LokalerTestSchluessel;
+        if (!produktiv)
+        {
+            fehler.Add($"{k} (lokaler Testserver) gibt es nur im Modus Production mit Probebetrieb – zum Entwickeln das " +
+                       "Kennzeichen entfernen.");
+            return;
+        }
+        if (!probe)
+            fehler.Add($"Im lokalen Test gibt es keinen Echtbetrieb: {ProbebetriebSchluessel} muss true sein (lokal nie echte " +
+                       "Daten). Für echte Daten wird ein Server eingerichtet (docs/Server_einrichten_und_betreiben.md).");
+        var provider = cfg["Database:Provider"];
+        if (!string.IsNullOrWhiteSpace(provider) && !provider.Trim().Equals("Sqlite", StringComparison.OrdinalIgnoreCase))
+            fehler.Add($"Der lokale Test läuft nur mit SQLite (Database:Provider = Sqlite, nicht „{provider.Trim()}“) – ein Server " +
+                       $"mit PostgreSQL bekommt das Kennzeichen {k} nicht.");
+        foreach (var url in (cfg["urls"] ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            if (!NurDieserRechner(url))
+                fehler.Add($"Die Adresse „{url}“ ist nicht nur auf diesem Rechner erreichbar – im lokalen Test nur " +
+                           "http://localhost:<Port> bzw. http://127.0.0.1:<Port>.");
+        foreach (var schluessel in new[] { "http_ports", "https_ports" })
+            if (!string.IsNullOrWhiteSpace(cfg[schluessel]))
+                fehler.Add($"{schluessel.ToUpperInvariant()} (Umgebungsvariable ASPNETCORE_{schluessel.ToUpperInvariant()}) bindet an " +
+                           "alle Netzwerkkarten – im lokalen Test nicht erlaubt (Adresse über --urls, z. B. http://localhost:5080).");
+        foreach (var ep in cfg.GetSection("Kestrel:Endpoints").GetChildren())
+        {
+            var url = ep["Url"];
+            if (!NurDieserRechner(url))
+                fehler.Add($"Kestrel:Endpoints:{ep.Key} („{url}“) ist nicht nur auf diesem Rechner erreichbar – im lokalen Test nicht " +
+                           "erlaubt.");
+        }
+    }
 
     // -----------------------------------------------------------------
     //  EB-1a (372, 389 ff.): Angaben für die Statusseite und den Umstellungs-Assistenten (Services/Betriebsstatus.cs)
@@ -241,6 +334,14 @@ public static class Betrieb
             hinweise.Add($"{ProbebetriebSchluessel} ist gesetzt, wirkt aber nur im Echtbetrieb – in der Entwicklung nimmt die " +
                          "API ohnehin nur Pseudodaten an.");
 
+        // LT (437, 440): Kennzeichen „lokaler Test“ – nur true/false; gesetzt nur mit Production, Probebetrieb, SQLite und
+        // Adressen dieses Rechners (sonst startet die API nicht).
+        bool lokal = Zugriffsschutz.Schalter(cfg, LokalerTestSchluessel, out var lokalUngueltig);
+        if (lokalUngueltig)
+            fehler.Add($"{LokalerTestSchluessel} muss true oder false sein.");
+        else if (lokal)
+            LokalerTestPruefen(cfg, produktiv, probe && !probeUngueltig, fehler);
+
         // P4a (Entscheidung 221): Testdatum nur in der Entwicklung – im Echtbetrieb startet der Server damit nicht.
         if (!string.IsNullOrWhiteSpace(cfg[Testdatum.Schluessel]))
         {
@@ -301,7 +402,7 @@ public static class Betrieb
                 }
             }
         }
-        else
+        else if (!lokal)   // LT: Im lokalen Test ist SQLite Pflicht – kein Hinweis
             hinweise.Add("Die Datenbank ist SQLite. Für den Echtbetrieb ist PostgreSQL vorgesehen (Database:Provider = Postgres).");
 
         var hosts = cfg["AllowedHosts"];
@@ -340,7 +441,13 @@ public static class Betrieb
         e.WriteLine("==========================================================================");
         foreach (var f in fehler) e.WriteLine(" - " + f);
         e.WriteLine();
-        if (produktiv)
+        if (cfg != null && Zugriffsschutz.Schalter(cfg, LokalerTestSchluessel, out _))
+        {
+            // LT: Der lokale Testserver startet nur über „Testserver starten.cmd“ – die Schlüssel erzeugt das Startskript.
+            e.WriteLine(" Lokaler Testserver: bitte nur mit „Testserver starten.cmd“ starten (Einstellungen in Server\\daten).");
+            e.WriteLine(" Neu beginnen: Testserver beenden, den Ordner Server\\daten löschen und neu starten.");
+        }
+        else if (produktiv)
         {
             e.WriteLine(" Schlüssel erzeugen (PowerShell):");
             e.WriteLine("   $b = New-Object byte[] 48; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b)");
@@ -358,6 +465,7 @@ public static class Betrieb
     internal static string ArtFuerStartpruefung(IConfiguration? cfg)
     {
         if (cfg == null) return "Echt- bzw. Probebetrieb";
+        if (Zugriffsschutz.Schalter(cfg, LokalerTestSchluessel, out _)) return "lokalen Test";   // LT: „… für den lokalen Test“
         bool probe = Zugriffsschutz.Schalter(cfg, ProbebetriebSchluessel, out var ungueltig);
         return ungueltig ? "Echt- bzw. Probebetrieb" : probe ? "Probebetrieb" : "Echtbetrieb";
     }

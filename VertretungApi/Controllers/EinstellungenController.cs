@@ -147,9 +147,11 @@ public class EinstellungenController : ControllerBase
         switch (d.Schluessel)
         {
             // P6a (226): Pflicht zum zweiten Faktor
+            // LT (439): im lokalen Test wie in der Entwicklung nach dem Schalter
             case K.FaktorPflichtAdmin:
-                return produktiv ? "an – im Echtbetrieb immer (unabhängig von diesem Schalter)"
+                return produktiv && !Betrieb.LokalerTest ? "an – im Echt- und Probebetrieb immer (unabhängig von diesem Schalter)"
                      : K.AlsSchalter(roh, false) ? "an – Admin-Konten ohne zweiten Faktor können nur noch ihn einrichten"
+                     : Betrieb.LokalerTest ? "aus – Admin-Konten kommen auch ohne zweiten Faktor herein (nur im lokalen Test)"
                      : "aus – Admin-Konten kommen auch ohne zweiten Faktor herein (nur Entwicklung)";
             case K.FaktorPflichtLeitung:
             case K.FaktorPflichtLehrkraefte:

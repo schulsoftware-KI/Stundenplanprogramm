@@ -55,6 +55,9 @@ folgen ihm. `vertretung zweig <name>` wechselt nur, wenn der laufende Commit im 
   `vertretung-server-<tag>.tar.gz`, `installieren.sh` (Paketname eingesetzt: `PAKET_VERSION_EINGEBAUT`) und `SHA256SUMS`. Tags mit
   Bindestrich (`v0.9.0-wb.1`) werden **Vorab-Releases**, ohne Bindestrich „latest“ (Schulen). Gibt es den Release schon (im Browser
   angelegt), werden die Anhänge ergänzt.
+- **Windows (LT, 433/437):** Derselbe Workflow (Anzeigename jetzt „Pakete“) baut im Job `windows` auch `Stundenplan-Desktop.zip`
+  und `Stundenplan-Testserver.zip` (self-contained win-x64, `VertretungApi/Betrieb/windows/pakete_bauen.ps1`) und hängt sie an
+  den Release; `SHA256SUMS` enthält dann alle vier Anhänge (`installieren.sh` liest nur die Zeile seines Pakets).
 - **Release anlegen:** `git tag -a v1.0.0 -m "…" <commit>` und `git push origin v1.0.0` – oder im Browser „Releases → Draft a new
   release“ mit neuem Tag (bei einem Vorab-Release „Set as a pre-release“ anhaken). Danach den Lauf unter „Actions“ abwarten
   (≈ 3–5 Min.); erst wenn die Anhänge da sind, zählt der Release für Updates.

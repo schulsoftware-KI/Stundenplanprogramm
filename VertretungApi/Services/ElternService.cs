@@ -42,6 +42,11 @@ namespace VertretungApi.Services;
 //  - Krankmeldung durch Eltern: Services/MeldungService.cs (EintragenAppAsync usw.).
 //  - Ein eingelöster Code bleibt, solange seine Verknüpfung besteht (Auskunft: wer den Zugang ausgegeben hat); abgelaufene
 //    Codes und solche ohne Verknüpfung räumt der Aufräumdienst täglich weg (Services/Aufraeumdienst.cs).
+//
+//  KZ (448–453; Nutzer 05.12.2026): Elterncodes für eine ganze Klasse bzw. Stufe (api/eltern/sammelcodes) – Vorschau mit
+//  Grund je übersprungenem Kind (Abgang, volljährig/Alter unbekannt, Grenze, offener Code, schon ein Elternkonto), dann je
+//  Kind ein Code wie beim einzelnen Code. Klassenleitung bzw. Stufenkoordination nur für ihre Zuständigkeit (Schuljahr von
+//  heute), Admin alle, Sekretariat nur mit „Sekretariat gibt Codes aus“. Kontenprotokoll je Kind („Sammelausgabe …“).
 // =====================================================================
 
 public static class ElternService
@@ -452,6 +457,210 @@ public static class ElternService
             code, gueltigBis, letzterTag, s.Vorname, s.Nachname, klasse ?? s.Stufe, schule.SchuleName, schule.AppName, ersetzt,
             $"Code erzeugt – gültig bis {letzterTag:dd.MM.yyyy}" + (ersetzt ? " (der bisherige Code gilt nicht mehr)." : ".") +
             " Er erscheint nur jetzt: bitte gleich drucken oder kopieren."));
+    }
+
+    // =================================================================
+    //  KZ (448–453): Elterncodes für eine ganze Klasse bzw. Stufe
+    // =================================================================
+
+    /// <summary>Höchstens so viele Kinder je Sammelausgabe (eine Klasse bzw. Stufe).</summary>
+    public const int SammelMax = 500;
+
+    public const string SammelLeitungText =
+        "Elterncodes für eine ganze Klasse bzw. Stufe geben die Klassenleitung bzw. Stufenkoordination (nur für die eigene " +
+        "Klasse bzw. Stufe) und die Verwaltung aus.";
+
+    /// <summary>Letzter gültiger Tag und „gültig bis“ (UTC) eines heute erzeugten Codes – wie beim einzelnen Code.</summary>
+    private static (DateOnly LetzterTag, DateTime GueltigBis) Gueltigkeit(ElternWerte w)
+    {
+        var letzterTag = Ortszeit.Heute.AddDays(w.CodeTage);
+        return (letzterTag, Ortszeit.TagesbeginnUtc(letzterTag.AddDays(1)));
+    }
+
+    /// <summary>
+    /// Darf <paramref name="u"/> Elterncodes für diese Gruppe ausgeben? Admin und Sekretariat (mit Schalter) alle;
+    /// Klassenleitung bzw. Stufenkoordination nur Klassen bzw. Stufen ihrer Zuständigkeit im Schuljahr von heute.
+    /// Liefert die Person für das Schuljahr von heute (für die Prüfung je Kind) bzw. einen Fehler.
+    /// </summary>
+    private static async Task<(KbNutzer? U, KbErgebnis? Fehler)> SammelRechtAsync(AppDbContext db, Schuleinstellungen einst,
+        KbNutzer u)
+    {
+        if (u.Rolle == BenutzerRolle.Sekretariat)
+        {
+            if (!await SekretariatDarfAsync(db, einst)) return (null, new KbErgebnis(403, SekretariatText));
+            return (u, null);
+        }
+        if (!(await einst.ElternAsync(db)).An) return (null, new KbErgebnis(403, AusText));
+        if (u.IstAdmin) return (u, null);
+        var uj = u.FuerSchuljahre(new[] { await JahrVonHeuteAsync(db, einst) });
+        if (!uj.IstKlassenleitungOderKoordination || uj.Zustaendig.Count == 0)
+            return (null, new KbErgebnis(403, SammelLeitungText));
+        return (uj, null);
+    }
+
+    /// <summary>Darf die Person (nach <see cref="SammelRechtAsync"/>) für diese Gruppe Codes ausgeben?</summary>
+    private static bool GruppeErlaubt(KbNutzer u, string gruppe)
+        => u.IstAdmin || u.Rolle == BenutzerRolle.Sekretariat || KlassenbuchService.ZustaendigFuer(u.Zustaendig, new[] { gruppe });
+
+    /// <summary>GET api/eltern/sammelcodes/gruppen: Klassen bzw. Stufen, für die die Person Elterncodes ausgeben darf.</summary>
+    public static async Task<(KbErgebnis E, ElternGruppenDto? Dto)> SammelGruppenAsync(AppDbContext db, Schuleinstellungen einst,
+        KbNutzer u)
+    {
+        var (uj, fehler) = await SammelRechtAsync(db, einst, u);
+        if (fehler != null || uj == null) return (fehler ?? new KbErgebnis(403, SammelLeitungText), null);
+        var w = await einst.ElternAsync(db);
+        var gruppen = (await KontenService.GruppenAsync(db)).Where(g => GruppeErlaubt(uj, g.Gruppe)).ToList();
+        var alleIds = gruppen.SelectMany(g => g.Ids).Distinct().ToList();
+        var mitEltern = (await db.ElternVerknuepfungen.AsNoTracking()
+                .Where(v => alleIds.Contains(v.SchuelerId)).Select(v => v.SchuelerId).ToListAsync())
+            .ToHashSet();
+        var cmp = StringComparer.Create(System.Globalization.CultureInfo.InvariantCulture, true);
+        var liste = gruppen
+            .Select(g => new ElternGruppeDto(g.Gruppe, g.Art, g.Ids.Count, g.Ids.Count(id => !mitEltern.Contains(id))))
+            .OrderBy(g => g.Gruppe, cmp)
+            .ToList();
+        var (letzterTag, _) = Gueltigkeit(w);
+        return (KbErgebnis.Ok, new ElternGruppenDto(liste, w.CodeTage, letzterTag, w.KontenJeKind));
+    }
+
+    /// <summary>Warum ein Kind in der Sammelausgabe keinen Code bekommt – null = bekommt einen.</summary>
+    private static string? SammelGrund(ElternWerte w, Schueler s, int verknuepft, DateOnly? offenBis, ElternSammelDto dto,
+        DateOnly heute)
+    {
+        if (IstAbgang(s)) return "abgegangen";
+        if (Ruht(s, heute))
+            return AlterUnbekannt(s) ? "„volljährig ab“ fehlt (Sek II)" : "volljährig, ohne Zustimmung zum Elternzugang";
+        if (verknuepft >= w.KontenJeKind) return $"schon {verknuepft} von {w.KontenJeKind} Elternkonten";
+        if (offenBis is DateOnly bis && !dto.OffeneErsetzen) return $"offener Code (gültig bis {bis:dd.MM.yyyy})";
+        if (verknuepft > 0 && !dto.FreienPlatz)
+            return verknuepft == 1 ? "hat schon ein Elternkonto" : $"hat schon {verknuepft} Elternkonten";
+        return null;
+    }
+
+    public sealed record SammelErgebnis(KbErgebnis Ergebnis, ElternSammelErgebnisDto? Dto);
+
+    /// <summary>
+    /// POST api/eltern/sammelcodes: Vorschau bzw. Erzeugen (448–453). Beim Erzeugen rechnet die API neu und erzeugt nur für
+    /// Kinder, die jetzt noch einen Code bekämen (und in <see cref="ElternSammelDto.Nur"/> stehen). Je Kind ein Code wie
+    /// beim einzelnen Code (ein offener je Kind, ersetzt einen offenen), Kontenprotokoll je Kind ohne Code. Die Codes
+    /// stehen nur in dieser Antwort.
+    /// </summary>
+    public static async Task<SammelErgebnis> SammelAsync(AppDbContext db, Schuleinstellungen einst, string jwtKey, KbNutzer u,
+        ElternSammelDto dto)
+    {
+        var (uj, fehler) = await SammelRechtAsync(db, einst, u);
+        if (fehler != null || uj == null) return new SammelErgebnis(fehler ?? new KbErgebnis(403, SammelLeitungText), null);
+        var w = await einst.ElternAsync(db);
+        if (!w.An) return new SammelErgebnis(new KbErgebnis(403, AusText), null);
+
+        var gruppe = (dto.Gruppe ?? "").Trim().ToUpperInvariant();
+        if (gruppe.Length == 0) return new SammelErgebnis(new KbErgebnis(400, "Bitte eine Klasse oder Stufe wählen."), null);
+        if (!GruppeErlaubt(uj, gruppe))
+            return new SammelErgebnis(new KbErgebnis(403,
+                $"Für {gruppe} bist du nicht zuständig (zuständig: {string.Join(", ", uj.Zustaendig)})."), null);
+        var g = (await KontenService.GruppenAsync(db))
+            .FirstOrDefault(x => string.Equals(x.Gruppe, gruppe, StringComparison.OrdinalIgnoreCase));
+        if (g == null)
+            return new SammelErgebnis(new KbErgebnis(404, $"Die Klasse bzw. Stufe „{gruppe}“ gibt es heute nicht (keine Schüler)."), null);
+        if (g.Ids.Count > SammelMax)
+            return new SammelErgebnis(new KbErgebnis(400, $"Zu viele Schüler auf einmal ({g.Ids.Count}, höchstens {SammelMax})."), null);
+
+        var ids = g.Ids;
+        var schueler = await db.Schueler.AsNoTracking().Where(x => ids.Contains(x.Id)).ToListAsync();
+        var info = await KontenService.SchuelerInfoAsync(db, ids);
+        var verknuepft = (await db.ElternVerknuepfungen.AsNoTracking()
+                .Where(v => ids.Contains(v.SchuelerId)).Select(v => v.SchuelerId).ToListAsync())
+            .GroupBy(x => x).ToDictionary(x => x.Key, x => x.Count());
+        var jetzt = DateTime.UtcNow;
+        var offen = (await db.ElternCodes.AsNoTracking()
+                .Where(c => ids.Contains(c.SchuelerId) && c.EingeloestAm == null && c.GueltigBis > jetzt)
+                .Select(c => new { c.SchuelerId, c.GueltigBis }).ToListAsync())
+            .GroupBy(c => c.SchuelerId)
+            .ToDictionary(x => x.Key, x => Ortszeit.TagAusUtc(x.Max(c => c.GueltigBis).AddMinutes(-1)));
+        var heute = KlassenbuchService.Heute();
+        var nur = dto.Nur == null ? null : new HashSet<int>(dto.Nur);
+        bool pruefeLeitung = !uj.IstAdmin && uj.Rolle != BenutzerRolle.Sekretariat;
+        var cmp = StringComparer.Create(System.Globalization.CultureInfo.InvariantCulture, true);
+
+        var zeilen = new List<ElternSammelZeileDto>();
+        var neu = new List<(Schueler S, string? Klasse, int Zeile, bool Ersetzt)>();
+        foreach (var s in schueler.OrderBy(x => x.Nachname, cmp).ThenBy(x => x.Vorname, cmp).ThenBy(x => x.Id))
+        {
+            string? klasse = info.TryGetValue(s.Id, out var si) ? si.Klasse ?? si.Stufe : s.Stufe;
+            // Wie beim einzelnen Code: Leitung des Kindes (Klasse bzw. Stufe von heute) – sonst gar nicht in der Liste.
+            if (pruefeLeitung && !FehlzeitenService.IstLeitungFuer(uj, info.TryGetValue(s.Id, out var sk) ? sk.Klasse : null, s.Stufe))
+                continue;
+            int n = verknuepft.TryGetValue(s.Id, out var vz) ? vz : 0;
+            DateOnly? offenBis = offen.TryGetValue(s.Id, out var ob) ? ob : null;
+            string? grund = SammelGrund(w, s, n, offenBis, dto, heute);
+            string status = grund == null ? "code" : "uebersprungen";
+            if (grund == null && dto.Erzeugen && nur != null && !nur.Contains(s.Id))
+            {
+                status = "uebersprungen";
+                grund = "nicht ausgewählt";
+            }
+            zeilen.Add(new ElternSammelZeileDto(s.Id, s.Vorname, s.Nachname, klasse, n, offenBis, status, grund));
+            if (status == "code") neu.Add((s, klasse, zeilen.Count - 1, offenBis != null));
+        }
+
+        var (letzterTag, gueltigBis) = Gueltigkeit(w);
+        var schule = await einst.LesenAsync(db);
+        int erzeugt = 0;
+        string? meldung = null;
+        if (dto.Erzeugen)
+        {
+            if (neu.Count == 0)
+                return new SammelErgebnis(new KbErgebnis(409, "Für kein Kind dieser Auswahl kann jetzt ein Code erzeugt werden " +
+                                                              "(siehe Vorschau)."), null);
+            // Ein offener Code je Kind (356): alte, nicht eingelöste Codes dieser Kinder löschen.
+            var neuIds = neu.Select(x => x.S.Id).ToList();
+            db.ElternCodes.RemoveRange(await db.ElternCodes
+                .Where(c => neuIds.Contains(c.SchuelerId) && c.EingeloestAm == null).ToListAsync());
+            string akteur = string.IsNullOrWhiteSpace(u.Name) ? "System" : u.Name;
+            foreach (var (s, klasse, zeile, ersetzt) in neu)
+            {
+                string code = NeuerCode();
+                db.ElternCodes.Add(new ElternCode
+                {
+                    SchuelerId = s.Id,
+                    CodeHash = CodePruefsumme(jwtKey, CodeNormalisieren(code)!),
+                    ErstelltVon = u.Name,
+                    ErstelltAm = DateTime.UtcNow,
+                    GueltigBis = gueltigBis,
+                    IstPseudo = s.IstPseudo,
+                });
+                db.KontoProtokolle.Add(new KontoProtokoll
+                {
+                    Zeit = DateTime.UtcNow,
+                    Akteur = akteur,
+                    Aktion = KontenService.Aktion.ElternCode,
+                    KontoId = null,
+                    Konto = "(Elternzugang)",
+                    Details = $"Sammelausgabe {gruppe}; Schüler-Id {s.Id} ({klasse ?? s.Stufe}), gültig bis {letzterTag:dd.MM.yyyy}" +
+                              (ersetzt ? ", alter Code ungültig" : ""),
+                });
+                zeilen[zeile] = zeilen[zeile] with
+                {
+                    Status = "erzeugt", Code = code, Grund = ersetzt ? "bisheriger Code gilt nicht mehr" : null
+                };
+            }
+            await db.SaveChangesAsync();
+            erzeugt = neu.Count;
+            meldung = $"{erzeugt} {(erzeugt == 1 ? "Code" : "Codes")} erzeugt – gültig bis {letzterTag:dd.MM.yyyy}. " +
+                      "Sie erscheinen nur jetzt: bitte gleich drucken.";
+        }
+
+        return new SammelErgebnis(KbErgebnis.Ok, new ElternSammelErgebnisDto(
+            g.Gruppe, zeilen,
+            Codes: zeilen.Count(z => z.Status is "code" or "erzeugt"),
+            Uebersprungen: zeilen.Count(z => z.Status == "uebersprungen"),
+            Erzeugt: erzeugt,
+            Hoechstens: w.KontenJeKind,
+            CodeTage: w.CodeTage,
+            LetzterTag: letzterTag,
+            Schule: schule.SchuleName,
+            App: schule.AppName,
+            Meldung: meldung));
     }
 
     /// <summary>Verknüpfung, die <paramref name="u"/> verwalten darf (Leitung des Kindes, Admin) – sonst Fehler.</summary>

@@ -209,3 +209,18 @@ POST;api/eltern/kind/{kind_stufe}/meldungen;{"vonDatum":"{heute}","vonStunde":nu
 POST;api/eltern/kind/{kind_fremd}/meldungen;{"vonDatum":"{heute}","vonStunde":null,"bisDatum":"{heute}"};-;-;-;-;-;-;-;-;-;404;lokal;;fremdes Kind
 DELETE;api/eltern/kind/{kind}/meldungen/{meldung_kind};;403;403;403;403;403;403;403;403;403;403A;lokal;;Meldung der Schule nicht zuruecknehmen (nur eigene)
 DELETE;api/eltern/kind/{kind_fremd}/meldungen/{meldung_fremd};;-;-;-;-;-;-;-;-;-;404;lokal;;Meldung eines fremden Kindes
+# --- K. KZ (447, 448): Sammelanlage fuer KL/SK und Elterncodes fuer eine ganze Klasse bzw. Stufe. KL (kl05A) nur 05A, SK (koQ1)
+#     nur Q1, Admin alle; Sekretariat erreicht api/konten nicht (403) und api/eltern/sammelcodes nur mit "Sekretariat gibt Codes
+#     aus" (Standard aus -> 403A). Vorschau (anlegen bzw. erzeugen false) aendert nichts; "nur":[] -> keiner gewaehlt -> 409.
+#     Erzeugen: SK fuer {stufe} (Q1) - Codes nur in der Antwort, im Kontenprotokoll "Sammelausgabe" ohne Code.
+GET;api/konten/sammel/uebersicht;;200 T:"gruppe":"{klasse}" T:"gruppe":"{klasse_fremd}";403;200 anzahl:gruppen=1 T:"gruppe":"{klasse}" json:lehrkraefte=0 json:testkonten=false;200 T:"gruppe":"{stufe}" !T:"gruppe":"{klasse}";403;403;403;403;403;403;lokal;;Uebersicht der Sammelanlage: KL/SK nur ihre Klasse bzw. Stufe, ohne Lehrkraefte
+GET;api/eltern/sammelcodes/gruppen;;200 T:"gruppe":"{klasse}" T:"gruppe":"{klasse_fremd}";403;200 anzahl:gruppen=1 T:"gruppe":"{klasse}";200 T:"gruppe":"{stufe}" !T:"gruppe":"{klasse}";403;403;403;403;403A;403;lokal;;Klassen bzw. Stufen fuer Elterncodes: KL/SK nur ihre - Sekretariat ohne Schalter nicht
+POST;api/konten/sammel;{"art":"Schueler","gruppen":["{klasse}"],"nur":null,"anlegen":false};200 json:art=Schueler json:angelegt=0;403;200 json:art=Schueler json:angelegt=0;403A;403;403;403;403;403;403;lokal;;Vorschau Schuelerkonten der Klasse: Admin und KL der Klasse - nicht SK
+POST;api/konten/sammel;{"art":"Schueler","gruppen":["{klasse_fremd}"],"nur":null,"anlegen":false};-;403;403A;403A;403;403;403;403;403;403;lokal;;fremde Klasse: weder KL noch SK
+POST;api/konten/sammel;{"art":"Schueler","gruppen":["{stufe}"],"nur":null,"anlegen":false};-;403;403A;200 json:art=Schueler json:angelegt=0;403;403;403;403;403;403;lokal;;Stufe: nur SK der Stufe
+POST;api/konten/sammel;{"art":"Lehrer","gruppen":null,"nur":null,"anlegen":false};200 json:art=Lehrer json:angelegt=0;403;403A;403A;403;403;403;403;403;403;lokal;;Konten fuer Lehrkraefte legt nur der Admin an
+POST;api/eltern/sammelcodes;{"gruppe":"{klasse}"};200 json:gruppe={klasse} json:erzeugt=0 T:Elternkonto" !T:"status":"erzeugt";403;200 json:gruppe={klasse} json:erzeugt=0 T:Elternkonto";403A;403;403;403;403;403A;403;lokal;;Vorschau Elterncodes der Klasse: das Kind von s05A hat schon ein Elternkonto (uebersprungen) - nicht SK, Sekretariat ohne Schalter nicht
+POST;api/eltern/sammelcodes;{"gruppe":"{klasse_fremd}"};-;403;403A;403A;403;403;403;403;403A;403;lokal;;fremde Klasse
+POST;api/eltern/sammelcodes;{"gruppe":"{stufe}"};-;403;403A;200 json:gruppe={stufe} T:Elternzugang" T:Elternkonto";403;403;403;403;403A;403;lokal;;Stufe: nur SK - Volljaehrige ohne Zustimmung und das Kind von sQ1 (schon ein Elternkonto) uebersprungen
+POST;api/eltern/sammelcodes;{"gruppe":"{klasse}","nur":[],"erzeugen":true};409;403;409;403A;403;403;403;403;403A;403;lokal;;Erzeugen ohne gewaehltes Kind -> 409, nichts erzeugt
+POST;api/eltern/sammelcodes;{"gruppe":"{stufe}","erzeugen":true};-;-;-;200 json:gruppe={stufe} T:"status":"erzeugt" T:"code":";-;-;-;-;-;-;lokal;;SK erzeugt Codes fuer die Q1 (nur in dieser Antwort; das Kind von sQ1 und Volljaehrige ohne Zustimmung nicht) - nicht 07A, dort prueft der Sonderzustand ersetzt=false

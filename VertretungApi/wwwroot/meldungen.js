@@ -11,6 +11,8 @@
 //    neue oben, je Meldung „Gesehen“, „Als Entschuldigung übernehmen…“, „Zurücknehmen“, Abgleich mit dem Klassenbuch;
 //    „Meldung eintragen…“ (Dialog #mlDialog – dasselbe Formular, Auswahl aus der Klasse) auch im Schülerdetail.
 //  - Stundenblatt: „abgemeldet (…)“ und Vorbelegung „fehlt“ – in klassenbuch.js.
+//  - KZ (448): Abschnitt „Elternzugang“ unter „Heute eingetragen“ – „Elterncodes für eine Klasse …“ (Dialog in eltern.js),
+//    nur mit „Sekretariat gibt Codes aus“ (rechte.elternCodes).
 //  - P7b-1 (358): Im Formular des Sekretariats „Code für Eltern…“, wenn der Admin es erlaubt (rechte.elternCodes) – Dialog
 //    aus eltern.js.
 //
@@ -79,6 +81,7 @@ function skLeeren() {
   el("skSucheBox").hidden = false;
   el("skAus").hidden = true;
   el("skBereich").hidden = true;
+  el("skElternBox").hidden = true;   // KZ
   fehlerIn("skFehler", "");
 }
 
@@ -97,6 +100,7 @@ async function skLaden(neu) {
     el("skBereich").hidden = false;
     skKlassenFuellen();
     skRegelZeigen();
+    el("skElternBox").hidden = !r.elternCodes;   // KZ (448): Elterncodes für eine Klasse – nur mit Schalter
     await skHeuteLaden(nr);
     if (neu) setTimeout(() => { try { el("skSuche").focus({ preventScroll: true }); } catch { /* egal */ } }, 0);
   } catch (f) {
@@ -476,6 +480,7 @@ function mlDialogZu() {
 
 function meldungenInit() {
   el("skSuche").addEventListener("input", () => skSucheStarten());
+  el("skElternSammel").addEventListener("click", () => ecOeffnen());   // KZ (448), Dialog in eltern.js
   el("skSuche").addEventListener("keydown", (e) => {
     if (e.key === "Enter") { e.preventDefault(); skSucheStarten(true); }
     else if (e.key === "ArrowDown") {

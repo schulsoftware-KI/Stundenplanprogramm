@@ -6,7 +6,7 @@
 //    Anfragen mit Anmeldung (Authorization) landen nie im Cache.
 //  Neue Version = neuer Cache-Name; alte Caches werden beim Aktivieren gelöscht.
 
-const CACHE = "stundenplan-shell-v38";   // R1 (Vertretungseditor); v37: LT (Band „Lokaler Test“, Testkonten; v35: EB-1a-N, v34: EB-1a, v33: P7b-2, v32: P7b-1)
+const CACHE = "stundenplan-shell-v39";   // KZ (Sammelanlage KL/SK, Elterncodes je Klasse); v38: R1 (Vertretungseditor); v37: LT (Band „Lokaler Test“, Testkonten; v35: EB-1a-N, v34: EB-1a, v33: P7b-2, v32: P7b-1)
 const SHELL = [
   "./",
   "index.html",

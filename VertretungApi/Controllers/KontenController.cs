@@ -21,6 +21,8 @@ namespace VertretungApi.Controllers;
 //    GET    api/konten/{id}                 – ein Konto
 //    POST   api/konten/{id}/passwort        – Passwort zurücksetzen -> Startpasswort (einmalig)
 //    POST   api/konten/{id}/sperren | entsperren
+//    GET    api/konten/sammel/uebersicht    – KZ (447): auch Klassenleitung/Stufenkoordination (nur ihre Klassen/Stufen)
+//    POST   api/konten/sammel               – KZ (447): ebenso, nur Schülerkonten ihrer Zuständigkeit
 //  nur Admin:
 //    POST   api/konten                      – Konto anlegen -> Startpasswort (einmalig)
 //    PUT    api/konten/{id}                 – Benutzername/Rolle/Kürzel/Zuständigkeit/Schüler ändern
@@ -28,7 +30,7 @@ namespace VertretungApi.Controllers;
 //    DELETE api/konten/{id}
 //    GET    api/konten/protokoll?konto=&limit=
 //    GET    api/konten/sammel/uebersicht    – Lehrkräfte, Klassen/Stufen mit Konto-Zahlen
-//    POST   api/konten/sammel               – Sammelanlage (Vorschau bzw. Anlegen)
+//    POST   api/konten/sammel               – Sammelanlage (Vorschau bzw. Anlegen; Lehrkräfte nur Admin)
 //    GET    api/konten/schild-vorschlaege   – 5.2c-2 (192): Vorschläge aus SchILD (Klassenleitung laut Klassen.dat)
 //    POST   api/konten/schild-vorschlaege   – gewählte Vorschläge übernehmen (nur per Knopf, Kontenprotokoll)
 //    POST   api/konten/{id}/zweiter-faktor/zuruecksetzen – P6a (227): zweiten Faktor eines anderen Kontos zurücksetzen
@@ -431,42 +433,34 @@ public class KontenController : ControllerBase
     }
 
     // -----------------------------------------------------------------
-    //  Sammelanlage (Admin)
+    //  Sammelanlage (Admin; KZ 447: Klassenleitung/Stufenkoordination nur Schüler ihrer Zuständigkeit)
     // -----------------------------------------------------------------
 
-    [Authorize(Roles = Rollen.Admin)]
+    /// <summary>
+    /// Übersicht der Sammelanlage. KZ (447): Klassenleitung bzw. Stufenkoordination bekommen nur die Klassen bzw. Stufen
+    /// ihrer Zuständigkeit (aktuelles Schuljahr) und keine Angaben zu Lehrkräften, Klassenleitungen und Testkonten.
+    /// </summary>
     [HttpGet("sammel/uebersicht")]
     public async Task<IActionResult> SammelUebersicht()
     {
-        var auswahl = await WochenplanService.AuswahlAsync(_db, Heute());
-        var kuerzelMitKonto = await PersonalKuerzelAsync();
-
-        var inKlasse = await _db.Zugehoerigkeiten
-            .Where(z => z.Lerngruppe!.Typ == LerngruppeTyp.Klasse)
-            .GueltigAm(Heute())                              // Phase 5.2b-1: Klasse von heute
-            .Select(z => new { Gruppe = z.Lerngruppe!.Bezeichnung, z.SchuelerId })
-            .ToListAsync();
-        var mitKlasse = inKlasse.Select(x => x.SchuelerId).ToHashSet();
-        // Phase 5.2b-1: Abgänge (Status „abgang“) zählen nicht mehr.
-        var ohneKlasse = (await _db.Schueler.Where(s => s.Status == null || s.Status != "abgang")
-                .Select(s => new { s.Id, s.Stufe }).ToListAsync())
-            .Where(s => !mitKlasse.Contains(s.Id) && !string.IsNullOrWhiteSpace(s.Stufe))
-            .Select(s => new { Gruppe = s.Stufe.Trim().ToUpperInvariant(), SchuelerId = s.Id });
         var mitKonto = (await _db.Benutzer
                 .Where(b => b.Rolle == BenutzerRolle.Schueler && b.SchuelerId != null)
                 .Select(b => b.SchuelerId!.Value).ToListAsync())
             .ToHashSet();
-
-        var gruppen = inKlasse.GroupBy(x => x.Gruppe, Cmp).Select(g => (g, "Klasse"))
-            .Concat(ohneKlasse.GroupBy(x => x.Gruppe, Cmp).Select(g => (g, "Stufe")))
-            .Select(t =>
-            {
-                var ids = t.g.Select(x => x.SchuelerId).Distinct().ToList();
-                return new SammelGruppeDto(t.g.Key, t.Item2, ids.Count, ids.Count(mitKonto.Contains));
-            })
+        var alle = await KontenService.GruppenAsync(_db);
+        if (!IstAdmin)
+        {
+            var zust = await MeineZustaendigkeit();
+            alle = alle.Where(g => KlassenbuchService.ZustaendigFuer(zust, new[] { g.Gruppe })).ToList();
+        }
+        var gruppen = alle
+            .Select(g => new SammelGruppeDto(g.Gruppe, g.Art, g.Ids.Count, g.Ids.Count(mitKonto.Contains)))
             .OrderBy(g => g.Gruppe, Cmp)
             .ToList();
+        if (!IstAdmin) return Ok(new SammelUebersichtDto(0, 0, null, gruppen));
 
+        var auswahl = await WochenplanService.AuswahlAsync(_db, Heute());
+        var kuerzelMitKonto = await PersonalKuerzelAsync();
         return Ok(new SammelUebersichtDto(
             auswahl.Lehrer.Count, auswahl.Lehrer.Count(kuerzelMitKonto.Contains), auswahl.Grundplan, gruppen,
             Klassenleitungen: (await KlassenleitungenAsync()).Klassen.Count,
@@ -478,14 +472,18 @@ public class KontenController : ControllerBase
     /// werden übersprungen. Startpasswörter stehen nur in der Antwort des Anlegens. Seit 5.2c-2: Lehrkräfte mit Name laut
     /// Lehrkraefte.dat; mit KlassenleitungEintragen bekommen neue Konten der Klassenleitung laut SchILD gleich die Rolle
     /// Klassenleitung und ihre Klasse(n) (192).
+    /// KZ (447): Klassenleitung bzw. Stufenkoordination legen nur Schülerkonten an – nur für Klassen bzw. Stufen ihrer
+    /// Zuständigkeit (sonst 403 mit Text) und nur für Schüler, deren Konten sie danach auch verwalten.
     /// </summary>
-    [Authorize(Roles = Rollen.Admin)]
     [HttpPost("sammel")]
     public async Task<IActionResult> Sammel([FromBody] SammelDto dto)
     {
         bool lehrer = string.Equals(dto.Art, "Lehrer", StringComparison.OrdinalIgnoreCase);
         bool schueler = string.Equals(dto.Art, "Schueler", StringComparison.OrdinalIgnoreCase);
         if (!lehrer && !schueler) return BadRequest(new { fehler = "Art muss „Lehrer“ oder „Schueler“ sein." });
+        if (!IstAdmin && lehrer)
+            return StatusCode(StatusCodes.Status403Forbidden,
+                new { fehler = "Konten für Lehrkräfte legt die Verwaltung an. Du kannst Schülerkonten deiner Klasse bzw. Stufe anlegen." });
 
         var nur = dto.Nur == null ? null
             : new HashSet<string>(dto.Nur.Select(x => (x ?? "").Trim()), StringComparer.OrdinalIgnoreCase);
@@ -560,7 +558,23 @@ public class KontenController : ControllerBase
                 .Select(g => (g ?? "").Trim().ToUpperInvariant()).Where(g => g.Length > 0).Distinct().ToList();
             if (gruppen.Count == 0) return BadRequest(new { fehler = "Bitte mindestens eine Klasse oder Stufe wählen." });
 
-            var ids = (await KontenService.SchuelerIdsAsync(_db, gruppen)).ToList();
+            var gefunden = await KontenService.SchuelerIdsAsync(_db, gruppen);
+            if (!IstAdmin)
+            {
+                // KZ (447): nur die eigene Klasse bzw. Stufe – und nur Schüler, deren Konten die Person danach verwaltet.
+                var zust = await MeineZustaendigkeit();
+                var fremd = gruppen.Where(g => !KlassenbuchService.ZustaendigFuer(zust, new[] { g })).ToList();
+                if (fremd.Count > 0)
+                    return StatusCode(StatusCodes.Status403Forbidden, new
+                    {
+                        fehler = zust.Count == 0
+                            ? "Deinem Konto ist für dieses Schuljahr keine Klasse bzw. Stufe zugeordnet. Bitte wende dich an die Verwaltung."
+                            : $"Für {string.Join(", ", fremd)} bist du nicht zuständig (zuständig: {string.Join(", ", zust)})."
+                    });
+                var sichtbar = await SichtbareSchuelerIds() ?? new HashSet<int>();
+                gefunden.IntersectWith(sichtbar);
+            }
+            var ids = gefunden.ToList();
             var liste = await _db.Schueler.AsNoTracking().Where(s => ids.Contains(s.Id))
                 .Select(s => new { s.Id, s.Vorname, s.Nachname, s.Stufe }).ToListAsync();
             var info = await KontenService.SchuelerInfoAsync(_db, ids);

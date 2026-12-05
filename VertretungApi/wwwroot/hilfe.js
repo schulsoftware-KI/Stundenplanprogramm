@@ -414,7 +414,9 @@ const HI_THEMEN = [
       "Du siehst nur Name und Klasse – keine Pläne, keine Fehlzeiten. Wer wann gesucht hat, kann die Schule nachvollziehen.",
       { nur: "sekEltern", teile: ["**Code für Eltern …** (im Formular nach dem Antippen eines Namens): Die Schule lässt " +
         "dich auch Codes für den Elternzugang ausgeben – nur an Sorgeberechtigte. Du siehst dabei nur, wie viele " +
-        "Elternkonten schon verknüpft sind (siehe „Elternzugang (Codes)“ bei der Klassenleitung)."] },
+        "Elternkonten schon verknüpft sind (siehe „Elternzugang (Codes)“ bei der Klassenleitung). Für eine ganze Klasse bzw. " +
+        "Stufe: unten **„Elterncodes für eine Klasse …“** – Vorschau, „Codes erzeugen“, dann die Zettel drucken (vier je " +
+        "A4-Seite)."] },
     ],
   },
   // ---- Für Lehrkräfte ----
@@ -578,6 +580,21 @@ const HI_THEMEN = [
         "**Passwort zurücksetzen**: neues Startpasswort für ein verknüpftes Elternkonto (nur einmal sichtbar).",
         "**Trennen**: Das Konto sieht dieses Kind nicht mehr (z. B. bei geändertem Sorgerecht). Das Konto selbst bleibt.",
       ] },
+      // KZ (448–453)
+      { zwischen: "Codes für die ganze Klasse" },
+      "Konten → **„Elterncodes für die Klasse …“** (als Admin: „… für eine Klasse …“): Klasse bzw. Stufe wählen – die " +
+        "Vorschau zeigt, welche Kinder einen Code bekommen und warum andere übersprungen werden (abgegangen, volljährig " +
+        "ohne Zustimmung, Elternkonten voll, offener Code, schon ein Elternkonto).",
+      { liste: [
+        "**„Offene Codes ersetzen“**: Kinder mit einem noch gültigen Code bekommen einen neuen – der alte gilt dann nicht mehr.",
+        "**„Auch Kinder, die schon ein Elternkonto haben“**: z. B. für den zweiten Elternteil (solange ein Platz frei ist).",
+        "**„Codes erzeugen“** (Nochmal tippen), dann **„Zettel drucken“**: vier Zettel je A4-Seite zum Ausschneiden – im " +
+          "Druckdialog geht auch „Als PDF speichern“. Die Codes stehen nur, solange der Dialog offen ist.",
+        "Wie lange ein Code gilt, steht im Dialog; eine längere Gültigkeit (z. B. für einen Elternabend) stellt der Admin " +
+          "unter Einstellungen → Eltern ein.",
+      ] },
+      "Neue Schülerkonten und Elterncodes zusammen: Reiter **„Sammelanlage“** → Häkchen „Elterncodes gleich mit erzeugen“ " +
+        "→ danach **„Blätter drucken“**: je Kind eine Seite, oben der Schülerzugang, unten der Elterncode.",
       "Was Eltern sehen (Plan, Fehlzeiten, Hausaufgaben, Themen, Einträge, Krank melden), schaltet der Admin in den " +
         "Einstellungen je Sek I und Sek II.",
       "Ab **„volljährig ab“** ruht der Elternzugang – außer die Schülerin bzw. der Schüler erlaubt ihn im Schülerkonto " +
@@ -631,6 +648,11 @@ const HI_THEMEN = [
       "Kontomenü → „Schülerpasswörter“: Hier setzt du das Passwort eines Schülerkontos deiner Klasse bzw. Stufe zurück.",
       "Das **Startpasswort erscheint nur einmal** – gleich notieren oder den Zugangszettel drucken.",
       "Außerdem kannst du Konten sperren und wieder entsperren.",
+      // KZ (447)
+      "Reiter **„Sammelanlage“**: fehlende Schülerkonten deiner Klasse bzw. Stufe auf einmal anlegen – Klasse anhaken, " +
+        "„Vorschau“, „Konten anlegen“. Danach gleich die **Zugangszettel drucken** oder als CSV speichern; die Startpasswörter " +
+        "sind nach dem Schließen weg. Mit dem Häkchen „Elterncodes gleich mit erzeugen“ entsteht je Kind ein Blatt mit " +
+        "Schülerzugang und Elterncode (siehe „Elternzugang (Codes)“).",
       "Der Filter **„Laut SchILD aktiv, gesperrt“** zeigt Konten, die nach einem Abgang gesperrt wurden, obwohl die " +
         "Schülerin bzw. der Schüler laut SchILD wieder da ist (Wiedereintritt). Passt das, „Entsperren“.",
       "Deine Zuständigkeit gilt für **ein Schuljahr**. Nach dem Wechsel ins neue Schuljahr bleibt die Liste leer, bis die " +
@@ -657,7 +679,12 @@ const HI_THEMEN = [
       "**Auskunft (Art. 15) …** im Konto: PDF mit allen gespeicherten Daten – beim Schülerkonto über die Schülerin bzw. den " +
         "Schüler, bei Personalkonten kompakt (siehe „Auskunft nach Art. 15“).",
       "**Sammelanlage:** Lehrkräfte aus dem Grundplan bzw. Schüler je Klasse oder Stufe. Danach die Zugangszettel " +
-        "drucken oder als CSV speichern, bevor du die Liste schließt – die Startpasswörter sind danach weg.",
+        "drucken oder als CSV speichern, bevor du die Liste schließt – die Startpasswörter sind danach weg. Klassenleitung " +
+        "und Stufenkoordination legen hier auch selbst Schülerkonten ihrer Klasse bzw. Stufe an. Bei Schülern mit dem " +
+        "Häkchen „Elterncodes gleich mit erzeugen“: je Kind ein Blatt mit Schülerzugang und Elterncode.",
+      // KZ (448)
+      "**Elterncodes für eine Klasse …** (über der Kontenliste, nur mit Elternzugang): Codes für alle Kinder einer Klasse bzw. " +
+        "Stufe auf einmal, vier Zettel je A4-Seite (siehe „Elternzugang (Codes)“).",
       // LT (437, F3)
       "**Testkonten anlegen** (Sammelanlage, nur im Probebetrieb): je ein Konto für eine Lehrkraft, eine Klassenleitung, eine " +
         "Schülerin bzw. einen Schüler und die Eltern (test-lehrkraft, test-klassenleitung, test-schueler, test-eltern) – Kürzel " +

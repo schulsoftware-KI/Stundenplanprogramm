@@ -74,7 +74,8 @@ folgen ihm. `vertretung zweig <name>` wechselt nur, wenn der laufende Commit im 
 - **Andere Quelle** (`bash installieren.sh --paketquelle https://…`, steht dann in `/etc/vertretung/paketquelle`): dieselbe Ordnung
   `<quelle>/<tag>/vertretung-server-<tag>.tar.gz` und `<quelle>/<tag>/SHA256SUMS`, dazu `<quelle>/stabil.txt` bzw. `vorab.txt` mit
   dem Namen des neuesten Pakets. Ohne Datei gilt `https://github.com/schulsoftware-KI/Stundenplanprogramm/releases/download`.
-- **Folgt (P9):** Signatur der Pakete, Desktop-Paket.
+- **Windows-Pakete** (seit LT): `Stundenplan-Desktop.zip` und `Stundenplan-Testserver.zip` hängen am selben Release (Job `windows`, `pakete_bauen.ps1`).
+- **Folgt (P9):** Signatur der Pakete.
 
 ## Befehle (als root)
 

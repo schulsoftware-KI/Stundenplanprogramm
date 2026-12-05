@@ -803,11 +803,34 @@
 </script>
 
 <script>
-  // Bildschirmfotos: Klick öffnet das Bild in voller Größe
-  document.querySelectorAll('img.foto').forEach(function(i){
-    i.style.cursor='zoom-in'; i.title='Zum Vergrößern anklicken';
-    i.addEventListener('click',function(){ window.open(i.src,'_blank','noopener'); });
-  });
+  // Bildschirmfotos: Klick zeigt das Bild groß auf derselben Seite; Klick, Esc oder „Zurück“ schließt
+  (function(){
+    var o=document.createElement('div');
+    o.setAttribute('role','dialog'); o.setAttribute('aria-label','Bild in voller Größe');
+    o.style.cssText='position:fixed;inset:0;z-index:1000;display:none;background:rgba(20,24,32,.88);'+
+      'overflow:auto;cursor:zoom-out;padding:56px 20px 20px;box-sizing:border-box;text-align:center;';
+    var x=document.createElement('button');
+    x.type='button'; x.textContent='✕ Schließen';
+    x.style.cssText='position:fixed;top:12px;right:16px;font:600 15px/1 Inter,system-ui,sans-serif;padding:10px 14px;'+
+      'border:0;border-radius:8px;background:#fff;color:#1d2433;cursor:pointer;';
+    var b=document.createElement('img');
+    b.style.cssText='max-width:100%;height:auto;border-radius:8px;box-shadow:0 10px 40px rgba(0,0,0,.4);background:#fff;';
+    o.appendChild(x); o.appendChild(b); document.body.appendChild(o);
+    var offen=false;
+    function zu(ausVerlauf){ if(!offen) return; offen=false; o.style.display='none'; b.removeAttribute('src');
+      document.body.style.overflow=''; if(!ausVerlauf && history.state && history.state.bild) history.back(); }
+    o.addEventListener('click',function(){ zu(false); });
+    document.addEventListener('keydown',function(e){ if(e.key==='Escape') zu(false); });
+    window.addEventListener('popstate',function(){ zu(true); });
+    document.querySelectorAll('img.foto').forEach(function(i){
+      i.style.cursor='zoom-in'; i.title='Zum Vergrößern anklicken';
+      i.addEventListener('click',function(){
+        b.src=i.dataset.voll||i.src; b.alt=i.alt; o.style.display='block'; offen=true;
+        document.body.style.overflow='hidden';
+        try{ history.pushState({bild:1},''); }catch(e){}
+      });
+    });
+  })();
 </script>
 </body>
 </html>

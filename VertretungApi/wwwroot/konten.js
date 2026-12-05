@@ -26,6 +26,10 @@
 //             das Ergebnis erscheint wie bei der Sammelanlage (Art „Test“, Zugangszettel, CSV).
 //      Klassenleitung / Stufenkoordination („Schülerpasswörter"): Schülerkonten
 //             der eigenen Klasse/Stufe sehen, Passwort zurücksetzen, sperren/entsperren.
+//             KZ (447): dazu der Reiter „Sammelanlage“ – fehlende Schülerkonten der eigenen Klasse bzw. Stufe anlegen.
+//      KZ (448–452): „Elterncodes für eine Klasse …“ (Dialog in eltern.js) und in der Sammelanlage der Schüler das Häkchen
+//             „Elterncodes gleich mit erzeugen“ – danach „Blätter drucken“: je Kind ein A4-Blatt, oben der Schülerzugang,
+//             unten der Elterncode. Codes wie Startpasswörter nur im Arbeitsspeicher; Rückfrage, solange nicht gedruckt.
 //  - Startpasswörter erscheinen nur einmal: als Zugangszettel zum Drucken bzw.
 //    als CSV-Datei. Sie werden nirgends gespeichert und beim Verlassen gelöscht.
 //
@@ -37,6 +41,10 @@
 const KONTEN_ROLLEN = ["Admin", "Klassenlehrer", "Stufenkoordination"];
 
 const darfKonten = () => !!state.anmeldung && KONTEN_ROLLEN.includes(state.anmeldung.rolle);
+// KZ (447): Reiter für Klassenleitung und Stufenkoordination
+const LEITUNG_REITER = ["konten", "sammel"];
+const sammelLeer = () => ({ uebersicht: null, vorschau: null, anfrage: null, ergebnis: null, gesichert: false,
+  codes: null, codesGedruckt: false });
 const darfVerwalten = () => !!state.anmeldung && state.anmeldung.rolle === "Admin";
 
 const verw = {
@@ -54,9 +62,11 @@ const verw = {
   sammel: {
     uebersicht: null,
     vorschau: null,       // Antwort der Vorschau
-    anfrage: null,        // { art, gruppen }
+    anfrage: null,        // { art, gruppen, klassenleitungEintragen, eltern }
     ergebnis: null,       // Antwort des Anlegens (enthält Startpasswörter!)
     gesichert: false,     // gedruckt oder gespeichert
+    codes: null,          // KZ (452): { codes, reihe, gruende, uebersprungen, fehler, letzterTag } – enthält Elterncodes!
+    codesGedruckt: false, // KZ: Blätter mit den Elterncodes gedruckt
   },
   einzelZettel: null,     // Startpasswort-Dialog: Daten für Zettel/Kopie
   schildTeil: "vorschlaege", // Phase 5.2c-2: Reiter „SchILD" – "vorschlaege" | "importe"
@@ -377,13 +387,19 @@ function zeigeVerwaltung() {
   el("stand").textContent = "";
   el("grundplan").textContent = "";
 
-  el("verwReiter").hidden = !admin;
+  // KZ (447): Klassenleitung/Stufenkoordination sehen die Reiter „Konten“ und „Sammelanlage“
+  for (const b of document.querySelectorAll("#verwReiter [data-reiter]"))
+    b.hidden = !admin && !LEITUNG_REITER.includes(b.dataset.reiter);
+  el("verwReiter").hidden = false;
+  // KZ (448): Elterncodes für eine ganze Klasse bzw. Stufe – nur, wenn die Schule den Elternzugang anbietet
+  el("kElternSammel").hidden = !state.elternZugang;
+  el("kElternSammel").textContent = admin ? "Elterncodes für eine Klasse …" : "Elterncodes für die Klasse …";
   // P6a: Filter zum zweiten Faktor nur für den Admin (Klassenleitung sieht nur Schülerkonten)
   for (const o of el("kFilter").querySelectorAll("option[data-admin]")) { o.hidden = !admin; o.disabled = !admin; }
   el("kNeu").hidden = !admin;
   el("kRolle").hidden = !admin;
   el("kSuche").placeholder = admin ? "Suchen: Name, Kürzel, Klasse …" : "Suchen: Name …";
-  reiterWaehlen(admin ? verw.reiter : "konten");
+  reiterWaehlen(admin || LEITUNG_REITER.includes(verw.reiter) ? verw.reiter : "konten");
   window.scrollTo(0, 0);
 }
 
@@ -398,12 +414,24 @@ function zurueckZumPlan() {
   else ladeWoche();
 }
 
+/** KZ (452): Elterncodes der Sammelanlage noch nicht gedruckt? */
+const sammelCodesOffen = () => {
+  const s = verw.sammel;
+  return !!(s.codes && s.codes.codes.length && !s.codesGedruckt);
+};
+
 /** true = darf verworfen werden. */
 function startpasswoerterVerwerfen() {
   const s = verw.sammel;
-  if (!s.ergebnis || s.gesichert || !s.ergebnis.angelegt) return true;
-  return window.confirm("Die Startpasswörter wurden noch nicht gedruckt oder gespeichert. " +
-    "Sie sind danach nicht mehr abrufbar (nur durch Zurücksetzen). Trotzdem schließen?");
+  if (!s.ergebnis) return true;
+  const pw = !s.gesichert && !!s.ergebnis.angelegt;
+  const codes = sammelCodesOffen();
+  if (!pw && !codes) return true;
+  if (!codes)
+    return window.confirm("Die Startpasswörter wurden noch nicht gedruckt oder gespeichert. " +
+      "Sie sind danach nicht mehr abrufbar (nur durch Zurücksetzen). Trotzdem schließen?");
+  return window.confirm("Die Blätter mit den Elterncodes wurden noch nicht gedruckt. Codes und Startpasswörter sind " +
+    "danach nicht mehr abrufbar (nur durch neue Codes bzw. Zurücksetzen). Trotzdem schließen?");
 }
 
 /** Alles Personenbezogene der Verwaltung aus der Seite entfernen (beim Verlassen/Abmelden). */
@@ -414,14 +442,16 @@ function verwaltungLeeren() {
   verw.formSchueler = null;
   verw.protokollKonto = null;
   verw.einzelZettel = null;
-  verw.sammel = { uebersicht: null, vorschau: null, anfrage: null, ergebnis: null, gesichert: false };
+  verw.sammel = sammelLeer();
   for (const id of ["kListe", "pListe", "dListe", "sZeilen", "sErgebnisZeilen", "sGruppen", "druck", "kfTreffer",
     "schListe", "siListe"])
     el(id).replaceChildren();
   zugriffeLeeren();   // P6a
   for (const id of ["kInfo", "pInfo", "dInfo", "spName", "spPasswort", "spFuer", "sErgebnis", "sZusammenfassung",
-    "schInfo", "siInfo", "sErgebnisHinweis", "sTestInfo"])
+    "schInfo", "siInfo", "sErgebnisHinweis", "sTestInfo", "sElternInfo"])
     el(id).textContent = "";
+  el("sElternInfo").hidden = true;   // KZ
+  el("sKombi").hidden = true;
   el("sTestInfo").hidden = true;   // LT
   el("sTest").hidden = true;
   el("schAlle").hidden = true;
@@ -439,7 +469,8 @@ function verwaltungLeeren() {
 }
 
 function alleDialogeZu() {
-  for (const id of ["kDialog", "kfDialog", "spDialog", "pwDialog", "hiDialog", "zfDialog", "auDialog", "mlDialog"]) dialogZu(el(id));
+  for (const id of ["kDialog", "kfDialog", "spDialog", "pwDialog", "hiDialog", "zfDialog", "auDialog", "mlDialog", "ecDialog"])
+    dialogZu(el(id));
   kontoSchliessen();
 }
 
@@ -992,6 +1023,7 @@ async function testkontenAnlegen() {
       verw.sammel.ergebnis = d;
       verw.sammel.gesichert = false;
       verw.sammel.vorschau = null;
+      verw.sammel.codes = null;   // KZ
       renderSammelErgebnis();
       sammelSchritt(3);
       return;
@@ -1025,6 +1057,23 @@ async function sammelStart() {
   }
 }
 
+/**
+ * KZ (447, 452): Für Klassenleitung/Stufenkoordination nur Schüler (ohne Wahl „Für wen?“); Häkchen „Elterncodes gleich mit
+ * erzeugen“ nur bei Schülern und nur, wenn die Schule den Elternzugang anbietet.
+ */
+function sammelArtAnpassen() {
+  const admin = darfVerwalten();
+  document.querySelector("#sSchritt1 .art-wahl").hidden = !admin;
+  if (!admin) {
+    const r = document.querySelector('input[name="sArt"][value="Schueler"]');
+    if (r) r.checked = true;
+  }
+  const schueler = sammelArt() === "Schueler";
+  el("sGruppenBox").hidden = !schueler;
+  el("sElternBox").hidden = !schueler || !state.elternZugang;
+  sammelLeitungAnpassen();
+}
+
 function renderSammelUebersicht() {
   const u = verw.sammel.uebersicht;
   if (!u) return;
@@ -1038,7 +1087,8 @@ function renderSammelUebersicht() {
   const gewaehlt = new Set([...document.querySelectorAll("#sGruppen input:checked")].map((i) => i.value));
   const box = el("sGruppen");
   if (u.gruppen.length === 0) {
-    box.replaceChildren(h("p", { class: "such-info" }, "Noch keine Schülerdaten vorhanden."));
+    box.replaceChildren(h("p", { class: "such-info" }, darfVerwalten() ? "Noch keine Schülerdaten vorhanden."
+      : "Für deine Zuständigkeit gibt es in diesem Schuljahr keine Klasse bzw. Stufe mit Schülern."));
   } else {
     const teil = (art, titel) => {
       const liste = u.gruppen.filter((g) => g.art === art);
@@ -1051,14 +1101,15 @@ function renderSammelUebersicht() {
             h("span", { class: "g-name" }, g.gruppe),
             h("span", { class: "g-zahl" }, g.mitKonto >= g.schueler ? "alle mit Konto" : `${g.schueler - g.mitKonto} ohne Konto`)))));
     };
-    box.replaceChildren(
+    // KZ (K1): ein fehlender Teil (z. B. keine Oberstufe bei einer Klassenleitung) ist null – nicht als Text „null“ einfügen
+    box.replaceChildren(...[
       h("div", { class: "knopfreihe klein" },
         h("button", { type: "button", class: "textknopf klein", onclick: () => gruppenAlle(true) }, "Alle ohne Konto"),
         h("button", { type: "button", class: "textknopf klein", onclick: () => gruppenAlle(false) }, "Keine")),
       teil("Klasse", "Klassen"),
-      teil("Stufe", "Oberstufe"));
+      teil("Stufe", "Oberstufe")].filter(Boolean));
   }
-  el("sGruppenBox").hidden = sammelArt() !== "Schueler";
+  sammelArtAnpassen();   // KZ
 }
 
 function sammelLeitungAnpassen() {
@@ -1082,10 +1133,11 @@ async function sammelVorschau() {
   knopf.disabled = true;
   fehlerIn("sFehler", "");
   const klassenleitungEintragen = art === "Lehrer" && !el("sLeitungBox").hidden && el("sLeitung").checked;
+  const eltern = art === "Schueler" && !el("sElternBox").hidden && el("sEltern").checked;   // KZ (452)
   try {
     const d = await senden("POST", "api/konten/sammel", { art, gruppen, nur: null, anlegen: false, klassenleitungEintragen });
     verw.sammel.vorschau = d;
-    verw.sammel.anfrage = { art, gruppen, klassenleitungEintragen };
+    verw.sammel.anfrage = { art, gruppen, klassenleitungEintragen, eltern };
     renderSammelVorschau();
     sammelSchritt(2);
     el("sTitel").focus();
@@ -1105,6 +1157,7 @@ function renderSammelVorschau() {
   el("sTitel").textContent = lehrer ? "Vorschau: Lehrkräfte" : `Vorschau: ${verw.sammel.anfrage.gruppen.join(", ")}`;
   const teile = [`${d.neu} neu`, `${d.vorhanden} schon vorhanden`];
   if (d.konflikte) teile.push(`${d.konflikte} nicht möglich`);
+  if (verw.sammel.anfrage.eltern) teile.push("danach Elterncodes");   // KZ (452)
   el("sZusammenfassung").textContent = teile.join(" · ") + (d.grundplan ? ` · Grundplan ${d.grundplan}` : "");
   el("sZeilen").replaceChildren(...d.zeilen.map((z) => h("tr", { class: "z-" + z.status },
     h("td", { class: "spalte-wahl" }, z.status === "neu"
@@ -1138,6 +1191,14 @@ async function sammelAnlegen() {
     verw.sammel.ergebnis = d;
     verw.sammel.gesichert = false;
     verw.sammel.vorschau = null;
+    verw.sammel.codes = null;
+    verw.sammel.codesGedruckt = false;
+    if (a.eltern) {
+      // KZ (452): im selben Arbeitsgang die Elterncodes der gewählten Klassen bzw. Stufen (Standard: nur Kinder ohne
+      // Elternkonto und ohne offenen Code)
+      knopf.textContent = "Erzeuge Elterncodes …";
+      verw.sammel.codes = await sammelElterncodes(a.gruppen);
+    }
     renderSammelErgebnis();
     sammelSchritt(3);
   } catch (f) {
@@ -1158,7 +1219,45 @@ function sammelZettel() {
       : d.art === "Lehrer" ? (z.hinweis ? z.hinweis.replace(" (laut SchILD)", "") : "Lehrkraft") : z.gruppe || "",
     benutzername: z.benutzername,
     passwort: z.startPasswort,
+    id: z.schluessel,   // KZ: Schüler-Id (Kombiblatt)
   }));
+}
+
+/**
+ * KZ (452): Elterncodes der Klassen bzw. Stufen der Sammelanlage erzeugen (je Gruppe ein Aufruf). Ergebnis:
+ * { codes: [Zeilen „erzeugt“ mit letzterTag, schule, app], reihe: [Schüler-Ids in der Reihenfolge der Listen],
+ *   gruende: Map(Id → Grund), uebersprungen, fehler: [Texte], letzterTag }.
+ */
+async function sammelElterncodes(gruppen) {
+  const e = { codes: [], reihe: [], gruende: new Map(), uebersprungen: 0, fehler: [], letzterTag: null };
+  for (const g of gruppen) {
+    try {
+      const d = await senden("POST", "api/eltern/sammelcodes", { gruppe: g, erzeugen: true });
+      e.letzterTag = d.letzterTag;
+      for (const z of d.zeilen) {
+        e.reihe.push(String(z.schuelerId));
+        if (z.status === "erzeugt")
+          e.codes.push({ ...z, letzterTag: d.letzterTag, schule: d.schule, app: d.app });
+        else if (z.grund) e.gruende.set(String(z.schuelerId), z.grund);
+      }
+      e.uebersprungen += d.uebersprungen;
+    } catch (f) {
+      const t = aktionsFehler(f);
+      if (t !== null) e.fehler.push(`${g}: ${t}`);
+    }
+  }
+  return e;
+}
+
+function sammelElternText(c) {
+  const n = c.codes.length;
+  const teile = [n === 0 ? "Keine Elterncodes erzeugt."
+    : `${n} ${n === 1 ? "Elterncode" : "Elterncodes"} erzeugt – gültig bis ${kurzDatum(c.letzterTag)}, je nur einmal.`];
+  if (c.uebersprungen) teile.push(`${c.uebersprungen} ${c.uebersprungen === 1 ? "Kind bekam" : "Kinder bekamen"} keinen ` +
+    "neuen Code (schon ein Elternkonto, offener Code, volljährig …) – siehe „Elterncodes für eine Klasse …“.");
+  for (const f of c.fehler) teile.push(f);
+  if (n > 0) teile.push("Die Codes erscheinen nur jetzt: bitte die Blätter drucken.");
+  return teile.join(" ");
 }
 
 function renderSammelErgebnis() {
@@ -1173,17 +1272,28 @@ function renderSammelErgebnis() {
     ...(d.hinweise || [])];
   el("sErgebnisHinweis").textContent = extra.join(" ");
   el("sErgebnisHinweis").hidden = extra.length === 0;
+  // KZ (452): Elterncodes im selben Arbeitsgang
+  const c = verw.sammel.codes;
+  const mitCode = new Set(c ? c.codes.map((x) => String(x.schuelerId)) : []);
+  el("sElternInfo").textContent = c ? sammelElternText(c) : "";
+  el("sElternInfo").hidden = !c;
+  el("sKombi").hidden = !(c && c.codes.length);
+  el("sDrucken").className = c && c.codes.length ? "textknopf" : "hauptknopf";
   el("sErgebnisZeilen").replaceChildren(...d.zeilen.filter((z) => z.status === "angelegt").map((z) =>
     h("tr", null,
       h("td", null, z.anzeige, z.gruppe ? h("span", { class: "t-klasse" }, " " + z.gruppe) : null,
-        z.name ? h("span", { class: "t-klasse" }, " · " + z.name) : null),
+        z.name ? h("span", { class: "t-klasse" }, " · " + z.name) : null,
+        mitCode.has(String(z.schluessel)) ? h("span", { class: "t-klasse" }, " · mit Elterncode") : null),
       h("td", { class: "mono" }, z.benutzername),
       h("td", { class: "mono passwort-text" }, z.startPasswort))));
 }
 
 function sammelFertig() {
   if (!startpasswoerterVerwerfen()) return;
-  verw.sammel = { uebersicht: null, vorschau: null, anfrage: null, ergebnis: null, gesichert: false };
+  verw.sammel = sammelLeer();
+  el("sElternInfo").textContent = "";
+  el("sElternInfo").hidden = true;
+  el("sKombi").hidden = true;
   el("sErgebnisZeilen").replaceChildren();
   el("sZeilen").replaceChildren();
   sammelStart();
@@ -1433,10 +1543,10 @@ function importZeile(p) {
 //  Zugangszettel drucken, CSV speichern
 // ---------------------------------------------------------------------
 
-function zettelDrucken(liste) {
-  if (!liste.length) return;
+/** Ein Zugangszettel (Schüler- bzw. Personalkonto) – KZ: auch für das Kombiblatt. */
+function zettelArtikel(z) {
   const adresse = location.origin + location.pathname.replace(/index\.html$/, "");
-  el("druck").replaceChildren(...liste.map((z) => h("article", { class: "zettel" },
+  return h("article", { class: "zettel" },
     h("p", { class: "z-titel" }, "Zugang zum Stundenplan"),
     h("p", { class: "z-name" }, z.name, z.gruppe ? h("span", { class: "z-gruppe" }, ` · ${z.gruppe}`) : null),
     h("dl", null,
@@ -1444,10 +1554,45 @@ function zettelDrucken(liste) {
       h("dt", null, "Benutzername"), h("dd", { class: "z-wert" }, z.benutzername),
       h("dt", null, "Startpasswort"), h("dd", { class: "z-wert" }, z.passwort)),
     h("p", { class: "z-hinweis" },
-      "Beim ersten Anmelden legst du ein eigenes Passwort fest. Danach diesen Zettel vernichten."))));
+      "Beim ersten Anmelden legst du ein eigenes Passwort fest. Danach diesen Zettel vernichten."));
+}
+
+/** KZ (452): Platzhalter auf dem Kombiblatt, wenn eine Hälfte fehlt. */
+function zettelLeer(titel, text) {
+  return h("article", { class: "zettel z-leer" }, h("p", { class: "z-titel" }, titel), h("p", { class: "z-hinweis" }, text));
+}
+
+function zettelDrucken(liste) {
+  if (!liste.length) return;
+  el("druck").replaceChildren(...liste.map(zettelArtikel));
   document.body.classList.add("druckt");
   window.print();
   // Manche Browser kehren erst nach dem Druckdialog zurück, andere sofort – aufgeräumt wird bei „afterprint".
+}
+
+/**
+ * KZ (452): je Kind ein A4-Blatt – oben der Schülerzugang (nur neu angelegte Konten), unten der Elterncode (nur Kinder mit
+ * neuem Code). Fehlt eine Hälfte, steht dort der Grund. Reihenfolge wie die Listen der Klassen bzw. Stufen.
+ */
+function kombiDrucken() {
+  const s = verw.sammel;
+  const c = s.codes;
+  if (!c || !c.codes.length) return;
+  const schueler = new Map(sammelZettel().map((z) => [String(z.id), z]));
+  const eltern = new Map(c.codes.map((x) => [String(x.schuelerId), x]));
+  const ids = [...new Set([...c.reihe, ...schueler.keys()])].filter((id) => schueler.has(id) || eltern.has(id));
+  el("druck").replaceChildren(...ids.map((id) => {
+    const grund = c.gruende.get(id);
+    return h("div", { class: "kb-blatt" },
+      schueler.has(id) ? zettelArtikel(schueler.get(id))
+        : zettelLeer("Zugang zum Stundenplan", "Das Schülerkonto gab es schon – hier steht kein neuer Zugang."),
+      eltern.has(id) ? etZettelArtikel(eltern.get(id))
+        : zettelLeer("Elternzugang", grund ? `Kein neuer Elterncode: ${grund}.` : "Kein neuer Elterncode."));
+  }));
+  s.gesichert = true;
+  s.codesGedruckt = true;
+  document.body.classList.add("druckt");
+  window.print();
 }
 
 function druckAufraeumen() {
@@ -1503,7 +1648,8 @@ function kontenInit() {
     b.addEventListener("click", () => { if (verw.reiter !== b.dataset.reiter) reiterWaehlen(b.dataset.reiter); });
   el("verwReiter").addEventListener("keydown", (e) => {
     if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
-    const liste = ["konten", "sammel", "protokoll", "zugriffe", "downloads", "schild"];
+    const liste = ["konten", "sammel", "protokoll", "zugriffe", "downloads", "schild"]
+      .filter((r) => darfVerwalten() || LEITUNG_REITER.includes(r));   // KZ (447)
     const i = (liste.indexOf(verw.reiter) + (e.key === "ArrowRight" ? 1 : liste.length - 1)) % liste.length;
     reiterWaehlen(liste[i]);
     document.querySelector(`#verwReiter [data-reiter="${liste[i]}"]`).focus();
@@ -1526,6 +1672,7 @@ function kontenInit() {
   });
   el("kFilter").addEventListener("change", kontenLaden);
   el("kNeu").addEventListener("click", () => formular("neu"));
+  el("kElternSammel").addEventListener("click", () => ecOeffnen());   // KZ (448), Dialog in eltern.js
 
   el("kdZu").addEventListener("click", () => dialogZu(el("kDialog")));
   hintergrundSchliesst(el("kDialog"), () => dialogZu(el("kDialog")));
@@ -1573,8 +1720,7 @@ function kontenInit() {
   // Sammelanlage
   for (const r of document.querySelectorAll('input[name="sArt"]'))
     r.addEventListener("change", () => {
-      el("sGruppenBox").hidden = sammelArt() !== "Schueler";
-      sammelLeitungAnpassen();
+      sammelArtAnpassen();   // KZ
       fehlerIn("sFehler", "");
     });
   el("sVorschau").addEventListener("click", sammelVorschau);
@@ -1599,6 +1745,7 @@ function kontenInit() {
     const art = a === "Lehrer" ? "Lehrkraefte" : a === "Test" ? "Testkonten" : "Schueler";
     csvSpeichern(liste, `Zugangsdaten_${art}_${heuteIso()}.csv`);
   });
+  el("sKombi").addEventListener("click", kombiDrucken);   // KZ (452)
   el("sFertig").addEventListener("click", sammelFertig);
   el("sTestAnlegen").addEventListener("click", testkontenAnlegen);   // LT (437, F3)
 
@@ -1611,6 +1758,6 @@ function kontenInit() {
   // Seite verlassen mit ungesicherten Startpasswörtern: Browser fragt nach.
   window.addEventListener("beforeunload", (e) => {
     const s = verw.sammel;
-    if (s.ergebnis && s.ergebnis.angelegt && !s.gesichert) { e.preventDefault(); e.returnValue = ""; }
+    if ((s.ergebnis && s.ergebnis.angelegt && !s.gesichert) || sammelCodesOffen()) { e.preventDefault(); e.returnValue = ""; }
   });
 }

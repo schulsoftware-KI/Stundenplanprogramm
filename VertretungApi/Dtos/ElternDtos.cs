@@ -101,3 +101,49 @@ public record ElternZustimmungDto(bool? An);
 public record ElternEintragDto(DateOnly Datum, int? Stunde, string? Fach, string Kategorie, string KategorieText, string? Text);
 
 public record ElternEintraegeDto(IReadOnlyList<ElternEintragDto> Eintraege, IReadOnlyList<string> Kategorien, string Text);
+
+// =====================================================================
+//  KZ – Elterncodes für eine ganze Klasse bzw. Stufe (Entscheidungen 448–453)
+// =====================================================================
+
+/// <summary>
+/// Elterncodes für eine Klasse bzw. Stufe (POST api/eltern/sammelcodes): Erzeugen = false nur Vorschau. Nur = Schüler-Ids aus
+/// der Vorschau (null = alle, die einen Code bekämen). Gruppe wie in der Übersicht („05A“, „Q1“).
+/// </summary>
+public record ElternSammelDto(
+    string? Gruppe,
+    bool OffeneErsetzen = false,           // 449: Kinder mit offenem Code bekommen einen neuen (der alte gilt nicht mehr)
+    bool FreienPlatz = false,              // 450: auch Kinder, die schon ein Elternkonto haben (solange ein Platz frei ist)
+    IReadOnlyList<int>? Nur = null,
+    bool Erzeugen = false);
+
+/// <summary>Ein Kind der Sammelausgabe. Status: code (bekäme einen Code) | uebersprungen | erzeugt (Code steht nur hier).</summary>
+public record ElternSammelZeileDto(
+    int SchuelerId,
+    string Vorname,
+    string Nachname,
+    string? Klasse,
+    int Verknuepft,                        // verknüpfte Elternkonten
+    DateOnly? OffenBis,                    // letzter Tag eines offenen Codes (ohne den Code)
+    string Status,
+    string? Grund,                         // warum übersprungen bzw. „bisheriger Code gilt nicht mehr“
+    string? Code = null);                  // nur beim Erzeugen (Status „erzeugt“)
+
+public record ElternSammelErgebnisDto(
+    string Gruppe,
+    IReadOnlyList<ElternSammelZeileDto> Zeilen,
+    int Codes,                             // Vorschau: Kinder, die einen Code bekämen
+    int Uebersprungen,
+    int Erzeugt,
+    int Hoechstens,                        // Einstellung „Elternkonten je Kind“
+    int CodeTage,                          // Einstellung „Code gültig“
+    DateOnly LetzterTag,                   // letzter gültiger Tag neuer Codes
+    string Schule,
+    string App,
+    string? Meldung);
+
+/// <summary>Eine Klasse bzw. Stufe, für die die angemeldete Person Elterncodes ausgeben darf.</summary>
+public record ElternGruppeDto(string Gruppe, string Art, int Schueler, int OhneElternkonto);   // Art: Klasse | Stufe
+
+/// <summary>GET api/eltern/sammelcodes/gruppen.</summary>
+public record ElternGruppenDto(IReadOnlyList<ElternGruppeDto> Gruppen, int CodeTage, DateOnly LetzterTag, int Hoechstens);

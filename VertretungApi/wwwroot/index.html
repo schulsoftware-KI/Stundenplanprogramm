@@ -310,6 +310,8 @@
           </select>
         </div>
         <button id="kNeu" class="hauptknopf klein" type="button">Neues Konto</button>
+        <!-- KZ (448): Elterncodes für eine ganze Klasse bzw. Stufe (nur, wenn die Schule den Elternzugang anbietet) -->
+        <button id="kElternSammel" class="textknopf klein" type="button" aria-haspopup="dialog" hidden>Elterncodes für eine Klasse …</button>
       </div>
       <p id="kInfo" class="such-info" role="status"></p>
       <ul id="kListe" class="k-liste" aria-label="Konten"></ul>
@@ -323,13 +325,17 @@
           Startpasswort und müssen beim ersten Anmelden ein eigenes festlegen.</p>
         <fieldset class="art-wahl">
           <legend class="feld">Für wen?</legend>
-          <label class="schalter gross"><input type="radio" name="sArt" value="Lehrer" checked /> <span id="sLehrerText">Lehrkräfte (aus dem Grundplan)</span></label>
+          <label id="sArtLehrer" class="schalter gross"><input type="radio" name="sArt" value="Lehrer" checked /> <span id="sLehrerText">Lehrkräfte (aus dem Grundplan)</span></label>
           <label class="schalter gross"><input type="radio" name="sArt" value="Schueler" /> <span>Schülerinnen und Schüler</span></label>
         </fieldset>
         <div id="sGruppenBox" hidden>
           <p class="feld">Klassen bzw. Stufen</p>
           <div id="sGruppen" class="gruppen"></div>
         </div>
+        <!-- KZ (452): Elterncodes gleich mit – ein Blatt je Kind (oben Schülerzugang, unten Elterncode) -->
+        <label id="sElternBox" class="schalter gross" hidden><input type="checkbox" id="sEltern" />
+          <span>Elterncodes gleich mit erzeugen – für Kinder ohne Elternkonto und ohne offenen Code; danach ein Blatt je
+            Kind: oben der Schülerzugang, unten der Elterncode</span></label>
         <!-- Phase 5.2c-2 (Entscheidung 192): Klassenleitung laut SchILD gleich als Rolle eintragen -->
         <label id="sLeitungBox" class="schalter gross" hidden><input type="checkbox" id="sLeitung" checked />
           <span id="sLeitungText">Klassenleitung laut SchILD gleich eintragen</span></label>
@@ -376,9 +382,11 @@
         <h2 class="karte-titel">Konten angelegt</h2>
         <p id="sErgebnis" class="hinweis"></p>
         <p id="sErgebnisHinweis" class="kleingedruckt ohne-einzug" hidden></p>
+        <p id="sElternInfo" class="hinweis" hidden></p>
         <p class="kleingedruckt ohne-einzug"><strong>Die Startpasswörter werden nur jetzt angezeigt.</strong>
           Drucke die Zugangszettel aus oder speichere die Liste, bevor du diese Seite verlässt.</p>
         <div class="knopfreihe">
+          <button id="sKombi" class="hauptknopf" type="button" hidden>Blätter drucken (Schüler- und Elternzugang)</button>
           <button id="sDrucken" class="hauptknopf" type="button">Zugangszettel drucken</button>
           <button id="sCsv" class="textknopf" type="button">Als Tabelle (CSV) speichern</button>
         </div>
@@ -945,6 +953,12 @@
         <p id="skHeuteInfo" class="such-info" role="status"></p>
         <ul id="skHeute" class="k-liste ml-liste" aria-labelledby="skHeuteTitel"></ul>
       </section>
+      <!-- KZ (448): Elterncodes für eine ganze Klasse – nur mit „Sekretariat gibt Codes aus“ -->
+      <section id="skElternBox" class="sk-heute" aria-labelledby="skElternTitel" hidden>
+        <h2 id="skElternTitel" class="fz-titel">Elternzugang</h2>
+        <p class="such-info">Codes für die Eltern einer ganzen Klasse bzw. Stufe – als Zettel zum Verteilen.</p>
+        <button id="skElternSammel" class="textknopf" type="button" aria-haspopup="dialog">Elterncodes für eine Klasse …</button>
+      </section>
     </div>
   </main>
 
@@ -1303,6 +1317,15 @@
     <div id="etDialogInhalt" class="et-dialog-inhalt"></div>
     <p id="etDialogFehler" class="fehler klein" role="alert" hidden></p>
     <button id="etDialogZu" class="menuepunkt schliessen" type="button">Schließen</button>
+  </dialog>
+
+  <!-- KZ (448–453): Elterncodes für eine ganze Klasse bzw. Stufe (Klassenleitung, Stufenkoordination, Admin, Sekretariat mit
+       Schalter) – Vorschau mit Grund je übersprungenem Kind, Erzeugen, Zettel (4 je A4-Seite). Codes nur im Arbeitsspeicher. -->
+  <dialog id="ecDialog" class="fenster et-dialog ec-dialog" aria-labelledby="ecTitel">
+    <h2 id="ecTitel" class="karte-titel">Elterncodes für eine Klasse</h2>
+    <div id="ecInhalt" class="et-dialog-inhalt"></div>
+    <p id="ecFehler" class="fehler klein" role="alert" hidden></p>
+    <button id="ecZu" class="menuepunkt schliessen" type="button">Schließen</button>
   </dialog>
 
   <!-- P7b-1 (151): Eltern – weiteres Kind mit einem Code verknüpfen -->

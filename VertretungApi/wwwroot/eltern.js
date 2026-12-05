@@ -20,6 +20,12 @@
 //  - „Elternzugang…“ der Leitung zeigt „volljährig ab“ und die Zustimmung.
 //  Formular und Liste der Krankmeldung baut kmZeigen (Präfix km…) für beide.
 //
+//  KZ (448–453; Nutzer 05.12.2026): Dialog „Elterncodes für eine Klasse …“ (#ecDialog, Präfix ec…) – Klassenleitung bzw.
+//  Stufenkoordination (Konten → „Elterncodes für die Klasse …“), Admin (Konten) und Sekretariat mit Schalter (Startseite):
+//  Klasse bzw. Stufe wählen, Häkchen „offene Codes ersetzen“ und „auch Kinder mit freiem Platz“, Vorschau mit Grund je
+//  übersprungenem Kind, „Codes erzeugen“ (Nochmal tippen), dann die Zettel – vier je A4-Seite (Druck, „Als PDF speichern“).
+//  Die Codes stehen nur in der Antwort und bleiben nur, solange der Dialog offen ist; Rückfrage beim Schließen vor dem Druck.
+//
 //  Anrede für Eltern „Sie“ (352). Datenschutz: Bereiche der Eltern nicht im Browser-Speicher (nur der Plan wie beim
 //  Kind, offline lesbar); beim Abmelden geleert. Gemerkt wird nur, welches Kind zuletzt gewählt war (je Konto).
 //  Wird nach meldungen.js und VOR einstellungen.js/hilfe.js/app.js geladen; Einstieg elternInit(). Präfix et….
@@ -878,9 +884,9 @@ function etZettelVorschau(c) {
       h("button", { class: "textknopf klein", type: "button", onclick: () => etKopieren(etZettelText(c)) }, "Als Text kopieren")));
 }
 
-/** Zettel für Eltern drucken – wie die Zugangszettel der Konten (#druck, konten.js räumt bei „afterprint“ auf). */
-function etZettelDrucken(c) {
-  el("druck").replaceChildren(h("article", { class: "zettel" },
+/** Ein Zettel für Eltern (c: code, vorname, nachname, klasse, letzterTag, schule, app) – KZ: auch für Sammel- und Kombiblatt. */
+function etZettelArtikel(c) {
+  return h("article", { class: "zettel" },
     h("p", { class: "z-titel" }, `Elternzugang · ${c.schule || c.app}`),
     h("p", { class: "z-name" }, `${c.vorname} ${c.nachname}`, c.klasse ? h("span", { class: "z-gruppe" }, ` · ${c.klasse}`) : null),
     h("dl", null,
@@ -889,7 +895,12 @@ function etZettelDrucken(c) {
       h("dt", null, "Gültig bis"), h("dd", null, `${etDatum(c.letzterTag)} (nur einmal)`)),
     h("p", { class: "z-hinweis" }, "So geht es: Adresse öffnen → „Elternzugang einrichten“ → Code, einen selbst gewählten " +
       "Benutzernamen und ein Passwort eingeben. Haben Sie schon ein Elternkonto (z. B. für ein Geschwisterkind): anmelden → " +
-      "Kontomenü → „Kind hinzufügen“. Diesen Zettel danach vernichten.")));
+      "Kontomenü → „Kind hinzufügen“. Diesen Zettel danach vernichten."));
+}
+
+/** Zettel für Eltern drucken – wie die Zugangszettel der Konten (#druck, konten.js räumt bei „afterprint“ auf). */
+function etZettelDrucken(c) {
+  el("druck").replaceChildren(etZettelArtikel(c));
   document.body.classList.add("druckt");
   window.print();
 }
@@ -909,6 +920,232 @@ function etDialogZu() {
   el("etDialogInhalt").replaceChildren();
   el("etDialogWer").textContent = "";
   dialogZu(el("etDialog"));
+}
+
+// ---------------------------------------------------------------------
+//  KZ (448–453): Elterncodes für eine ganze Klasse bzw. Stufe
+// ---------------------------------------------------------------------
+
+const ec = {
+  gruppen: null,      // Antwort api/eltern/sammelcodes/gruppen
+  gruppe: "",
+  ersetzen: false,    // 449: offene Codes ersetzen
+  frei: false,        // 450: auch Kinder mit freiem Platz
+  vorschau: null,     // Antwort der Vorschau
+  ergebnis: null,     // Antwort des Erzeugens (enthält die Codes!)
+  gedruckt: false,
+  nr: 0,
+  sendet: false,
+};
+
+const ecCodesOffen = () => !!(ec.ergebnis && ec.ergebnis.erzeugt > 0 && !ec.gedruckt);
+
+function ecLeeren() {
+  ec.nr++;
+  Object.assign(ec, { gruppen: null, gruppe: "", ersetzen: false, frei: false, vorschau: null, ergebnis: null, gedruckt: false,
+    sendet: false });
+  el("ecInhalt").replaceChildren();
+  fehlerIn("ecFehler", "");
+}
+
+/** Dialog öffnen; gruppe = vorgewählte Klasse bzw. Stufe (sonst die erste bzw. einzige). */
+async function ecOeffnen(gruppe = "") {
+  ecLeeren();
+  el("ecTitel").textContent = "Elterncodes für eine Klasse";
+  el("ecInhalt").replaceChildren(h("p", { class: "such-info" }, "Wird geladen …"));
+  dialogAuf(el("ecDialog"));
+  const nr = ec.nr;
+  try {
+    const d = await senden("GET", "api/eltern/sammelcodes/gruppen");
+    if (nr !== ec.nr) return;
+    ec.gruppen = d;
+    const liste = d.gruppen || [];
+    ec.gruppe = liste.some((g) => g.gruppe === gruppe) ? gruppe : liste.length ? liste[0].gruppe : "";
+    ecZeigen();
+    if (ec.gruppe) await ecVorschau();
+  } catch (f) {
+    if (nr !== ec.nr) return;
+    const t = aktionsFehler(f);
+    if (t === null) { ecSchliessen(true); return; }
+    el("ecInhalt").replaceChildren();
+    fehlerIn("ecFehler", t);
+  }
+}
+
+async function ecVorschau() {
+  if (!ec.gruppe) return;
+  const nr = ++ec.nr;
+  ec.vorschau = null;
+  fehlerIn("ecFehler", "");
+  ecZeigen(true);
+  try {
+    const d = await senden("POST", "api/eltern/sammelcodes",
+      { gruppe: ec.gruppe, offeneErsetzen: ec.ersetzen, freienPlatz: ec.frei, nur: null, erzeugen: false });
+    if (nr !== ec.nr) return;
+    ec.vorschau = d;
+    ecZeigen();
+  } catch (f) {
+    if (nr !== ec.nr) return;
+    const t = aktionsFehler(f);
+    if (t === null) { ecSchliessen(true); return; }
+    ecZeigen();
+    fehlerIn("ecFehler", t);
+  }
+}
+
+const EC_ZEIT = (iso) => (iso ? etDatum(iso) : "");
+
+function ecZeigen(laedt = false) {
+  const d = ec.gruppen;
+  if (!d) return;
+  if (ec.ergebnis) { ecErgebnisZeigen(); return; }
+  const admin = !!state.anmeldung && state.anmeldung.rolle === "Admin";
+  const liste = d.gruppen || [];
+  const teile = [];
+  if (!liste.length) {
+    teile.push(h("p", { class: "kd-hinweis" }, "Es gibt keine Klasse bzw. Stufe, für die du Elterncodes ausgeben kannst."));
+    el("ecInhalt").replaceChildren(...teile);
+    return;
+  }
+  const wahl = h("select", { id: "ecGruppe", class: "eingabe", disabled: ec.sendet,
+    onchange: (e) => { ec.gruppe = e.target.value; ecVorschau(); } },
+  liste.map((g) => h("option", { value: g.gruppe, selected: g.gruppe === ec.gruppe },
+    `${g.gruppe} – ${g.ohneElternkonto} von ${g.schueler} ohne Elternkonto`)));
+  teile.push(h("label", { class: "feld", for: "ecGruppe" }, "Klasse bzw. Stufe"), wahl);
+  const haken = (id, an, text, setzen) => h("label", { class: "schalter gross" },
+    h("input", { type: "checkbox", id, checked: an, disabled: ec.sendet, onchange: (e) => { setzen(e.target.checked); ecVorschau(); } }),
+    h("span", null, text));
+  teile.push(
+    haken("ecErsetzen", ec.ersetzen, "Offene Codes ersetzen (der bisherige Code gilt dann nicht mehr)", (v) => { ec.ersetzen = v; }),
+    haken("ecFrei", ec.frei, `Auch Kinder, die schon ein Elternkonto haben (z. B. für den zweiten Elternteil; höchstens ` +
+      `${d.hoechstens} je Kind)`, (v) => { ec.frei = v; }));
+  teile.push(h("p", { class: "kleingedruckt ohne-einzug" },
+    `Neue Codes gelten bis ${EC_ZEIT(d.letzterTag)} (${d.codeTage} ${d.codeTage === 1 ? "Tag" : "Tage"}) und je nur einmal. ` +
+    (admin ? "Ändern: Einstellungen → Eltern („Code gültig“)."
+      : "Längere Gültigkeit (z. B. für einen Elternabend) stellt der Admin unter Einstellungen → Eltern ein.")));
+
+  const v = ec.vorschau;
+  if (laedt || !v) {
+    teile.push(h("p", { class: "such-info", role: "status" }, laedt ? "Vorschau wird berechnet …" : ""));
+    el("ecInhalt").replaceChildren(...teile);
+    return;
+  }
+  // Zahl je Grund
+  const gruende = new Map();
+  for (const z of v.zeilen) if (z.status === "uebersprungen") gruende.set(z.grund, (gruende.get(z.grund) || 0) + 1);
+  teile.push(h("p", { class: "sammel-info", role: "status" },
+    `${v.codes} ${v.codes === 1 ? "Kind bekommt" : "Kinder bekommen"} einen Code` +
+    (v.uebersprungen ? ` · ${v.uebersprungen} übersprungen` : "")));
+  if (gruende.size)
+    teile.push(h("ul", { class: "ec-gruende kleingedruckt ohne-einzug" },
+      [...gruende].map(([g, n]) => h("li", null, `${n} × ${g}`))));
+  teile.push(h("div", { class: "tabelle-huelle" }, h("table", { class: "tabelle ec-tabelle" },
+    h("thead", null, h("tr", null,
+      h("th", { scope: "col", class: "spalte-wahl" }, h("span", { class: "vh" }, "Code erzeugen")),
+      h("th", { scope: "col" }, "Name"),
+      h("th", { scope: "col" }, "Status"))),
+    h("tbody", { id: "ecZeilen" }, v.zeilen.map((z) => h("tr", { class: z.status === "code" ? "z-neu" : "z-vorhanden" },
+      h("td", { class: "spalte-wahl" }, z.status === "code"
+        ? h("input", { type: "checkbox", checked: true, value: String(z.schuelerId), disabled: ec.sendet,
+          "aria-label": `Code für die Eltern von ${z.vorname} ${z.nachname}`, onchange: ecZaehlen })
+        : null),
+      h("td", null, `${z.nachname}, ${z.vorname}`, z.klasse ? h("span", { class: "t-klasse" }, " " + z.klasse) : null,
+        h("span", { class: "ec-unter" }, `Elternkonten: ${z.verknuepft} von ${v.hoechstens}`)),
+      h("td", null, z.status === "code"
+        ? (z.offenBis ? `neuer Code (offener bis ${EC_ZEIT(z.offenBis)} wird ungültig)` : "bekommt einen Code")
+        : z.grund || "übersprungen")))))));
+  const knopf = h("button", { id: "ecErzeugen", class: "hauptknopf", type: "button", disabled: ec.sendet,
+    onclick: (ev) => bestaetigen(ev.currentTarget, `${ecGewaehlt().length} Codes erzeugen? Nochmal tippen`, ecErzeugen) }, "");
+  teile.push(h("div", { class: "knopfreihe" }, knopf));
+  teile.push(h("p", { class: "kleingedruckt ohne-einzug" }, "Codes nur an Sorgeberechtigte geben. Sie erscheinen nur nach " +
+    "dem Erzeugen – dann gleich die Zettel drucken (vier je A4-Seite; „Als PDF speichern“ im Druckdialog geht auch)."));
+  el("ecInhalt").replaceChildren(...teile);
+  ecZaehlen();
+}
+
+const ecGewaehlt = () => [...document.querySelectorAll("#ecZeilen input:checked")].map((i) => Number(i.value));
+
+function ecZaehlen() {
+  const k = el("ecErzeugen");
+  if (!k) return;
+  const n = ecGewaehlt().length;
+  k.disabled = n === 0 || ec.sendet;
+  if (k.dataset.bestaetigt === "1") { delete k.dataset.bestaetigt; k.classList.remove("warnung"); }   // Auswahl geändert: neu fragen
+  k.textContent = n === 1 ? "1 Code erzeugen" : `${n} Codes erzeugen`;
+}
+
+async function ecErzeugen() {
+  const nur = ecGewaehlt();
+  if (!nur.length || ec.sendet) return;
+  ec.sendet = true;
+  const nr = ++ec.nr;
+  fehlerIn("ecFehler", "");
+  const k = el("ecErzeugen");
+  if (k) { k.disabled = true; k.textContent = "Erzeuge Codes …"; }
+  try {
+    const d = await senden("POST", "api/eltern/sammelcodes",
+      { gruppe: ec.gruppe, offeneErsetzen: ec.ersetzen, freienPlatz: ec.frei, nur, erzeugen: true });
+    if (nr !== ec.nr) return;
+    ec.ergebnis = d;
+    ec.gedruckt = false;
+    ec.vorschau = null;
+    ec.sendet = false;
+    ecZeigen();
+  } catch (f) {
+    if (nr !== ec.nr) return;
+    ec.sendet = false;
+    const t = aktionsFehler(f);
+    if (t === null) { ecSchliessen(true); return; }
+    fehlerIn("ecFehler", t);
+    await ecVorschau();   // Stand neu rechnen (z. B. inzwischen ein Code erzeugt)
+  }
+}
+
+function ecErgebnisZeigen() {
+  const d = ec.ergebnis;
+  const codes = d.zeilen.filter((z) => z.status === "erzeugt");
+  el("ecTitel").textContent = `Elterncodes ${d.gruppe}`;
+  const teile = [
+    h("p", { class: "hinweis", role: "status" }, d.meldung || `${codes.length} Codes erzeugt.`),
+    h("div", { class: "knopfreihe" },
+      h("button", { class: "hauptknopf", type: "button", onclick: ecDrucken },
+        codes.length === 1 ? "Zettel drucken (1)" : `Zettel drucken (${codes.length})`)),
+    h("p", { class: "kleingedruckt ohne-einzug" }, ec.gedruckt
+      ? "Gedruckt. Die Codes verschwinden, sobald du den Dialog schließt."
+      : "Die Codes stehen nur hier – bitte vor dem Schließen drucken. Vier Zettel je A4-Seite, an den Linien ausschneiden."),
+    h("ul", { class: "k-liste ec-liste" }, codes.map((z) => h("li", { class: "k-zeile nur-lesen" },
+      h("span", { class: "k-oben" }, h("span", { class: "k-name" }, `${z.nachname}, ${z.vorname}`),
+        z.klasse ? h("span", { class: "t-klasse" }, " " + z.klasse) : null),
+      h("span", { class: "k-unten" }, z.grund ? z.grund : "neuer Code")))),
+  ];
+  if (d.uebersprungen)
+    teile.push(h("p", { class: "kleingedruckt ohne-einzug" },
+      `${d.uebersprungen} ${d.uebersprungen === 1 ? "Kind bekam" : "Kinder bekamen"} keinen Code (siehe Vorschau).`));
+  el("ecInhalt").replaceChildren(...teile);
+}
+
+/** Vier Zettel je A4-Seite (KZ 451) – #druck, aufgeräumt bei „afterprint“ (konten.js). */
+function ecDrucken() {
+  const d = ec.ergebnis;
+  if (!d) return;
+  const zettel = d.zeilen.filter((z) => z.status === "erzeugt")
+    .map((z) => etZettelArtikel({ ...z, letzterTag: d.letzterTag, schule: d.schule, app: d.app }));
+  if (!zettel.length) return;
+  const seiten = [];
+  for (let i = 0; i < zettel.length; i += 4) seiten.push(h("div", { class: "ec-seite" }, zettel.slice(i, i + 4)));
+  el("druck").replaceChildren(...seiten);
+  ec.gedruckt = true;
+  document.body.classList.add("druckt");
+  window.print();
+  ecErgebnisZeigen();
+}
+
+/** Schließen – mit Rückfrage, solange erzeugte Codes nicht gedruckt sind (ohne = nach Abmeldung bzw. Fehler). */
+function ecSchliessen(ohneRueckfrage = false) {
+  if (!ohneRueckfrage && ecCodesOffen() && !window.confirm("Die Codes wurden noch nicht gedruckt. Sie sind danach nicht " +
+    "mehr abrufbar (nur durch neue Codes). Trotzdem schließen?")) return;
+  ecLeeren();
+  dialogZu(el("ecDialog"));
 }
 
 // ---------------------------------------------------------------------
@@ -945,6 +1182,12 @@ function elternInit() {
   el("elIchDialog").addEventListener("close", () => { kr.ich = null; el("elIchKonten").replaceChildren(); });
   hintergrundSchliesst(el("elIchDialog"), () => dialogZu(el("elIchDialog")));
   el("etDialogZu").addEventListener("click", etDialogZu);
+  // KZ (448–453): Elterncodes für eine ganze Klasse bzw. Stufe
+  el("ecZu").addEventListener("click", () => ecSchliessen());
+  el("ecDialog").addEventListener("cancel", (e) => { e.preventDefault(); ecSchliessen(); });   // Esc
+  el("ecDialog").addEventListener("close", ecLeeren);   // auch beim Abmelden (alleDialogeZu)
+  hintergrundSchliesst(el("ecDialog"), () => ecSchliessen());
+  window.addEventListener("beforeunload", (e) => { if (ecCodesOffen()) { e.preventDefault(); e.returnValue = ""; } });
   el("etDialog").addEventListener("close", () => { et.zugang = null; el("etDialogInhalt").replaceChildren(); });
   hintergrundSchliesst(el("etDialog"), etDialogZu);
 }

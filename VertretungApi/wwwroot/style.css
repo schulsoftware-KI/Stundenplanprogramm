@@ -1301,6 +1301,27 @@ main.fehlzeiten { max-width: 760px; }
   .zettel dd { margin: 0; overflow-wrap: anywhere; }
   .z-wert { font-family: ui-monospace, Consolas, "Liberation Mono", monospace; font-size: 13pt; font-weight: 700; }
   .z-hinweis { margin: 3mm 0 0 0; font-size: 9pt; color: #333; }
+
+  /* KZ (451): Elterncodes einer Klasse – vier Zettel je A4-Seite, an den gestrichelten Linien ausschneiden.
+     KZ (452): Kombiblatt – je Kind eine A4-Seite, oben Schülerzugang, unten Elterncode. Höhe mit Luft für die
+     Standardränder der Browser (Firefox 12,7 mm). K2: ohne benannte Seite – der Wechsel zurück zur normalen Seite erzeugte in
+     Firefox am Ende ein leeres Blatt. */
+  .ec-seite, .kb-blatt { break-after: page; page-break-after: always; height: 262mm; box-sizing: border-box; }
+  .ec-seite:last-child, .kb-blatt:last-child { break-after: auto; page-break-after: auto; }
+  .ec-seite { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
+  .kb-blatt { display: grid; grid-template-rows: 1fr 1fr; }
+  .ec-seite .zettel, .kb-blatt .zettel {
+    margin: 0; border: none; border-radius: 0; overflow: hidden; box-sizing: border-box;
+  }
+  .ec-seite .zettel { padding: 6mm 5mm; font-size: 10pt; }
+  .ec-seite .zettel:nth-child(odd) { border-right: 1px dashed #777; }
+  .ec-seite .zettel:nth-child(-n+2) { border-bottom: 1px dashed #777; }
+  .ec-seite .zettel dl { grid-template-columns: 24mm 1fr; }
+  .ec-seite .z-name { font-size: 12pt; }
+  .ec-seite .z-wert { font-size: 12pt; }
+  .kb-blatt .zettel { padding: 12mm 10mm; }
+  .kb-blatt .zettel:first-child { border-bottom: 1px dashed #777; }
+  .zettel.z-leer .z-hinweis { font-size: 11pt; }
 }
 
 /* Handy quer: kurze Tagesnamen im Raster, flacherer Kopf für mehr Plan auf dem Schirm. */
@@ -1948,8 +1969,8 @@ main.klassenbuch > .hi-karte, main.fehlzeiten > .hi-karte { margin-top: 2px; }
 }
 /* P6b (234): Auskunft im Schülerdetail; (236): vorhandene Gründe entfernen */
 .fz-s-aktionen { margin-top: 6px; }
-.es-gruende { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--linie); }
-.es-gruende-knopf.warnung { color: var(--rot); font-weight: 700; }
+.ec-gruende { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--linie); }
+.ec-gruende-knopf.warnung { color: var(--rot); font-weight: 700; }
 /* P5b-2 (N1): Meldungskasten im Jahresablauf – bleibt bis zur nächsten Aktion bzw. bis „×“ */
 .ja-meldung {
   display: flex; align-items: flex-start; gap: 8px; margin: 10px 0 0 0; padding: 10px 6px 10px 14px;
@@ -2187,3 +2208,12 @@ main.themen { max-width: 720px; }
 .bt-dialog .eingabe { width: 100%; box-sizing: border-box; }
 .bt-dialog .knopfreihe .hauptknopf, .bt-dialog .knopfreihe .textknopf { min-height: 44px; }
 .bt-verantwortung { margin-top: 10px; }
+
+/* KZ (448–453): Dialog „Elterncodes für eine Klasse“ */
+.ec-dialog .eingabe { width: 100%; box-sizing: border-box; }
+.ec-dialog .schalter { margin-top: 8px; }
+.ec-gruende { margin: 4px 0 0 0; padding-left: 18px; }
+.ec-dialog .et-dialog-inhalt > * { min-width: 0; }   /* breite Tabelle rollt in ihrer Hülle statt den Dialog zu verbreitern */
+.ec-unter { display: block; font-size: 0.82rem; color: var(--leise); }
+.ec-liste { max-height: 40vh; overflow: auto; }
+.ec-dialog .knopfreihe .hauptknopf { min-height: 44px; }

@@ -49,7 +49,9 @@ public static class Rollen
     public const string MeldungenSuche = Admin + "," + Sekretariat;
 
     // P7b (358): Codes für Eltern über api/eltern/schueler – nur mit dem Schalter „Eltern.CodesSekretariat“ (in der Aktion).
-    private static readonly string[] SekretariatPfade = { "/api/meldungen", "/api/auth", "/api/gesundheit", "/api/eltern/schueler" };
+    // KZ (448): ebenso die Elterncodes einer ganzen Klasse bzw. Stufe (api/eltern/sammelcodes).
+    private static readonly string[] SekretariatPfade =
+        { "/api/meldungen", "/api/auth", "/api/gesundheit", "/api/eltern/schueler", "/api/eltern/sammelcodes" };
 
     /// <summary>P7a: Darf das Sekretariat diesen Pfad überhaupt erreichen? (Mittelschicht in Program.cs)</summary>
     public static bool ErlaubtFuerSekretariat(PathString pfad)

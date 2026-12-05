@@ -220,14 +220,20 @@ Grundplan (Schlüssel passen dann zu den Wochenplänen). Ohne Grundplan bzw. mit
 | POST | `/api/konten/{id}/abmelden` | alle Anmeldungen des Kontos beenden | Admin |
 | DELETE | `/api/konten/{id}` | Konto löschen | Admin |
 | GET | `/api/konten/protokoll?konto=&limit=` | Kontenprotokoll (neueste zuerst) | Admin |
-| GET | `/api/konten/sammel/uebersicht` | Lehrkräfte und Klassen/Stufen mit Anzahl vorhandener Konten | Admin |
-| POST | `/api/konten/sammel` | Sammelanlage `{ art: "Lehrer"\|"Schueler", gruppen: ["05A","Q1"], nur?: [...], anlegen, klassenleitungEintragen? }` | Admin |
+| GET | `/api/konten/sammel/uebersicht` | Lehrkräfte und Klassen/Stufen mit Anzahl vorhandener Konten (KZ: Klassenleitung/Stufenkoordination nur ihre Klassen/Stufen) | KontenSehen |
+| POST | `/api/konten/sammel` | Sammelanlage `{ art: "Lehrer"\|"Schueler", gruppen: ["05A","Q1"], nur?: [...], anlegen, klassenleitungEintragen? }` (KZ: Klassenleitung/Stufenkoordination nur Schüler ihrer Zuständigkeit) | KontenSehen |
 | GET | `/api/konten/schild-vorschlaege` | 5.2c-2: Vorschläge aus SchILD (Klassenleitung laut Klassen.dat ↔ Konten) | Admin |
 | POST | `/api/konten/schild-vorschlaege` | gewählte Vorschläge übernehmen `{ schluessel: ["u\|12\|05A", "e\|7\|07B"] }` | Admin |
 
 - **KontenSehen** = Admin (alle Konten) sowie Klassenleitung/Stufenkoordination: nur die
   Schülerkonten ihrer Klasse(n) bzw. Stufe(n) (Feld `Zustaendig`, z. B. „05A“ oder „Q1“) –
-  sehen, Passwort zurücksetzen, sperren/entsperren, sonst nichts.
+  sehen, Passwort zurücksetzen, sperren/entsperren und (KZ, 447) per Sammelanlage fehlende Schülerkonten ihrer Klasse bzw.
+  Stufe anlegen (andere Klassen bzw. Lehrkräfte → 403 mit Text), sonst nichts.
+- **KZ (448–453) – Elterncodes für eine ganze Klasse bzw. Stufe:** `GET /api/eltern/sammelcodes/gruppen` (Klassen/Stufen mit
+  Zahl der Kinder ohne Elternkonto) und `POST /api/eltern/sammelcodes` `{ gruppe, offeneErsetzen?, freienPlatz?, nur?, erzeugen }`
+  – Vorschau mit Grund je übersprungenem Kind, beim Erzeugen je Kind ein Code wie beim einzelnen Code (nur in dieser Antwort,
+  Kontenprotokoll „Sammelausgabe …“ ohne Code; ohne gewähltes Kind 409). Klassenleitung/Stufenkoordination nur ihre Klassen bzw.
+  Stufen, Admin alle, Sekretariat nur mit „Sekretariat gibt Codes aus“.
 - **Startpasswort:** Anlegen und Zurücksetzen erzeugen ein lesbares Einmalpasswort
   (z. B. `kamo-tefi-37`). Es steht nur in dieser einen Antwort und wird nie im Klartext
   gespeichert. Das Konto ist dann auf „muss Passwort ändern“ gesetzt: Nach der Anmeldung

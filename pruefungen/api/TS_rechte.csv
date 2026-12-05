@@ -8,6 +8,8 @@
 # EB-1a: Seite Betrieb (api/betrieb/...) nur Admin; in der Entwicklung antworten Entfernen und Freigeben mit 409.
 # P7b-2: Krankmeldung und Eintraege zum Kind (api/eltern/kind/{id}/meldungen|eintraege), Meine Eltern (api/eltern/ich, Schueler),
 #   selbst krank melden (api/meldungen/ich, Schueler - Schalter Standard aus).
+# KZ (447, 448): Sammelanlage auch fuer KL/SK (nur Schueler ihrer Zustaendigkeit), Elterncodes fuer eine ganze Klasse bzw. Stufe
+#   (api/eltern/sammelcodes) - Rechte je Klasse/Stufe in TS_objekte.csv, Abschnitt K.
 # P7a: Spalte sekretariat (Konto sek). P7b-1: Spalte eltern (Konto eltern, verknuepft mit den Kindern von s05A und sQ1) -
 #   Eltern erreichen nur api/eltern, api/auth und api/gesundheit (sonst 403 ohne Text durch die Mittelschicht).
 methode;pfad;koerper;anonym;desktop;desktop_falsch;admin;lehrer;klassenltg;stufenkoord;schueler_si;schueler_sii;sekretariat;eltern;hinweis
@@ -68,6 +70,8 @@ GET;api/eltern/schueler/999999;;401;401;401;+;403;+;+;403;403;403A;403;P7b-1 - E
 POST;api/eltern/schueler/999999/code;;401;401;401;+;403;+;+;403;403;403A;403;P7b-1 - Code fuer Eltern erzeugen: wie oben
 DELETE;api/eltern/verknuepfung/999999;;401;401;401;+;403;+;+;403;403;403;403;P7b-1 - Verknuepfung trennen: Admin, KL/SK - unbekannt -> 404
 POST;api/eltern/verknuepfung/999999/passwort;;401;401;401;+;403;+;+;403;403;403;403;P7b-1 - Passwort eines Elternkontos zuruecksetzen: Admin, KL/SK - unbekannt -> 404
+GET;api/eltern/sammelcodes/gruppen;;401;401;401;+;403;+;+;403;403;403A;403;KZ (448) - Elterncodes fuer eine Klasse: Klassen bzw. Stufen - Admin, KL/SK (nur ihre) - Sekretariat nur mit Schalter (Standard aus)
+POST;api/eltern/sammelcodes;kaputt;401;401;401;+;403;+;+;403;403;+;403;KZ (448) - Vorschau bzw. Erzeugen - unlesbarer Koerper -> 400 vor der Aktion (Sekretariat erreicht den Pfad)
 GET;api/eltern/ich;;401;401;401;403;403;403;403;+;+;403;403;P7b-2 - Meine Eltern (verknuepfte Elternkonten, Zustimmung): nur Schueler
 POST;api/eltern/ich/zustimmung;kaputt;401;401;401;403;403;403;403;+;+;403;403;P7b-2 - Zustimmung des Volljaehrigen: nur Schueler - unlesbarer Koerper -> 400
 GET;api/fehlzeiten/zeitraeume;;401;401;401;+;+;+;+;+;+;403;403;jedes Konto (auch Schueler)
@@ -123,8 +127,8 @@ POST;api/konten/999999/abmelden;;401;401;401;+;403;403;403;403;403;403;403;nur A
 POST;api/konten/999999/zweiter-faktor/zuruecksetzen;;401;401;401;+;403;403;403;403;403;403;403;nur Admin - unbekannt -> 404
 DELETE;api/konten/999999;;401;401;401;+;403;403;403;403;403;403;403;nur Admin - unbekannt -> 404
 GET;api/konten/protokoll;;401;401;401;+;403;403;403;403;403;403;403;nur Admin
-GET;api/konten/sammel/uebersicht;;401;401;401;+;403;403;403;403;403;403;403;nur Admin
-POST;api/konten/sammel;kaputt;401;401;401;+;403;403;403;403;403;403;403;nur Admin
+GET;api/konten/sammel/uebersicht;;401;401;401;+;403;+;+;403;403;403;403;Admin - KZ (447): KL/SK nur ihre Klassen bzw. Stufen
+POST;api/konten/sammel;kaputt;401;401;401;+;403;+;+;403;403;403;403;Admin - KZ (447): KL/SK nur Schuelerkonten ihrer Zustaendigkeit (Objekte)
 GET;api/konten/schild-vorschlaege;;401;401;401;+;403;403;403;403;403;403;403;nur Admin
 POST;api/konten/schild-vorschlaege;kaputt;401;401;401;+;403;403;403;403;403;403;403;nur Admin
 POST;api/konten/testkonten;kaputt;401;401;401;+;403;403;403;403;403;403;403;nur Admin - LT (437): Testkonten, nur Probebetrieb bzw. Entwicklung

@@ -189,6 +189,35 @@ public static class KontenService
         return inKlasse.Concat(inStufe).ToHashSet();
     }
 
+    /// <summary>KZ (447, 448): eine Klasse (von heute) bzw. Stufe (Schüler ohne Klasse) mit ihren Schülern.</summary>
+    public sealed record SchuelerGruppe(string Gruppe, string Art, List<int> Ids);   // Art: Klasse | Stufe
+
+    /// <summary>
+    /// Klassen von heute und – für Schüler ohne Klasse (ohne Abgang) – ihre Stufen, wie die Übersicht der Sammelanlage.
+    /// KZ: gemeinsame Grundlage für die Sammelanlage und die Elterncodes einer ganzen Klasse bzw. Stufe.
+    /// </summary>
+    public static async Task<List<SchuelerGruppe>> GruppenAsync(AppDbContext db)
+    {
+        var heute = KlassenbuchService.Heute();
+        var inKlasse = await db.Zugehoerigkeiten
+            .Where(z => z.Lerngruppe!.Typ == LerngruppeTyp.Klasse)
+            .GueltigAm(heute)                                // Phase 5.2b-1: Klasse von heute
+            .Select(z => new { Gruppe = z.Lerngruppe!.Bezeichnung, z.SchuelerId })
+            .ToListAsync();
+        var mitKlasse = inKlasse.Select(x => x.SchuelerId).ToHashSet();
+        // Phase 5.2b-1: Abgänge (Status „abgang“) zählen nicht mehr.
+        var ohneKlasse = (await db.Schueler.Where(s => s.Status == null || s.Status != "abgang")
+                .Select(s => new { s.Id, s.Stufe }).ToListAsync())
+            .Where(s => !mitKlasse.Contains(s.Id) && !string.IsNullOrWhiteSpace(s.Stufe))
+            .Select(s => new { Gruppe = s.Stufe.Trim().ToUpperInvariant(), SchuelerId = s.Id });
+        var cmp = StringComparer.OrdinalIgnoreCase;
+        return inKlasse.GroupBy(x => x.Gruppe, cmp).Select(g => new SchuelerGruppe(g.Key, "Klasse",
+                g.Select(x => x.SchuelerId).Distinct().ToList()))
+            .Concat(ohneKlasse.GroupBy(x => x.Gruppe, cmp).Select(g => new SchuelerGruppe(g.Key, "Stufe",
+                g.Select(x => x.SchuelerId).Distinct().ToList())))
+            .ToList();
+    }
+
     /// <summary>Namen, die im Passwort nicht vorkommen dürfen (Benutzername, Kürzel, Vor-/Nachname).</summary>
     public static async Task<List<string?>> VerboteneNamenAsync(AppDbContext db, Benutzer u)
     {

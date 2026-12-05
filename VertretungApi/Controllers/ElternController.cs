@@ -34,6 +34,10 @@ namespace VertretungApi.Controllers;
 //    POST   api/eltern/schueler/{id}/code         neuer Code (nur in der Antwort; ersetzt einen offenen)
 //    DELETE api/eltern/verknuepfung/{id}          Verknüpfung trennen
 //    POST   api/eltern/verknuepfung/{id}/passwort Passwort des Elternkontos zurücksetzen (Startpasswort)
+//  KZ (448–453) – Klassenleitung/Stufenkoordination (nur ihre Klassen bzw. Stufen), Admin, Sekretariat mit Schalter:
+//    GET    api/eltern/sammelcodes/gruppen        Klassen bzw. Stufen mit Zahl der Kinder ohne Elternkonto
+//    POST   api/eltern/sammelcodes                Vorschau bzw. Erzeugen { gruppe, offeneErsetzen, freienPlatz, nur, erzeugen }
+//                                                 – Codes nur in der Antwort des Erzeugens
 //
 //  Antworten: „Elternzugang anbieten“ aus → 403 mit Text (Eltern; Codes); fremdes oder unbekanntes Kind → 404; Bereich aus →
 //  403 mit Text. Leseprotokoll (P6b): Plan, Fehlzeiten, Hausaufgaben und Themen eines Kindes (Rolle Eltern), „Elternzugang…“;
@@ -278,6 +282,32 @@ public class ElternController : ControllerBase
         if (u == null) return Unauthorized();
         var e = await ElternService.CodeErzeugenAsync(_db, _einst, _anmeldung.JwtKey, u, id);
         return e.Dto != null ? Ok(e.Dto) : Fehler(e.Ergebnis);
+    }
+
+    // ---- KZ (448–453): Elterncodes für eine ganze Klasse bzw. Stufe ----
+
+    [Authorize(Roles = Rollen.ElternCodes)]
+    [HttpGet("sammelcodes/gruppen")]
+    public async Task<IActionResult> SammelGruppen()
+    {
+        var u = await NutzerAsync();
+        if (u == null) return Unauthorized();
+        var (e, dto) = await ElternService.SammelGruppenAsync(_db, _einst, u);
+        return dto != null ? Ok(dto) : Fehler(e);
+    }
+
+    [Authorize(Roles = Rollen.ElternCodes)]
+    [HttpPost("sammelcodes")]
+    public async Task<IActionResult> Sammelcodes([FromBody] ElternSammelDto dto)
+    {
+        var u = await NutzerAsync();
+        if (u == null) return Unauthorized();
+        var e = await ElternService.SammelAsync(_db, _einst, _anmeldung.JwtKey, u, dto);
+        if (e.Dto == null) return Fehler(e.Ergebnis);
+        // Leseprotokoll (P6b): wie „Elternzugang…“, hier für die ganze Klasse bzw. Stufe (Vorschau und Erzeugen)
+        await _lese.AufzeichnenAsync(User, new LeseZugriff(LeseAnsichten.Elternzugang,
+            LeseAnsichten.GruppenGegenstand(e.Dto.Gruppe), Gruppe: e.Dto.Gruppe));
+        return Ok(e.Dto);
     }
 
     [Authorize(Roles = Rollen.Leitung)]

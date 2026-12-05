@@ -60,6 +60,9 @@ Schalter:
    (`TS_daten.json`, `zugaenge.schueler_voll` – kein Zugang der Tabellen; `seed/pseudodaten` macht den zweiten Schüler jeder Stufe
    der Sek II volljährig, den ersten nicht).
 10. Objekt-Tabelle: **zuerst alle lesenden Zeilen, dann die schreibenden** (PUT/POST) in der Reihenfolge der Datei.
+    KZ (447, 448): Abschnitt K – Sammelanlage für Klassenleitung/Stufenkoordination (nur Schüler ihrer Klasse bzw. Stufe) und
+    Elterncodes für eine ganze Klasse bzw. Stufe (`api/eltern/sammelcodes`: Vorschau, Gründe, 409 ohne Auswahl; zuletzt erzeugt
+    die Stufenkoordination Codes für die Q1).
 11. **Sonderzustände:** gesperrtes Konto (Klassenleitung bzw. Stufenkoordination sperrt und entsperrt ein Schülerkonto ihrer
     Zuständigkeit; altes Token ungültig, Anmeldung 401 bzw. 403), Faktor-Pflicht für Lehrkräfte (an, prüfen, aus).
     P7a: **Sekretariat** – ausgeschaltet (403 mit Hinweis, Anmeldung bleibt), Faktor-Pflicht (nur Einrichtung), „gilt als

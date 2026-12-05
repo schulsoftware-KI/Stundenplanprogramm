@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-  https://schulsoftware-ki.github.io/Stundenplanprogramm/klassenbuch/ – Stand 05.12.2026, Version 1.0
+  https://schulsoftware-ki.github.io/Stundenplanprogramm/klassenbuch/ – Stand 06.12.2026, Version 1.1
   Liegt in docs/klassenbuch/ neben den Bildschirmfotos dieser Seite.
   Aushang (AU) und Web-Push (WP) sind nicht in 1.0 – erst nennen, wenn sie im stabilen Release sind.
 -->
@@ -443,7 +443,9 @@
       <p class="basis">Das Klassenbuch lässt sich vorher mit Testdaten auf dem eigenen Windows-Rechner ausprobieren – ohne
         Server: <a href="https://github.com/schulsoftware-KI/Stundenplanprogramm/blob/master/docs/Lokal_ausprobieren.md" target="_blank" rel="noopener">Lokal ausprobieren</a>.</p>
       <div class="stand">
-        <strong>Version 1.0 · Dezember 2026.</strong> Geprüft auf zwei Testservern: im Probebetrieb mit erfundenen Daten und im
+        <strong>Version 1.1 · Dezember 2026.</strong> <b>Neu:</b> Klassenleitung und Stufenkoordination legen Schülerkonten
+        ihrer Klasse selbst an und geben Elterncodes für die ganze Klasse auf einmal aus – als Zettel zum Ausschneiden, auf
+        Wunsch je Kind ein Blatt mit Schüler- und Elternzugang. Geprüft auf zwei Testservern: im Probebetrieb mit erfundenen Daten und im
         Echtbetrieb mit den SchILD-Musterdaten des Landes NRW. Ein Einsatz mit echten Daten an einer Schule steht noch aus.
         Vor dem Echtbetrieb klärt die Schule Anbieter, Vertrag zur Auftragsverarbeitung und die übrigen Unterlagen mit ihrer
         bzw. ihrem Datenschutzbeauftragten.
@@ -475,15 +477,17 @@
       <div class="role"><h3>Klassenleitung und Stufenkoordination</h3>
         <ul><li>Übersicht mit Fehlquote je Schülerin und Schüler</li><li>Offene Fälle und Entschuldigungen</li>
           <li>Krankmeldungen von Eltern und volljährigen Schülern</li><li>Fehlstunden bewerten</li>
-          <li>Klassenbuch als PDF, Fehlzeiten als CSV</li><li>Schülerkonten sperren und entsperren</li></ul></div>
+          <li>Klassenbuch als PDF, Fehlzeiten als CSV</li><li>Schülerkonten der Klasse anlegen, sperren und entsperren</li>
+          <li>Elterncodes für die ganze Klasse auf einmal – vier Zettel je A4-Seite</li></ul></div>
       <div class="role"><h3>Schülerinnen und Schüler</h3>
         <ul><li>Hausaufgaben und Themen der eigenen Kurse</li><li>Eigene Fehlzeiten</li>
           <li>Krankmeldung, wenn die Schule sie freischaltet</li><li>Volljährige entscheiden selbst über den Zugang ihrer Eltern</li></ul></div>
       <div class="role"><h3>Eltern <span class="opt">· optional</span></h3>
         <ul><li>Plan des Kindes</li><li>Krankmeldung</li><li>Einträge zum Kind</li>
-          <li>Zugang über einen Code der Klassenleitung</li></ul></div>
+          <li>Zugang über einen Code der Klassenleitung – auf einem Zettel, den die Schule ausgibt</li></ul></div>
       <div class="role"><h3>Sekretariat <span class="opt">· optional</span></h3>
-        <ul><li>Telefonische Fehlmeldungen für mehrere Stunden auf einmal eintragen</li></ul></div>
+        <ul><li>Telefonische Fehlmeldungen für mehrere Stunden auf einmal eintragen</li>
+          <li>Auf Wunsch der Schule: Elterncodes ausgeben, auch für eine ganze Klasse</li></ul></div>
       <div class="role"><h3>Admin</h3>
         <ul><li>Konten verwalten, Vorschläge und Importe aus SchILD</li><li>Einstellungen der Schule (was Eltern sehen, wer krank melden darf)</li>
           <li>Zugriffsprotokoll und Auskunft nach Art. 15 DSGVO</li><li>Jahresablauf: Halbjahres- und Schuljahreswechsel Schritt für Schritt</li></ul></div>

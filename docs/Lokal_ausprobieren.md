@@ -94,8 +94,8 @@ diesem Rechner aus erreichbar.
 1. **`Desktop\Stundenplan V4.exe`** starten → Knopf **1** → `Testserver\Testdaten\Beispiel-Stundenplan.xlsx` öffnen.
 2. **„22. Vertretung: Schuljahreskalender“**: **„Erster Schultag“** und **„Letzter Schultag“** eintragen (z. B. 02.09.2026 und
    16.07.2027), **„Feiertage + NRW-Ferien importieren“** → **„Speichern und schließen“**. Ohne diesen Kalender öffnet sich der
-   Wocheneditor nicht.
-3. **„24. Tages-Vertretungseditor“** (Wocheneditor) → **„Server verbinden…“** → **„Neu…“** → Name `Lokal`.
+   Vertretungseditor nicht.
+3. **„24. Vertretungseditor“** → **„Server verbinden…“** → **„Neu…“** → Name `Lokal`.
 4. **„Adresse:“** `http://localhost:5080` · **„Schlüssel:“** den Push-Schlüssel aus dem Fenster des Testservers bzw. aus
    `push-schluessel.txt` (Feld zuerst anklicken, dann einfügen).
 5. **„Verbindung testen“** → „1. Lebenszeichen: ok“ … „4. Betriebsart: Probebetrieb“ → **„Diese Verbindung benutzen“** → **OK**.
@@ -105,7 +105,7 @@ diesem Rechner aus erreichbar.
 
 ## 6 Testdaten einspielen
 
-1. **Schülerinnen, Schüler, Klassen und Kurse:** im Wocheneditor **„SchILD-Daten…“** → **„Pseudo-Export erzeugen…“** → Ordner
+1. **Schülerinnen, Schüler, Klassen und Kurse:** im Vertretungseditor **„SchILD-Daten…“** → **„Pseudo-Export erzeugen…“** → Ordner
    wählen (z. B. `C:\Stundenplan-Test\Pseudo`) → **„Prüflauf“** → Reiter **„Import“** → **„Vorschau berechnen“** →
    **„Importieren…“**. Dafür ist **kein SchILD** nötig – die Daten sind erfunden.
 2. **Testkonten:** in der App Kontomenü → **„Konten verwalten“** → Reiter **„Sammelanlage“** → **„Testkonten anlegen“**. Die App
@@ -121,7 +121,7 @@ diesem Rechner aus erreichbar.
 
 ## 7 Ausprobieren
 
-- **Vertretungen:** im Wocheneditor eine Lehrkraft abwesend setzen, über „Vertretung durch …“ besetzen, **„Online veröffentlichen“**
+- **Vertretungen:** im Vertretungseditor eine Lehrkraft abwesend setzen, über „Vertretung durch …“ besetzen, **„Online veröffentlichen“**
   – danach in der App beim Konto der Klasse oder der Vertretungslehrkraft ansehen.
 - **Klassenbuch:** als `test-lehrkraft` eine Stunde öffnen, Anwesenheit, Thema und Hausaufgabe eintragen; als
   `test-klassenleitung` die Übersicht und die Fehlzeiten ansehen; als `test-eltern` das Kind.
@@ -130,7 +130,7 @@ diesem Rechner aus erreichbar.
 - **Handyansicht:** im Browser **Strg+Umschalt+M** (Firefox, „Bildschirmgrößen testen“) und ein Handy-Format wählen. Ein echtes Handy
   erreicht den Testserver nicht (Abschnitt 9).
 - Hilfe zu jeder Seite: Knopf **„?“**; die [Anleitung für die Vertretungsplanung](Anleitung_Vertretungsplaner.docx) beschreibt den
-  Wocheneditor ausführlich.
+  Vertretungseditor ausführlich.
 
 ## 8 Beenden, neu beginnen, entfernen
 
@@ -156,5 +156,5 @@ diesem Rechner aus erreichbar.
 
 Ohne Testserver läuft das Desktop-Programm allein – dafür genügt `Stundenplan-Desktop.zip`: Knopf 1 →
 [`Beispiel-Stundenplan.xlsx`](https://github.com/schulsoftware-KI/Stundenplanprogramm/raw/master/docs/Beispiel-Stundenplan.xlsx)
-öffnen. Stundenplan-Generator, Wocheneditor, Vertretungsvorschläge, Zählung, Kalender und Ausdrucke funktionieren auch ohne
+öffnen. Stundenplan-Generator, Vertretungseditor, Vertretungsvorschläge, Zählung, Kalender und Ausdrucke funktionieren auch ohne
 Verbindung; nur „Online veröffentlichen“ und der SchILD-Import brauchen einen Server.

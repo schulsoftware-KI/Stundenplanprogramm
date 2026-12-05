@@ -11,9 +11,9 @@ using System.Windows;
 namespace Stundenplan_V2.Vertretung
 {
     // =====================================================================
-    //  P3 (Kleinigkeit c, Entscheidung 199): Passt der Plan im Wocheneditor zum veröffentlichten Grundplan?
+    //  P3 (Kleinigkeit c, Entscheidung 199): Passt der Plan im Vertretungseditor zum veröffentlichten Grundplan?
     //
-    //  Beim Test von V3 und von 5.2c-2 stand im Wocheneditor „Plan“ statt „oT_1“ – die Vertretungen bzw. die
+    //  Beim Test von V3 und von 5.2c-2 stand im Vertretungseditor „Plan“ statt „oT_1“ – die Vertretungen bzw. die
     //  SchILD-Vorschau rechneten dann mit einem anderen Plan als die App. „Online veröffentlichen“ und
     //  „Zeitraum veröffentlichen…“ fragen deshalb vorher die Grundplan-Versionen der API ab
     //  (GET /api/grundplan/veroeffentlicht, X-Api-Key, ohne Personendaten) und warnen, wenn an einem der Tage
@@ -97,7 +97,7 @@ namespace Stundenplan_V2.Vertretung
             if (e.KeinGrundplan)
                 return $"In der App gilt {wann} noch kein Grundplan. Die Vertretungen erscheinen dort erst, wenn ein Grundplan " +
                        "ab diesem Tag (bzw. ab Schuljahresbeginn) veröffentlicht ist – „Grundplan veröffentlichen…“.";
-            return $"Im Wocheneditor ist der Plan „{planSpalte}“ geladen, in der App gilt {wann} der Grundplan {Liste(e.Andere)}. " +
+            return $"Im Vertretungseditor ist der Plan „{planSpalte}“ geladen, in der App gilt {wann} der Grundplan {Liste(e.Andere)}. " +
                    "Die Vertretungen passen dann nicht zu den Stunden in der App (andere Lehrkräfte, Klassen oder Räume).";
         }
 

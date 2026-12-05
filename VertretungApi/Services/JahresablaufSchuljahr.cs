@@ -169,7 +169,7 @@ public static partial class Jahresablauf
 
         if (kal == null && !abgeschlossen)
             return new JaKarteDto("schuljahr", titel, Grau,
-                $"Für das Schuljahr {jahr} gibt es in der App noch keinen Kalender (Desktop: Wocheneditor → „Grundplan " +
+                $"Für das Schuljahr {jahr} gibt es in der App noch keinen Kalender (Desktop: Vertretungseditor → „Grundplan " +
                 "veröffentlichen…“) – ohne ihn gibt es keinen letzten Schultag.", null, null, false, weiterePunkte);
 
         DateOnly? ab = kal?.Letzter.AddDays(-VorlaufSchuljahrTage);
@@ -362,7 +362,7 @@ public static partial class Jahresablauf
             warnungen.Add($"Für {neu} gibt es noch keinen Kalender – erst im Desktop „Grundplan veröffentlichen…“ für {neu}. Bis " +
                           "dahin rechnet „Anwesenheit erfasst ab“ mit heute, und der Plan zeigt „Außerhalb des Schuljahres“.");
         if (!await db.GrundplanVersionen.AnyAsync(v => v.Schuljahr == neu))
-            warnungen.Add($"Für {neu} ist noch kein Grundplan veröffentlicht (Desktop: Wocheneditor → „Grundplan veröffentlichen…“).");
+            warnungen.Add($"Für {neu} ist noch kein Grundplan veröffentlicht (Desktop: Vertretungseditor → „Grundplan veröffentlichen…“).");
         if (setzen && !await SchuljahrRechte.IstAbgeschlossenAsync(db, bisher))
             warnungen.Add($"{bisher} ist noch nicht abgeschlossen – es bleibt für Nachträge bearbeitbar, bis du es abschließt.");
         int zust = await db.Benutzer.CountAsync(b => b.Zustaendig != null && b.Zustaendig != ""
@@ -386,7 +386,7 @@ public static partial class Jahresablauf
         var zeileNeu = zeilen.FirstOrDefault(z => z.Schuljahr == neu);
         string desktop = (kalNeu ? $"Kalender {neu} ist da" : $"Kalender {neu} fehlt noch") + ", " +
                          (planNeu ? $"Grundplan {neu} ist da" : $"Grundplan {neu} fehlt noch") +
-                         (kalNeu && planNeu ? "." : " (Desktop: Wocheneditor → „Grundplan veröffentlichen…“ für " + neu + ").");
+                         (kalNeu && planNeu ? "." : " (Desktop: Vertretungseditor → „Grundplan veröffentlichen…“ für " + neu + ").");
         var aktion = new[] { new JaAktionDto("vorbereiten", $"Schuljahr {neu} vorbereiten…", neu) };
 
         if (w.Schuljahr == neu)
@@ -442,7 +442,7 @@ public static partial class Jahresablauf
         if (erster == null)
             return new JaPunktDto("jahreswechselImport", titel, Grau,
                 $"Noch kein SchILD-Import für {neu}{art}. Nach „Schuljahr {neu} vorbereiten…“: in SchILD das neue Schuljahr " +
-                $"exportieren, dann im Desktop (Wocheneditor mit dem Schuljahr {neu}) „SchILD-Daten…“. Die Vorschau vergleicht " +
+                $"exportieren, dann im Desktop (Vertretungseditor mit dem Schuljahr {neu}) „SchILD-Daten…“. Die Vorschau vergleicht " +
                 $"mit {Verschieben(neu, -1)}: versetzt, wiederholt, Abgänge, fehlt im Export.", Ziele: ziel);
         var am = Ortszeit.TagAusUtc(erster.Zeit);
         return new JaPunktDto("jahreswechselImport", titel, Gruen,

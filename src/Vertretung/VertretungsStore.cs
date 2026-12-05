@@ -79,9 +79,9 @@ namespace Stundenplan_V2.Vertretung
         private const string TRENNER = ";";   // Trennzeichen in Klassenlisten
 
         // =================================================================
-        //  P5b-2 (244, Nacharbeit F1): Arbeitsjahr – mit welcher Datei Wocheneditor und „Vertretung erfassen“ arbeiten
+        //  P5b-2 (244, Nacharbeit F1): Arbeitsjahr – mit welcher Datei Vertretungseditor und „Vertretung erfassen“ arbeiten
         //
-        //  Bisher allein die zuletzt geschriebene Vertretung_*.xlsx. Das ist zerbrechlich: Ein noch offener Wocheneditor bzw.
+        //  Bisher allein die zuletzt geschriebene Vertretung_*.xlsx. Das ist zerbrechlich: Ein noch offener Vertretungseditor bzw.
         //  „Vertretung erfassen“ eines anderen Jahres macht beim Speichern seine Datei wieder zur jüngsten (auch OneDrive kann
         //  Zeitstempel ändern). Deshalb merkt sich der Kalender (Button 22) das gewählte Jahr in einer kleinen Textdatei neben
         //  der Plandatei („Schuljahr öffnen“, Feld „Schuljahr“ + „öffnen? Ja“, Speichern). Fehlt sie bzw. ihre Datei: wie bisher.

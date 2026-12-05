@@ -8,11 +8,11 @@ using System.Windows;
 namespace Stundenplan_V2.Vertretung
 {
     /// <summary>
-    /// U-1b: Knopf „Untis-Vertretungen…“ im Wocheneditor. Öffnet das Fenster „Vertretungen aus Untis“ (UntisDialog).
+    /// U-1b: Knopf „Untis-Vertretungen…“ im Vertretungseditor. Öffnet das Fenster „Vertretungen aus Untis“ (UntisDialog).
     /// Nutzt – wie „Grundplan veröffentlichen…“ und „SchILD-Daten…“ – die oben unter „Plan“ gewählte Plan-Spalte.
     /// Die Tage mit Buchungen im Vertretungsmodul gehen für die Warnung „eine Quelle je Tag“ mit (Entscheidung 120).
-    /// U-2: Das Fenster ist nicht modal (es kann den Ordner beobachten, während der Wocheneditor bedienbar bleibt); es
-    /// gibt höchstens eines. Schließt der Wocheneditor, endet das Beobachten – vorher fragt er nach.
+    /// U-2: Das Fenster ist nicht modal (es kann den Ordner beobachten, während der Vertretungseditor bedienbar bleibt); es
+    /// gibt höchstens eines. Schließt der Vertretungseditor, endet das Beobachten – vorher fragt er nach.
     /// </summary>
     public partial class TagesEditorDialog
     {
@@ -66,14 +66,14 @@ namespace Stundenplan_V2.Vertretung
                 if (u.Beschaeftigt)
                 {
                     MessageBox.Show(this, "Im Fenster „Vertretungen aus Untis“ wird gerade gelesen bzw. veröffentlicht. Bitte warten " +
-                        "oder dort „Abbrechen“ wählen.", "Wocheneditor schließen", MessageBoxButton.OK, MessageBoxImage.Information);
+                        "oder dort „Abbrechen“ wählen.", "Vertretungseditor schließen", MessageBoxButton.OK, MessageBoxImage.Information);
                     e.Cancel = true;
                 }
                 else if (u.Beobachtet)
                 {
-                    if (MessageBox.Show(this, "Im Fenster „Vertretungen aus Untis“ wird der Ordner beobachtet. Mit dem Wocheneditor " +
+                    if (MessageBox.Show(this, "Im Fenster „Vertretungen aus Untis“ wird der Ordner beobachtet. Mit dem Vertretungseditor " +
                             "schließt auch dieses Fenster, und neue Untis-Dateien werden nicht mehr von selbst veröffentlicht.\n\n" +
-                            "Trotzdem schließen?", "Wocheneditor schließen", MessageBoxButton.YesNo, MessageBoxImage.Question,
+                            "Trotzdem schließen?", "Vertretungseditor schließen", MessageBoxButton.YesNo, MessageBoxImage.Question,
                             MessageBoxResult.No) != MessageBoxResult.Yes)
                         e.Cancel = true;
                     else

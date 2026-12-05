@@ -142,7 +142,7 @@ public class GrundplanController : ControllerBase
 
     /// <summary>
     /// P3 (Kleinigkeit c, Entscheidung 199): veröffentlichte Grundplan-Versionen eines Schuljahres (Plan-Spalte und
-    /// „gilt ab“) für den Desktop – mit dem X-Api-Key, ohne Personendaten. Der Wocheneditor warnt damit, wenn der
+    /// „gilt ab“) für den Desktop – mit dem X-Api-Key, ohne Personendaten. Der Vertretungseditor warnt damit, wenn der
     /// gewählte Plan nicht zum veröffentlichten Grundplan passt.
     /// </summary>
     [DesktopSchnittstelle]   // P6a (229)

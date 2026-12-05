@@ -1004,7 +1004,7 @@ const HI_THEMEN = [
         "Die Zahlen prüfen: **offene** Fehlstunden, **Verspätungen** und **schulische Veranstaltungen** werden nicht " +
           "übertragen, **beurlaubte** Stunden zählen als entschuldigt. Offene Fehlstunden vorher bewerten.",
         "**„Abholcode erzeugen“** – der Code gilt 15 Minuten und für einen Abruf. Ein neuer Code ersetzt den alten.",
-        "Im **Desktop**: Wocheneditor → „SchILD-Daten…“ → aktuellen SchILD-Export wählen und prüfen → Reiter **„Rückweg“** → " +
+        "Im **Desktop**: Vertretungseditor → „SchILD-Daten…“ → aktuellen SchILD-Export wählen und prüfen → Reiter **„Rückweg“** → " +
           "Code eingeben → „Abrufen“ → Vorschau prüfen → **„Datei schreiben…“**. Die Datei dann in SchILD von Hand " +
           "importieren.",
       ] },

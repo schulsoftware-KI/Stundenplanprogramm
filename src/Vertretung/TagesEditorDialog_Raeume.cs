@@ -9,7 +9,7 @@ using System.Windows.Media;
 namespace Stundenplan_V2.Vertretung
 {
     /// <summary>
-    /// R3-D: Räume im Wocheneditor (Teil der partiellen Klasse TagesEditorDialog).
+    /// R3-D: Räume im Vertretungseditor (Teil der partiellen Klasse TagesEditorDialog).
     ///  - Jede Stunde zeigt rechts oben ihren Raum (Raumplan der Plan-Spalte, sonst Fachraum vor
     ///    Stammraum laut UV); geänderte Räume orange mit „→“, gesperrte Räume (Abwesenheit „Raum“) rot mit „⚠“.
     ///  - Klick → „Raum ändern …“: freie Räume dieser Stunde. Bei einer Stunde ohne Buchung entsteht eine
@@ -239,7 +239,7 @@ namespace Stundenplan_V2.Vertretung
             SetzeInfo(raum == null
                 ? $"{wer} am {datum:dd.MM.} Std {z.Stunde}: wieder Raum laut Plan ({(string.IsNullOrWhiteSpace(z.GrundRaum) ? "kein Raum" : z.GrundRaum)})."
                 : $"{wer} am {datum:dd.MM.} Std {z.Stunde}: Raum {raum}" + (n > 1 ? $" (mit {n - 1} Team-Partner)" : "") + ".");
-            _log?.Invoke($"Wocheneditor: Raum {datum:dd.MM.yyyy} Std {z.Stunde} UNr {z.UNr} → {raum ?? "wie im Plan"}.");
+            _log?.Invoke($"Vertretungseditor: Raum {datum:dd.MM.yyyy} Std {z.Stunde} UNr {z.UNr} → {raum ?? "wie im Plan"}.");
         }
 
         private bool SetzeRaumIntern(TagesZelle c, DateTime datum, string? raum)

@@ -50,6 +50,9 @@ API dann unter `http://localhost:5080`, OpenAPI-Doc unter `http://localhost:5080
   `Klassenbuch:HalbjahrAb`, `Klassenbuch:EintraegeLoeschenNachTagen`, `Berichte:NurAdmin` – **seit P3 nur noch
   Startwerte**: Beim ersten Start mit P3 übernimmt die API sie in die Schuleinstellungen; danach gilt, was der Admin in
   der App einstellt (Kontomenü → „Einstellungen“), und die Dateiwerte werden ignoriert (Hinweis im Log, wenn sie abweichen).
+  **R1 (LT-B1):** `appsettings.json` bringt `DefaultSchuljahr` und die Klassenbuch-Daten nicht mehr mit – ein neuer Server
+  rechnet das Schuljahr nach dem Datum, „Erfassung ab“ nach dem Kalender (erster Schultag), 2. Halbjahr ab 1. Februar. Die TS setzt
+  ihre bisherigen Startwerte (2026/27, 02.11./03.11.2026, 01.02.2027) selbst über die Umgebung.
 - `Betrieb:HttpsErzwingen` (`true`) – im Echtbetrieb HSTS und Umleitung auf https (Phase 5.1).
 - `Betrieb:Zeitzone` (`Europe/Berlin`) – Zone, in der die API „heute“, Fristen, Uhrzeiten in PDFs/Archiven und das
   Aufräumen um 3 Uhr rechnet (PB-1a, unabhängig von der Uhr des Servers).
@@ -349,7 +352,7 @@ Ohne `von`/`bis` gilt das laufende Schuljahr laut Kalender.
 - **Schema:** neue Tabelle `Entschuldigungen`, neue Spalten in `Anwesenheiten` (`Bewertung`, `Grund`,
   `EntschuldigungId`, `BewertetVon`, `BewertetAm`, `Festgelegt`). Die Schema-Nachrüstung ergänzt sie;
   die DB muss nicht gelöscht werden.
-- **Einstellung** `Klassenbuch:ErfassungAb` (Standard `2026-11-02`): Ab diesem Tag zählen Stunden
+- **Einstellung** `Klassenbuch:ErfassungAb` (seit P3 „Anwesenheit erfasst ab“, Standard erster Schultag laut Kalender): Ab diesem Tag zählen Stunden
   ohne Anwesenheit als „nicht erfasst“.
 
 In der PWA: Kontomenü → „Fehlzeiten“ (Personal) bzw. „Meine Fehlzeiten“ (Schüler). Reiter
@@ -916,7 +919,7 @@ Startpasswort (nur in der Antwort), Kontenprotokoll „Testkonten“. Antwort wi
 
 > Seit EB-2 frei benannte Verbindungen und Format 3 – siehe „Desktop: Verbindungen (EB-2)“. Dieser Abschnitt beschreibt PB-2.
 
-Knopf **„Server verbinden…“** im Wocheneditor und im SchILD-Fenster (Reiter „Import“; vorher „Online-Einstellungen…“).
+Knopf **„Server verbinden…“** im Vertretungseditor und im SchILD-Fenster (Reiter „Import“; vorher „Online-Einstellungen…“).
 Code: `src/Vertretung/ServerVerbindenDialog.cs`, `OnlineSync_Verbindung.cs`, `PushSchluessel.cs`. Keine API-Änderung.
 
 - **Zwei Verbindungen**, eine aktiv: **„Entwicklung“** (Vorgabe `http://localhost:5080`; ohne gespeicherten Schlüssel gilt
@@ -934,7 +937,7 @@ Code: `src/Vertretung/ServerVerbindenDialog.cs`, `OnlineSync_Verbindung.cs`, `Pu
 - **„Verbindung testen“:** 1. `GET /api/gesundheit` (ohne Schlüssel), 2. `GET /api/auth/optionen` (Name der Schule),
   3. `GET /api/schild/status` mit Schlüssel (gültig bzw. 401), 4. Betriebsart (Entwicklung | Probebetrieb | Echtbetrieb) mit
   Hinweis, wenn sie nicht zur Verbindung passt. Der Schlüssel geht erst hinaus, wenn 1. geklappt hat.
-- **Anzeige „veröffentlicht nach: …“** im Wocheneditor, SchILD- und Untis-Fenster (Testserver violett); aktualisiert beim
+- **Anzeige „veröffentlicht nach: …“** im Vertretungseditor, SchILD- und Untis-Fenster (Testserver violett); aktualisiert beim
   Aktivieren des Fensters. „Ordner beobachten“ (Untis) meldet eine Umstellung im Protokoll und hält Tage, wenn Adresse oder
   Schlüssel fehlen.
 - **„Seed-Schüler entfernen…“** erscheint nur, wenn der Status `betrieb = "Entwicklung"` meldet (nicht im Probebetrieb, 299 d).
@@ -965,7 +968,7 @@ Freigabe. Nur Desktop – **keine API-Änderung**, keine Migration.
   Verbindung; scheitert sie, wird ohne Prüfung gesendet). **Wechsel zum Echtbetrieb** → einmalige Rückfrage „Weiter senden?“;
   vom Echtbetrieb weg → Hinweis. „Ordner beobachten“ (Untis) fragt nie, sondern **hält** die Tage, bis „Geänderte Tage trotzdem
   senden…“.
-- **Anzeige „veröffentlicht nach: …“** (Wocheneditor, SchILD-, Untis-Fenster, Liste) nach der Betriebsart: Entwicklung grau,
+- **Anzeige „veröffentlicht nach: …“** (Vertretungseditor, SchILD-, Untis-Fenster, Liste) nach der Betriebsart: Entwicklung grau,
   Probebetrieb violett, **Echtbetrieb weiß auf Dunkelrot „ECHTBETRIEB – …“**, unbekannt orange; ein Problem (kein Schlüssel,
   http nach außen …) geht vor (orange ⚠).
 - **Ziel in Bestätigungen und Protokoll:** „Grundplan veröffentlichen…“, „Zeitraum veröffentlichen…“, Untis „Veröffentlichen“ /
@@ -987,7 +990,7 @@ Freigabe. Nur Desktop – **keine API-Änderung**, keine Migration.
 
 ## SchILD-Daten prüfen und Pseudo-Export (Phase 5.2a, Desktop)
 
-Nur Desktop, **keine API- und keine Schemaänderung, es wird nichts gesendet.** Im Vertretungs-Wocheneditor
+Nur Desktop, **keine API- und keine Schemaänderung, es wird nichts gesendet.** Im Vertretungseditor
 (Button 24) öffnet **„SchILD-Daten…“** (neben „Grundplan veröffentlichen…“) das Fenster „SchILD-Daten prüfen“.
 Es nutzt die oben unter „Plan“ gewählte Plan-Spalte. Code: `src/Vertretung/Schild/`.
 
@@ -1143,11 +1146,11 @@ mit fertigen Testdateien prüfen. Vorschlag und Entscheidungen: `claude/5.2b_Vor
 
 ## SchILD-Import im Desktop (Phase 5.2b-2b-1)
 
-Im Vertretungs-Wocheneditor (Button 24) → „SchILD-Daten…“ hat das Fenster (jetzt „SchILD-Daten prüfen und importieren“)
+Im Vertretungseditor (Button 24) → „SchILD-Daten…“ hat das Fenster (jetzt „SchILD-Daten prüfen und importieren“)
 den Reiter **„Import“**. Code: `src/Vertretung/Schild/SchildDialog_Import.cs`, `SchildNutzlast.cs`, `SchildSchluessel.cs`,
 `SchildImportClient.cs`; Verbindungsmeldungen `src/Vertretung/OnlineVerbindung.cs`. Keine API- und keine Schemaänderung.
 
-- **Voraussetzungen:** Prüflauf ohne Fehler, Zuordnung möglich und gespeichert, Abschnitt im Schuljahr des Wocheneditors.
+- **Voraussetzungen:** Prüflauf ohne Fehler, Zuordnung möglich und gespeichert, Abschnitt im Schuljahr des Vertretungseditors.
   Server-Adresse und Schlüssel wie beim Veröffentlichen (aktive Verbindung, Knopf „Server verbinden…“).
 - **„Vorschau berechnen“:** fragt zuerst `GET /api/schild/status` ab. **Passt die Art der Daten nicht zur API
   (Entwicklung nur Pseudodaten, Echtbetrieb nur echte), sendet der Desktop nichts** – echte Namen gehen nie an eine
@@ -1322,7 +1325,7 @@ Entscheidungen 138–141 (`claude/Einrichtung_Vorschlag.md`) und 199–203 (`cla
   in der App zeigt sie (null = keine Angabe bzw. Import vor P3).
 - **Desktop (Kleinigkeit c):** `GET /api/grundplan/veroeffentlicht?schuljahr=` (X-Api-Key) liefert Plan-Spalte und „gilt
   ab“ der Grundplan-Versionen; „Online veröffentlichen“, „Zeitraum veröffentlichen…“ und die SchILD-Vorschau warnen, wenn
-  der Plan im Wocheneditor nicht zum veröffentlichten Grundplan passt.
+  der Plan im Vertretungseditor nicht zum veröffentlichten Grundplan passt.
 
 ## Jahresablauf, Halbjahr und Fristen (P4a, 5.3a)
 
@@ -1448,7 +1451,7 @@ Entscheidungen 218, 243–248, 252 (`claude/P5b_Vorschlag.md`). **Keine Migratio
   wandern mit, zwei Klassen tauschen; Varianten „Abschlussjahrgang nicht im Export“ und „eine ganze Klasse fehlt“.
 - **Desktop, Kalender:** ein anderes Schuljahr ohne eigene Datei legt ein neues Schuljahr an (eigene `Vertretung_<Jahr>.xlsx`
   mit Vertretungsarten und Kompetenzen, ohne Abwesenheiten/Vertretungen); die Datei eines anderen Jahres wird nie
-  überschrieben; „Schuljahr öffnen ▾“ wählt eine vorhandene Datei (sie wird die jüngste – damit arbeiten Wocheneditor und
+  überschrieben; „Schuljahr öffnen ▾“ wählt eine vorhandene Datei (sie wird die jüngste – damit arbeiten Vertretungseditor und
   „Vertretung erfassen“).
 - **Desktop, Zuordnung:** Knopf „Festlegungen aus <Vorjahr> übernehmen…“ – Kurs- und Gruppen-Festlegungen des Vorjahres,
   deren Schlüssel im Export vorkommt und die im Jahr des Exports noch keine Festlegung haben.
@@ -1474,7 +1477,7 @@ stehen seit P5a in `Schuljahre`). API: `Services/JahresablaufZustaendigkeit.cs` 
   solange Konten nur für das Vorjahr zuständig sind (Knopf „Zuständigkeiten für … übernehmen…“); grün, wenn keine mehr übrig
   sind bzw. nach dem Übernehmen (mit Datum und Person). Ist das Vorjahr schon abgeschlossen, steht der Punkt bei den
   weiteren Punkten der Karte, solange noch ein Konto nur dafür zuständig ist.
-- Nacharbeit P5b-1: Desktop-Kalender merkt das Arbeitsjahr in `Vertretung_Arbeitsjahr.txt` neben der Plandatei (Wocheneditor
+- Nacharbeit P5b-1: Desktop-Kalender merkt das Arbeitsjahr in `Vertretung_Arbeitsjahr.txt` neben der Plandatei (Vertretungseditor
   und „Vertretung erfassen“ lesen sie; ohne sie die jüngste Datei); erster/letzter Schultag außerhalb des Schuljahres → kein
   Import, Rückfrage beim Speichern; Sperre „ohne Folgeklasse“ hat die eigene Art `OhneFolgeklasse` mit eigenem „Was tun?“;
   Kästchen „Bestätigen“ im Reiter „Import“ mit einem Klick.
@@ -1699,7 +1702,7 @@ Entscheidungen 232–238 (`claude/P6_Vorschlag.md` §8–§11). Keine Migration 
 ## Vertretungen aus Untis (U-1b und U-2, Desktop)
 
 Übergangsphase: Die Schule plant die Vertretungen weiter in Untis; App und Klassenbuch zeigen sie trotzdem. Nur
-Desktop, **keine API- und keine Schemaänderung** (die Schnittstelle kam mit U-1a). Im Vertretungs-Wocheneditor
+Desktop, **keine API- und keine Schemaänderung** (die Schnittstelle kam mit U-1a). Im Vertretungseditor
 (Button 24) öffnet **„Untis-Vertretungen…“** (neben „SchILD-Daten…“) das Fenster „Vertretungen aus Untis“. Es nutzt die
 oben unter „Plan“ gewählte Plan-Spalte. Code: `src/Vertretung/Untis/`, Konzept und Entscheidungen 117–135:
 `claude/Untis_Vorschlag.md` (Claude-Projekt).
@@ -1713,7 +1716,7 @@ oben unter „Plan“ gewählte Plan-Spalte. Code: `src/Vertretung/Untis/`, Konz
 - **Prüfen:** Reiter **Übersicht** (Datei, Tage, Untis-Arten, Übernahme, Wechsel, offene Vertretungen), **Probleme**
   (Zeile, Spalte, Grund; gleichartige zusammengefasst), **Vorschau** (je Schultag des Zeitraums: Stunde, Klassen, Fach,
   Lehrkraft, Raum jeweils „alt → neu“, wie es in der App ankommt, Untis-Art, Zeile, Gegenstück; Farben wie im
-  Wocheneditor, Klausur pink, ohne Gegenstück grau), **So geht’s**.
+  Vertretungseditor, Klausur pink, ohne Gegenstück grau), **So geht’s**.
 - **Zuordnung:** Datum → Wochentag, Stunde, U-Nr (Feld 5) und absente Lehrkraft (Feld 6) → Grundplan-Stunde
   (`grundUNr` + `originalLehrer`). Ohne Gegenstück → Warnung; gesendet wird trotzdem (die App zeigt eine zusätzliche
   Stunde bzw. Entfall/Raumvertretung haben keine Wirkung). Viele Zeilen ohne Gegenstück → Hinweis „GPU001 neu
@@ -1735,7 +1738,7 @@ oben unter „Plan“ gewählte Plan-Spalte. Code: `src/Vertretung/Untis/`, Konz
   Ferien/Feiertage laut Kalender werden übersprungen. Tag für Tag über `POST /api/plan/push`, mit Fortschritt und
   „Abbrechen“. Die Rückfrage nennt Tage mit Buchungen im Vertretungsmodul, Fehlerzeilen und Zeilen ohne Gegenstück.
 - **Eine Quelle je Tag:** „Server verbinden…“ (vor PB-2 „Online-Einstellungen…“) hat den Schalter **„Vertretungen kommen aus: Vertretungsmodul |
-  Untis“** (`"Quelle"` in `vertretung_online.json`). Bei „Untis“ fragt „Online veröffentlichen“ im Wocheneditor nach,
+  Untis“** (`"Quelle"` in `vertretung_online.json`). Bei „Untis“ fragt „Online veröffentlichen“ im Vertretungseditor nach,
   bevor ein Tag aus dem Vertretungsmodul die Untis-Vertretungen ersetzt; steht die Quelle auf „Vertretungsmodul“, bietet
   das Untis-Fenster beim Veröffentlichen an, sie umzustellen.
 - **Protokoll `untis_import.json`** neben der Plandatei: zuletzt gewählter Ordner, je Lauf Zeit, Datei, Zeitraum, Zahl der
@@ -1748,7 +1751,7 @@ oben unter „Plan“ gewählte Plan-Spalte. Code: `src/Vertretung/Untis/`, Konz
   passende Markierung wird nie überschrieben.
 - **„Bericht kopieren“:** Zahlen und Probleme als Text (Kürzel, Klassen, Fächer, Zeilennummern – keine Absenzgründe,
   keine Texte).
-- **Ordner beobachten (U-2):** Das Fenster ist seit U-2 nicht mehr modal (der Wocheneditor bleibt bedienbar; ein
+- **Ordner beobachten (U-2):** Das Fenster ist seit U-2 nicht mehr modal (der Vertretungseditor bleibt bedienbar; ein
   zweiter Klick auf „Untis-Vertretungen…“ holt es nach vorn). **„Ordner beobachten…“** (unten im Fenster) beobachtet die
   gewählte Datei bzw. `GPU014.TXT` in einem gewählten Ordner (die Datei muss noch nicht da sein), **solange das Fenster
   offen ist** (auch minimiert). Plan = die beim Einschalten gewählte Plan-Spalte; Zeitraum = immer erster bis letzter Tag
@@ -1763,7 +1766,7 @@ oben unter „Plan“ gewählte Plan-Spalte. Code: `src/Vertretung/Untis/`, Konz
   ein neuer Versuch. Reiter **„Beobachten“**: Verlauf (Zeit, Datei, Zahl und Datum der geänderten Tage, Ergebnis – keine
   Inhalte). Läufe stehen mit `"Automatisch": true` und `"TageUnveraendert"` im Protokoll. Tage, die aus dem
   Vertretungsmodul veröffentlicht wurden, bleiben, bis sich der Tag in Untis ändert. Schließen des Fensters bzw. des
-  Wocheneditors beendet das Beobachten (mit Rückfrage). Code: `src/Vertretung/Untis/UntisDialog_Beobachten.cs`.
+  Vertretungseditors beendet das Beobachten (mit Rückfrage). Code: `src/Vertretung/Untis/UntisDialog_Beobachten.cs`.
 
 ## Räume zuweisen – Raumplan (Schritt R1, Desktop)
 
@@ -1871,18 +1874,18 @@ Meldungen) sind unverändert – die Räume sperren und warnen nie.
 ## Räume im Vertretungsmodul (Schritt R3-D, Desktop)
 
 Code: `src/Vertretung/PlanRaeume.cs` (Raum je Stunde, Raumverzeichnis, freie Räume, Raumsperren),
-`src/Vertretung/TagesEditorDialog_Raeume.cs` (Wocheneditor), dazu `TagesplanBerechnung`, `VertretungsService`,
+`src/Vertretung/TagesEditorDialog_Raeume.cs` (Vertretungseditor), dazu `TagesplanBerechnung`, `VertretungsService`,
 `VertretungsDialog`, `VertretungsplanPdfExporter` und `OnlineSync`. **Keine API- und keine Schemaänderung**; die
 Plandatei wird nur gelesen, gebucht wird wie bisher in die Vertretungsdatei (Spalten `OriginalRaum` und
 `VertretungsRaum` im Blatt „Vertretungen“ gab es schon).
 
-- **Raum einer Stunde:** aus dem Blatt „Raumplan“ der im Wocheneditor bzw. in „Vertretung erfassen“ gewählten
+- **Raum einer Stunde:** aus dem Blatt „Raumplan“ der im Vertretungseditor bzw. in „Vertretung erfassen“ gewählten
   Plan-Spalte (Knopf 25, Planeditor, Knopf 3 „aus Untis“) – dieselbe Zuordnung wie beim „Grundplan
   veröffentlichen…“ (Wochentag, Stunde, UNr, Lehrkraft, Fach). Ohne passende Zeile **Fachraum vor Stammraum**
-  laut UV – einheitlich mit der App (vorher zeigte der Desktop Stammraum vor Fachraum). Der Wocheneditor nennt die
+  laut UV – einheitlich mit der App (vorher zeigte der Desktop Stammraum vor Fachraum). Der Vertretungseditor nennt die
   Quelle in der Legendenzeile („Räume: Raumplan „oT_1“ …“) und liest die Räume bei „Aktualisieren“ neu (z. B. nach
   Knopf 25 „Speichern“); „Vertretung erfassen“ liest sie neu, wenn die Plandatei seitdem gespeichert wurde.
-- **Wocheneditor:** Jede Stunde zeigt rechts oben ihren Raum; **orange „→ R199“** = durch eine Buchung geändert,
+- **Vertretungseditor:** Jede Stunde zeigt rechts oben ihren Raum; **orange „→ R199“** = durch eine Buchung geändert,
   **rot „⚠“** = Raum gesperrt (Abwesenheit „Raum“ an diesem Tag/in dieser Stunde). Klick → **„Raum ändern
   (jetzt …) …“** zeigt die freien Räume dieser Stunde: Fachraum laut UV, Räume derselben Fachgruppe, Stammraum laut
   UV, allgemeine Räume (Klassen-/Kursräume, „als Ausweich“) aus demselben Bereich, übrige allgemeine Räume, unter
@@ -1901,25 +1904,25 @@ Plandatei wird nur gelesen, gebucht wird wie bisher in die Vertretungsdatei (Spa
   Vertretungskraft, aber einen neuen Raum (sonst „übersprungen (kein neuer Raum gewählt)“). Vor dem Buchen fragt das
   Fenster, wenn derselbe neue Raum in einer Stunde für verschiedene Unterrichte gewählt ist. Gebuchte Stunden (V1,
   jetzt kräftig gelb) zeigen den gebuchten Raum in „gebucht“ und „neuer Raum“. Die gebuchte Raumsperre sperrt den
-  Raum auch für die Vorschläge im Wocheneditor (löschen lässt sie sich bisher nur im Blatt „Abwesenheiten“ der
+  Raum auch für die Vorschläge im Vertretungseditor (löschen lässt sie sich bisher nur im Blatt „Abwesenheiten“ der
   Vertretungsdatei).
 - **Nachtrag (R3-D-Nachtrag):** Der Tooltip der ganzen Stunde nennt den Raum („Raum: R07c → R07d (geändert)“, bei
   einer Raumsperre mit „⚠“). Raumkombinationen aus dem Blatt „Räume“ („RSh2~RSb1“, „R08f~RKL“) werden nie als Raum
   angeboten, ihre Einzelräume schon. Ist der Raum geändert, steht der Raum laut Plan nur oben („Raum wie im Plan“),
   nicht noch einmal in der Liste. **Belegte Räume bewusst wählbar:** zuerst wie bisher nur freie Räume; ganz unten im
-  Wocheneditor das Untermenü „belegte Räume (n) …“ mit z. B. „R07b (belegt: 07B E L21)“ bzw. „R05a (gesperrt)“ – die
+  Vertretungseditor das Untermenü „belegte Räume (n) …“ mit z. B. „R07b (belegt: 07B E L21)“ bzw. „R05a (gesperrt)“ – die
   Wahl fragt nach („… ist in dieser Stunde belegt durch … – trotzdem?“); „Raum wie im Plan“ ist auch dann wählbar,
   wenn der alte Raum inzwischen belegt ist (mit Rückfrage). In „neuer Raum“ von „Vertretung erfassen“ stehen nach den
   freien Räumen die Trennzeilen **„– weitere Räume –“** (Fachräume anderer Fächer, Unbekannte) und **„– belegte
   Räume –“**; beim Buchen kommt eine Rückfrage zusammen mit „Raum doppelt“ – „Ja“ bucht trotzdem (auch zwei Stunden
   in denselben Raum). Wechselt „Abwesend“ (Lehrer / Klasse / Raum), wird das Feld „Namen“ geleert. Ist ein Raum
   **durch eine Buchung doppelt belegt** (mindestens eine der Stunden hat ihren Raum durch eine Buchung geändert), zeigen
-  im Wocheneditor beide Stunden den Raum mit **„‼“** (dunkelrot), der Tooltip nennt die andere Stunde („‼ Raum R05d ist
+  im Vertretungseditor beide Stunden den Raum mit **„‼“** (dunkelrot), der Tooltip nennt die andere Stunde („‼ Raum R05d ist
   doppelt belegt – auch 07C M L52“). Doppelbelegungen schon im Raumplan (z. B. zwei Gruppen in einer Halle) und
   Team-Teaching werden nicht markiert.
 - **„Online veröffentlichen (Di 24.11.)“:** Der Knopf nennt den Tag, den er sendet – den Tag im Feld „Woche um“ (nicht
   den zuletzt bearbeiteten Tag der Woche).
-- **Zeitraum veröffentlichen…** (Wocheneditor, neben „Online veröffentlichen“; Entscheidung 161): alle Schultage
+- **Zeitraum veröffentlichen…** (Vertretungseditor, neben „Online veröffentlichen“; Entscheidung 161): alle Schultage
   von–bis laut Kalender (Ferien und freie Tage übersprungen) – Vorgabe vom Tag im Feld „Woche um“ bis zum letzten
   angezeigten Tag. Das Fenster zählt die Schultage und Änderungen, fragt vor dem Senden nach (bei Quelle „Untis“ mit
   Warnung wie beim einen Tag), zeigt den Fortschritt und lässt sich abbrechen; Meldung „n von m Tag(en) veröffentlicht“.
@@ -1935,11 +1938,11 @@ Plandatei wird nur gelesen, gebucht wird wie bisher in die Vertretungsdatei (Spa
 ## Dauervertretung (Schritt V3, Desktop)
 
 Code: `src/Vertretung/Dauervertretung.cs` (Vorschau, Buchung, Zurücksetzen) und `TagesEditorDialog_Dauer.cs`
-(Fenster im Wocheneditor). **Keine API- und keine Schemaänderung.** In der Vertretungsdatei kommt im Blatt
+(Fenster im Vertretungseditor). **Keine API- und keine Schemaänderung.** In der Vertretungsdatei kommt im Blatt
 „Vertretungen“ die Spalte 20 **„SerienId“** hinzu (leer = Einzelbuchung; ältere Dateien laden unverändert).
 Entscheidungen 158–162 (`claude/Projektstand_und_Fahrplan.md` §6).
 
-- **Dauervertretung buchen:** Wocheneditor → Klick auf eine Stunde → **„Dauervertretung (jede Woche bis …) …“**.
+- **Dauervertretung buchen:** Vertretungseditor → Klick auf eine Stunde → **„Dauervertretung (jede Woche bis …) …“**.
   Gilt für **diese eine Wochenstunde** (Wochentag, Stunde, Unterricht der abwesenden Lehrkraft). Art Vertretung,
   Betreuung/Aufsicht, EVA oder Entfall; „durch“ bietet dieselben Vorschläge wie das Menü (UV, Vber, Hohlstunde).
   Von (Vorgabe: der angeklickte Tag) – bis (Vorgabe: letzter Schultag vor den nächsten Ferien; Knöpfe „bis
@@ -1960,7 +1963,7 @@ Entscheidungen 158–162 (`claude/Projektstand_und_Fahrplan.md` §6).
   „von ihr gehalten“; bei der Lehrkraft bleiben Verlegungen und reine Raumwechsel. Vorschau mit allen Buchungen,
   Rückfrage vor dem Entfernen. Wahlweise enden die **Abwesenheiten** der Lehrkraft am Tag davor („früher zurück“;
   beginnt eine erst später, wird sie entfernt).
-- **Veröffentlichen:** Nach dem Buchen bzw. Zurücksetzen fragt der Wocheneditor, ob der betroffene Zeitraum
+- **Veröffentlichen:** Nach dem Buchen bzw. Zurücksetzen fragt der Vertretungseditor, ob der betroffene Zeitraum
   (erster bis letzter geänderter Tag) veröffentlicht werden soll, und öffnet dann „Zeitraum veröffentlichen“
   (Entscheidung 161; bei Quelle „Untis“ mit der bekannten Rückfrage).
 

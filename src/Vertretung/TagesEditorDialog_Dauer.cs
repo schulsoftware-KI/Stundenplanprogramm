@@ -9,7 +9,7 @@ using System.Windows.Media;
 namespace Stundenplan_V2.Vertretung
 {
     /// <summary>
-    /// V3 – Dauervertretung im Wocheneditor (Teil der partiellen Klasse TagesEditorDialog; Entscheidungen 158–162).
+    /// V3 – Dauervertretung im Vertretungseditor (Teil der partiellen Klasse TagesEditorDialog; Entscheidungen 158–162).
     ///  - Klick auf eine Stunde → „Dauervertretung (jede Woche) …“: dieselbe Wochenstunde jede Woche bis zu einem
     ///    Datum buchen (Vertretung, Betreuung/Aufsicht, EVA oder Entfall), mit Vorschau je Tag. Ferien und freie
     ///    Tage werden übersprungen; fehlt die Vertretungskraft oder ist sie schon belegt, bleibt die Stunde offen
@@ -464,7 +464,7 @@ namespace Stundenplan_V2.Vertretung
                           $"({v.OriginalLehrer} → {wer}): {gebucht.Count} Stunde(n), {erster:dd.MM.}–{letzter:dd.MM.yyyy}";
             var luecken = tage.Where(t => t.IstLuecke).ToList();
             SetzeInfo(kurz + (luecken.Count > 0 ? $", {luecken.Count} Lücke(n)." : "."));
-            _log?.Invoke($"Wocheneditor: {kurz}, {luecken.Count} Lücke(n).");
+            _log?.Invoke($"Vertretungseditor: {kurz}, {luecken.Count} Lücke(n).");
             if (!ok) return;
 
             string meldung = kurz + ".";
@@ -679,7 +679,7 @@ namespace Stundenplan_V2.Vertretung
                 Zeichne();
                 string kurz = $"{n} Buchung(en) {wer} ab {ab:dd.MM.yyyy} entfernt" + (nAbw > 0 ? $", {nAbw} Abwesenheit(en) beendet" : "");
                 SetzeInfo(kurz + ".");
-                _log?.Invoke($"Wocheneditor: {kurz}.");
+                _log?.Invoke($"Vertretungseditor: {kurz}.");
                 if (ok && von != null && bis != null) { ergebnisText = kurz + "."; ergebnisVon = von; ergebnisBis = bis; }
                 win.DialogResult = true;
             };

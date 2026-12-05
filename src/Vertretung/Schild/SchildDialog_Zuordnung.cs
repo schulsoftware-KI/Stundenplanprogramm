@@ -121,7 +121,7 @@ namespace Stundenplan_V2.Vertretung
 
             string? band = null;
             if (_export == null) band = null;
-            else if (_planInfo == null) band = "Kein Plan verfügbar – die Zuordnung braucht den Grundplan der im Wocheneditor gewählten Plan-Spalte.";
+            else if (_planInfo == null) band = "Kein Plan verfügbar – die Zuordnung braucht den Grundplan der im Vertretungseditor gewählten Plan-Spalte.";
             else if (_planInfo.Hinweis != null) band = "Zuordnung nicht möglich: " + _planInfo.Hinweis;
             else if (z == null) band = "Zuordnung entfällt, weil Kurse.dat nicht gelesen werden konnte (siehe „Probleme“).";
             BrdZuHinweis.Visibility = band == null ? Visibility.Collapsed : Visibility.Visible;

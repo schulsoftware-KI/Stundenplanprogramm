@@ -27,7 +27,7 @@
                     </Grid.RowDefinitions>
 
                     <TextBlock Grid.Row="0" Margin="0,0,0,8" TextWrapping="Wrap"
-                               Text="Abwesenheit eintragen (mehrere Namen kommagetrennt möglich) und 'Betroffene Stunden ermitteln'. Je Stunde Art und ggf. Vertretung wählen – die Liste ist nach fachgerecht, vertretungsbereit und Saldo sortiert (Minusstunden zuerst). Bei 'Klasse' als Abwesenheit sind die Stunden mit Entfall (−1) vorbelegt, wenn alle ihre Klassen fehlen (die Lehrkraft ist freigesetzt); Kurse mit weiteren, anwesenden Klassen bleiben ohne Buchung (der Kurs findet statt). 'Ausfall' sagt, warum die Lehrkraft laut Plan einer vertretenen Stunde fehlt: 'fehlt (0)' oder 'nicht verhindert (−1)' (einen eigenen Wert dafür im Wocheneditor bzw. in der Dauervertretung). 'Zählung' setzt einen eigenen Wert (−1/0/+1) nur mit Kommentar – nur für die Zählung, keine Gesundheitsangaben. 'neuer Raum' wechselt den Raum (bei 'Raum' als Abwesenheit = Raumsperre: Raumvertretung mit freiem Raum vorbelegt; belegte Räume stehen unten und brauchen eine Rückfrage). Mehrere markierte Zeilen lassen sich über die Leiste gemeinsam auf eine Art setzen. 'Buchen' schreibt alles in die Vertretungsdatei."/>
+                               Text="Abwesenheit eintragen (mehrere Namen kommagetrennt möglich) und 'Betroffene Stunden ermitteln'. Je Stunde Art und ggf. Vertretung wählen – die Liste ist nach fachgerecht, vertretungsbereit und Saldo sortiert (Minusstunden zuerst). Bei 'Klasse' als Abwesenheit sind die Stunden mit Entfall (−1) vorbelegt, wenn alle ihre Klassen fehlen (die Lehrkraft ist freigesetzt); Kurse mit weiteren, anwesenden Klassen bleiben ohne Buchung (der Kurs findet statt). 'Ausfall' sagt, warum die Lehrkraft laut Plan einer vertretenen Stunde fehlt: 'fehlt (0)' oder 'nicht verhindert (−1)' (einen eigenen Wert dafür im Vertretungseditor bzw. in der Dauervertretung). 'Zählung' setzt einen eigenen Wert (−1/0/+1) nur mit Kommentar – nur für die Zählung, keine Gesundheitsangaben. 'neuer Raum' wechselt den Raum (bei 'Raum' als Abwesenheit = Raumsperre: Raumvertretung mit freiem Raum vorbelegt; belegte Räume stehen unten und brauchen eine Rückfrage). Mehrere markierte Zeilen lassen sich über die Leiste gemeinsam auf eine Art setzen. 'Buchen' schreibt alles in die Vertretungsdatei."/>
 
                     <!-- Eingabe der Abwesenheit -->
                     <StackPanel Grid.Row="1" Margin="0,0,0,8">
@@ -85,7 +85,7 @@
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding IstGebucht}" Value="True">
                                         <!-- Nachtrag V1 (Nutzer 14.11.2026): kräftigeres Gelb; hebt sich von „Verlegung“
-                                             #FFE0B2 und „Raumvertretung“ #FFF9C4 im Wocheneditor ab -->
+                                             #FFE0B2 und „Raumvertretung“ #FFF9C4 im Vertretungseditor ab -->
                                         <Setter Property="Background" Value="#FFE082"/>
                                     </DataTrigger>
                                 </Style.Triggers>

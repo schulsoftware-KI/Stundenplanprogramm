@@ -52,7 +52,7 @@ namespace Stundenplan_V2.Vertretung
             int f = _ergebnis.Anzahl(SchildProblemArt.Fehler);
             if (f > 0) return $"Der Prüflauf hat {f} Fehler (Reiter „Probleme“) – erst beheben.";
             if (_planInfo == null)
-                return "Kein Plan verfügbar – der Rückweg braucht die Fächer- und Kürzeltabelle (Grundplan der im Wocheneditor " +
+                return "Kein Plan verfügbar – der Rückweg braucht die Fächer- und Kürzeltabelle (Grundplan der im Vertretungseditor " +
                        "gewählten Plan-Spalte).";
             if (_planInfo.Hinweis != null) return "Zuordnung nicht möglich: " + _planInfo.Hinweis;
             var zu = _ergebnis.Zuordnung;

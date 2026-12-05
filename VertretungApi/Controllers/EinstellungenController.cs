@@ -109,7 +109,7 @@ public class EinstellungenController : ControllerBase
         var hinweise = new List<string>();
         if (kal == null)
             hinweise.Add($"Für das Schuljahr {sj} gibt es in der App noch keinen Kalender – die Daten des Schuljahres werden " +
-                         "erst damit geprüft (Desktop: Wocheneditor → „Grundplan veröffentlichen…“).");
+                         "erst damit geprüft (Desktop: Vertretungseditor → „Grundplan veröffentlichen…“).");
         int offen = K.Alle.Count(x => x.MitDsb && !(zeilen.TryGetValue(x.Schluessel, out var zx) && zx.AbgestimmtAm != null));
         if (offen > 0)
             hinweise.Add(offen == 1

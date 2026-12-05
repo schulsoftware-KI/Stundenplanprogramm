@@ -168,7 +168,7 @@ namespace Stundenplan_V2.Vertretung
             "und gibt ihnen die Prüfsummen des neuen Schlüssels. Namensgleiche stehen als Gruppe untereinander; „Vorschlag " +
             "übernehmen…“ hakt je Gruppe die Paare mit passendem Eintritt bzw. den meisten gemeinsamen Kursen an (nur, wo der " +
             "Vorschlag eindeutig ist) – bitte prüfen, dann „Vorschau berechnen“. Danach sofort „Schlüssel sichern…“.\n\n" +
-            "Jahreswechsel: Der erste Export des neuen Schuljahres (Wocheneditor und Kalender mit dem neuen Schuljahr, Grundplan " +
+            "Jahreswechsel: Der erste Export des neuen Schuljahres (Vertretungseditor und Kalender mit dem neuen Schuljahr, Grundplan " +
             "ab dem ersten Schultag veröffentlicht, in der App „Schuljahr … vorbereiten…“) wird mit dem Vorjahr verglichen. " +
             "„versetzt/wiederholt“ zeigt je Schüler eine Zeile („05A → 06A“, „07B → 07B (wiederholt)“) – mit Hinweis, wenn er " +
             "anders versetzt ist als die meisten Mitschüler. Abgänge laut SchILD (Status 8/9) und bestätigte „fehlt im Export“ " +
@@ -198,7 +198,7 @@ namespace Stundenplan_V2.Vertretung
 
         private static string Dat(DateOnly d) => SchildText.DatumText(d);
 
-        /// <summary>Schuljahr wie im Wocheneditor (so heißt der Kalender in der API), sonst aus dem Abschnitt.</summary>
+        /// <summary>Schuljahr wie im Vertretungseditor (so heißt der Kalender in der API), sonst aus dem Abschnitt.</summary>
         private string ImSchuljahr()
         {
             if (!string.IsNullOrWhiteSpace(_schuljahr)) return _schuljahr.Trim();
@@ -217,7 +217,7 @@ namespace Stundenplan_V2.Vertretung
             int f = _ergebnis.Anzahl(SchildProblemArt.Fehler);
             if (f > 0) return $"Der Prüflauf hat {f} Fehler (Reiter „Probleme“) – erst beheben, dann importieren.";
             if (_planInfo == null)
-                return "Kein Plan verfügbar – der Import braucht den Grundplan der im Wocheneditor gewählten Plan-Spalte.";
+                return "Kein Plan verfügbar – der Import braucht den Grundplan der im Vertretungseditor gewählten Plan-Spalte.";
             if (_planInfo.Hinweis != null) return "Zuordnung nicht möglich: " + _planInfo.Hinweis;
             var zu = _ergebnis.Zuordnung;
             if (zu == null || !zu.Moeglich) return "Ohne Zuordnung SchILD ↔ Plan ist kein Import möglich (Reiter „Zuordnung“).";
@@ -226,7 +226,7 @@ namespace Stundenplan_V2.Vertretung
                        "„Zuordnung“).";
             if (!string.IsNullOrWhiteSpace(_schuljahr) && _ergebnis.Jahr != SchildGenerator.Jahr(_schuljahr))
                 return $"Der gewählte Abschnitt gehört zum Schuljahr {_ergebnis.Jahr}/{(_ergebnis.Jahr + 1) % 100:00}, der " +
-                       $"Wocheneditor arbeitet mit {_schuljahr}.";
+                       $"Vertretungseditor arbeitet mit {_schuljahr}.";
             return null;
         }
 
@@ -738,12 +738,12 @@ namespace Stundenplan_V2.Vertretung
             if (st.Kalender == null)
                 return $"Für das Schuljahr „{ImSchuljahr()}“ gibt es in der API keinen Kalender" +
                        (st.Schuljahre.Count > 0 ? $" (vorhanden: {string.Join(", ", st.Schuljahre)})" : "") +
-                       " – zuerst im Wocheneditor „Grundplan veröffentlichen…“ (ab Schuljahresbeginn).";
+                       " – zuerst im Vertretungseditor „Grundplan veröffentlichen…“ (ab Schuljahresbeginn).";
 
             // 3. „Änderungen gelten ab“
             DateOnly giltAb = ImGiltAbSetzen(st);
 
-            // 3a. P3 (Kleinigkeit c, Entscheidung 199): Passt die im Wocheneditor gewählte Plan-Spalte zum Grundplan, der am
+            // 3a. P3 (Kleinigkeit c, Entscheidung 199): Passt die im Vertretungseditor gewählte Plan-Spalte zum Grundplan, der am
             //     Stichtag in der App gilt? Sonst rechnen Zuordnung und Vorschau mit den Kursen eines anderen Plans.
             string? planWarnung = ImPlanWarnung(st, plan.Bezeichnung, giltAb);
             if (planWarnung != null &&
@@ -829,10 +829,10 @@ namespace Stundenplan_V2.Vertretung
                 .Select(g => new GrundplanAbgleich.PlanVersion { Bezeichnung = g.Bezeichnung, GueltigAb = g.GueltigAb }).ToList();
             var erg = GrundplanAbgleich.Pruefen(versionen, planSpalte, giltAb, giltAb);
             if (erg.KeinGrundplan || erg.Andere.Count == 0) return null;
-            return $"Im Wocheneditor ist der Plan „{planSpalte}“ gewählt, in der App gilt am {Dat(giltAb)} der Grundplan " +
+            return $"Im Vertretungseditor ist der Plan „{planSpalte}“ gewählt, in der App gilt am {Dat(giltAb)} der Grundplan " +
                    $"{GrundplanAbgleich.Liste(erg.Andere)}. Zuordnung und Vorschau rechnen dann mit den Kursen eines anderen " +
                    "Plans – das gibt viele Kurswechsel bzw. unbekannte Kurse.\n\nAbhilfe: dieses Fenster schließen, im " +
-                   "Wocheneditor im Feld „Plan“ den Grundplan wählen und „SchILD-Daten…“ neu öffnen.";
+                   "Vertretungseditor im Feld „Plan“ den Grundplan wählen und „SchILD-Daten…“ neu öffnen.";
         }
 
         /// <param name="behalten">Bestätigungen aus einer früheren Vorschau (Kategorie|Id → an/aus), sonst null.</param>
@@ -890,7 +890,7 @@ namespace Stundenplan_V2.Vertretung
                     else if (s.Art == "GiltAb")
                         text.Append("\n• „Änderungen gelten ab“ später wählen (frühestens der Stichtag des letzten Imports).");
                     else if (s.Art == "UnbekannteSchluessel")
-                        text.Append("\n• Plan-Schlüssel unbekannt: Im Wocheneditor die richtige Plan-Spalte wählen bzw. den Grundplan " +
+                        text.Append("\n• Plan-Schlüssel unbekannt: Im Vertretungseditor die richtige Plan-Spalte wählen bzw. den Grundplan " +
                                     "veröffentlichen, dann Prüflauf und Vorschau wiederholen.");
                     else if (s.Art == "Schluessel")
                         text.Append("\n• Anderer Schlüssel: „Schlüssel einlesen…“ mit der Sicherung des bisherigen Schlüssels. Nur wenn " +
@@ -995,7 +995,7 @@ namespace Stundenplan_V2.Vertretung
                 // P3 (Kleinigkeit c): anderer Plan als der Grundplan – die Warnung vor der Vorschau wurde mit „Ja“ übergangen
                 (v.Grundplan != null && _planInfo != null &&
                  !string.Equals(v.Grundplan.Trim(), _planInfo.Bezeichnung.Trim(), StringComparison.OrdinalIgnoreCase)
-                    ? $"ACHTUNG: Im Wocheneditor ist der Plan „{_planInfo.Bezeichnung}“ gewählt – nicht der Grundplan.\n" : "") +
+                    ? $"ACHTUNG: Im Vertretungseditor ist der Plan „{_planInfo.Bezeichnung}“ gewählt – nicht der Grundplan.\n" : "") +
                 // P4a (206): Warnungen zum Halbjahr – mit „Ja“ wird trotzdem importiert
                 string.Concat(v.Warnungen.Select(w => "ACHTUNG: " + w + "\n")) +
                 (v.Vorjahr != null

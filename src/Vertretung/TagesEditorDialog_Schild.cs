@@ -5,7 +5,7 @@ using System.Windows;
 namespace Stundenplan_V2.Vertretung
 {
     /// <summary>
-    /// Phase 5.2a: Knopf „SchILD-Daten…“ im Wocheneditor. Öffnet den Prüflauf bzw. den
+    /// Phase 5.2a: Knopf „SchILD-Daten…“ im Vertretungseditor. Öffnet den Prüflauf bzw. den
     /// Pseudo-Export (SchildDialog). Nutzt – wie „Grundplan veröffentlichen…“ – die oben unter
     /// „Plan“ gewählte Plan-Spalte; in 5.2a wird nichts gesendet.
     /// </summary>

@@ -597,7 +597,7 @@ namespace Stundenplan_V2
             {
                 _vertretungsFenster?.NeuLaden();
                 _tagesEditorFenster?.NeuLaden();
-                Log("Kalender geschlossen – „Vertretung erfassen“ und Wocheneditor haben die Vertretungsdatei neu gelesen.");
+                Log("Kalender geschlossen – „Vertretung erfassen“ und Vertretungseditor haben die Vertretungsdatei neu gelesen.");
             }
         }
         // =====================================================

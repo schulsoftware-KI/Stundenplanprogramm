@@ -35,7 +35,7 @@ namespace Stundenplan_V2.Vertretung
         private const string HilfeBeobachten =
             "\n\nOrdner beobachten (U-2)\n\n" +
             "„Ordner beobachten…“ (unten) beobachtet die gewählte Datei – bzw. GPU014.TXT im gewählten Ordner –, solange " +
-            "dieses Fenster offen ist (es darf minimiert sein; der Wocheneditor bleibt bedienbar). Schreibt Untis die Datei " +
+            "dieses Fenster offen ist (es darf minimiert sein; der Vertretungseditor bleibt bedienbar). Schreibt Untis die Datei " +
             "neu, prüft das Fenster sie nach wenigen Sekunden und veröffentlicht nur die Schultage, die sich gegenüber dem " +
             "zuletzt aus Untis gesendeten Stand geändert haben – heute und künftige Tage zuerst. Der Zeitraum ist dabei " +
             "immer der erste bis letzte Tag der Datei; der Plan ist der beim Einschalten gewählte.\n" +
@@ -46,7 +46,7 @@ namespace Stundenplan_V2.Vertretung
             "nichts gesendet. Das Fenster nennt den Grund; mit „Geänderte Tage trotzdem senden…“ geht es nach Prüfung weiter " +
             "– gleich viele Fehlerzeilen werden danach hingenommen (die Zeilen selbst fehlen in der App). Ist der Server nicht erreichbar, versucht es das " +
             "Fenster nach einer Minute erneut. Was geschehen ist, steht im Reiter „Beobachten“.\n\n" +
-            "Tage, die im Wocheneditor aus dem Vertretungsmodul veröffentlicht wurden, bleiben so, bis sich der Tag in " +
+            "Tage, die im Vertretungseditor aus dem Vertretungsmodul veröffentlicht wurden, bleiben so, bis sich der Tag in " +
             "Untis ändert – dann gilt wieder Untis (eine Quelle je Tag).\n\n" +
             "Testen: Ordner der Demo-Datei beobachten, dann „Demo-Datei erzeugen…“ mit einem anderen Startwert in denselben " +
             "Ordner – oder in der Demo-Datei mit dem Editor eine Zeile ändern (die Datei gilt danach als „echte Datei“) und " +
@@ -84,13 +84,13 @@ namespace Stundenplan_V2.Vertretung
             public string Grund { get; init; } = "";
         }
 
-        /// <summary>Wird der Ordner gerade beobachtet? (für den Wocheneditor)</summary>
+        /// <summary>Wird der Ordner gerade beobachtet? (für den Vertretungseditor)</summary>
         public bool Beobachtet => _takt != null;
 
-        /// <summary>Wird gerade gelesen oder gesendet? (für den Wocheneditor)</summary>
+        /// <summary>Wird gerade gelesen oder gesendet? (für den Vertretungseditor)</summary>
         public bool Beschaeftigt => _laeuft || _durchgang;
 
-        /// <summary>Schließen, nachdem der Wocheneditor schon gefragt hat.</summary>
+        /// <summary>Schließen, nachdem der Vertretungseditor schon gefragt hat.</summary>
         public void SchliessenOhneRueckfrage()
         {
             _ohneRueckfrageSchliessen = true;
@@ -171,7 +171,7 @@ namespace Stundenplan_V2.Vertretung
                 return false;
             }
 
-            // Plan: der jetzt im Wocheneditor gewählte (gilt für die ganze Beobachtung).
+            // Plan: der jetzt im Vertretungseditor gewählte (gilt für die ganze Beobachtung).
             PlanDaten? plan;
             string? fehler;
             try { (plan, fehler) = _planHolen(); }
@@ -234,7 +234,7 @@ namespace Stundenplan_V2.Vertretung
             return true;
         }
 
-        /// <summary>Schaltet das Beobachten aus (Knopf, Schließen des Fensters oder des Wocheneditors).</summary>
+        /// <summary>Schaltet das Beobachten aus (Knopf, Schließen des Fensters oder des Vertretungseditors).</summary>
         public void BeendeBeobachten(string grund)
         {
             if (_takt == null) return;

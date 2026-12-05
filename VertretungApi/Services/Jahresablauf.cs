@@ -98,7 +98,7 @@ public static partial class Jahresablauf
         bool produktiv, string akteur)
     {
         if (kal == null)
-            return Leer($"Für das Schuljahr {w.Schuljahr} gibt es in der App noch keinen Kalender (Desktop: Wocheneditor → " +
+            return Leer($"Für das Schuljahr {w.Schuljahr} gibt es in der App noch keinen Kalender (Desktop: Vertretungseditor → " +
                         "„Grundplan veröffentlichen…“).");
         if (FehlzeitenService.HalbjahrAb(kal.Start, kal.Ende, w.HalbjahrAb) is not DateOnly h)
             return Leer($"Kein 2. Halbjahr: Der 1. Februar bzw. „2. Halbjahr ab“ (Einstellungen → Schuljahr) liegt nicht im " +
@@ -171,7 +171,7 @@ public static partial class Jahresablauf
                 $"Kein eigener Grundplan ab dem 2. Halbjahr – es gilt weiter {Plan(vorher)}. Das ist in Ordnung, wenn der " +
                 $"Stundenplan bleibt. Gibt es einen neuen: im Desktop „Grundplan veröffentlichen…“ mit „gilt ab“ {D(h)}.");
         return new JaPunktDto("grundplan", titel, Gelb,
-            "Für dieses Schuljahr ist noch kein Grundplan veröffentlicht (Desktop: Wocheneditor → „Grundplan veröffentlichen…“).");
+            "Für dieses Schuljahr ist noch kein Grundplan veröffentlicht (Desktop: Vertretungseditor → „Grundplan veröffentlichen…“).");
     }
 
     // ---- 2. SchILD-Import Abschnitt 2 ----
@@ -197,7 +197,7 @@ public static partial class Jahresablauf
             return heute >= h
                 ? new JaPunktDto("import", titel, Rot,
                     $"Noch kein SchILD-Import für Abschnitt 2{art} – in der App gelten weiter die Klassen-, Kurs- und " +
-                    "Gruppenlisten des 1. Halbjahres. Desktop: Wocheneditor → „SchILD-Daten…“ → Export des 2. Halbjahres, " +
+                    "Gruppenlisten des 1. Halbjahres. Desktop: Vertretungseditor → „SchILD-Daten…“ → Export des 2. Halbjahres, " +
                     $"Abschnitt 2, „Änderungen gelten ab“ {D(h)}.", Ziele: ziel)
                 : new JaPunktDto("import", titel, Gelb,
                     $"Noch offen{art}: nach dem Halbjahreswechsel in SchILD im Desktop „SchILD-Daten…“ mit Abschnitt 2 und " +
@@ -307,7 +307,7 @@ public static partial class Jahresablauf
                 string.Join(", ", liste.Take(5).Select(p => $"{ArtText(p.Art)} {D(p.Von)} – {D(p.Bis)}")) +
                 $". Für das ganze {halbjahr}: {D(noetigAb)} – {D(bis)}, im Desktop ohne Auswahl von Klassen.", Ziele: ziel);
         return new JaPunktDto("rueckweg", titel, Gelb,
-            $"Noch nicht übertragen ({D(noetigAb)} – {D(bis)}): Abholcode erzeugen, im Desktop (Wocheneditor → „SchILD-Daten…“ → " +
+            $"Noch nicht übertragen ({D(noetigAb)} – {D(bis)}): Abholcode erzeugen, im Desktop (Vertretungseditor → „SchILD-Daten…“ → " +
             "Reiter „Rückweg“) abholen und die Datei schreiben. Vor der ersten echten Übertragung: SchILD sichern und eine " +
             "Probedatei prüfen – bis dahin bleibt die Fehlzeiten-CSV (Klassenbuch → Klassen) der sichere Weg.", Ziele: ziel);
     }
@@ -319,7 +319,7 @@ public static partial class Jahresablauf
         const string titel = "Rückweg nach SchILD";
         const string text =
             "Fehlstunden einzeln an SchILD übergeben (Datei SchuelerFehlstunden.dat): hier einen Abholcode erzeugen, im Desktop " +
-            "abholen (Wocheneditor → „SchILD-Daten…“ → Reiter „Rückweg“) und die Datei schreiben; in SchILD von Hand importieren. " +
+            "abholen (Vertretungseditor → „SchILD-Daten…“ → Reiter „Rückweg“) und die Datei schreiben; in SchILD von Hand importieren. " +
             "Übertragen werden entschuldigte (auch beurlaubte) und unentschuldigte Fehlstunden – keine offenen, keine " +
             "Verspätungen. Vor der ersten echten Übertragung die SchILD-Datenbank sichern und eine Probedatei (eine Klasse, " +
             "wenige Tage) prüfen; bis dahin bleibt die Fehlzeiten-CSV der sichere Weg.";

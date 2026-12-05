@@ -391,6 +391,8 @@ Schuljahreskalender“** → Schuljahr prüfen → **„Erster Schultag:“** un
 aktuellen Monat vor – Datum im Feld prüfen) → **„Feiertage + NRW-Ferien importieren“** → **„Speichern und schließen“**. „Ferien-JSON
 wählen …“ braucht es nur, wenn der Kalender keine Ferien-Quelle findet. Bewegliche Ferientage trägt die Schule selbst ein.
 
+**Ferientermine:** Sie kommen aus der Datei `ferien_nrw.json`, die im Desktop-Zip neben `Stundenplan V4.exe` liegt – die amtlichen NRW-Ferien bis zum Schuljahr 2029/30 (für 2029/30 bisher ohne Sommerferien). Bewegliche Ferientage sind nicht enthalten. Bei einem Programm-Update kommt die Datei neu mit. Vorrang hat eine `ferien_nrw.json` neben der Plandatei oder eine mit „Ferien-JSON wählen …“ gewählte Datei – liegt dort eine ältere, ersetzen Sie sie. Für ein Schuljahr ohne Eintrag ergänzt der Import nur die Feiertage und weist darauf hin.
+
 ### 5.2 Verbindung anlegen
 
 1. Hauptfenster → **„24. Vertretungseditor“** → **„Server verbinden…“**.

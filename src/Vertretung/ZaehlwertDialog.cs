@@ -8,7 +8,7 @@ using System.Windows.Media;
 namespace Stundenplan_V2.Vertretung
 {
     /// <summary>
-    /// V4 (277, 278): kleines Fenster „Zählwert festlegen“ für eine gebuchte Stunde im Wocheneditor. Der Planer
+    /// V4 (277, 278): kleines Fenster „Zählwert festlegen“ für eine gebuchte Stunde im Vertretungseditor. Der Planer
     /// setzt den Zählwert selbst (−1, 0 oder +1) – nur mit Kommentar (eine Zeile, bis 200 Zeichen) – oder nimmt
     /// einen Sondergrund mit „Zurück auf Standard“ zurück. Ohne XAML (wie die Fenster der Dauervertretung).
     ///

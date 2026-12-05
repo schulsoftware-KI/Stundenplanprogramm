@@ -55,7 +55,7 @@ namespace Stundenplan_V2.Vertretung
         //  288: Gründe je Anlass
         // =================================================================
 
-        /// <summary>Gründe bei „Klasse/Kurs fehlt“ (Abwesenheit „Klasse“, Wocheneditor „Entfall ▸ Klasse/Kurs fehlt“).</summary>
+        /// <summary>Gründe bei „Klasse/Kurs fehlt“ (Abwesenheit „Klasse“, Vertretungseditor „Entfall ▸ Klasse/Kurs fehlt“).</summary>
         public static readonly VertretungsGrund[] KlassenGruende =
         {
             VertretungsGrund.Klassenfahrt, VertretungsGrund.Exkursion, VertretungsGrund.Pruefung,

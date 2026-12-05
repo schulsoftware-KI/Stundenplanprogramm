@@ -73,7 +73,7 @@ public class RueckwegController : ControllerBase
         var (w, kal, h) = await GrundlagenAsync();
         var heute = KlassenbuchService.Heute();
         if (kal == null)
-            return Fehler(409, $"Für das Schuljahr {w.Schuljahr} gibt es in der App noch keinen Kalender (Desktop: Wocheneditor → " +
+            return Fehler(409, $"Für das Schuljahr {w.Schuljahr} gibt es in der App noch keinen Kalender (Desktop: Vertretungseditor → " +
                                "„Grundplan veröffentlichen…“).");
         var (liste, standard) = SchildRueckweg.Zeitraeume(kal, h, heute);
         var z0 = liste.First(z => z.Id == standard);

@@ -13,7 +13,7 @@ namespace Stundenplan_V2.Vertretung
     //    Normal | Vertreten | Entfall | VerlegtWeg | VerlegtHin |
     //    Betreuung | EVA | Zusammenlegung | Raumvertretung
     //
-    //  Dieselbe Berechnung speist den Tages-Editor, die Tagesübersicht und das
+    //  Dieselbe Berechnung speist den Vertretungseditor, die Tagesübersicht und das
     //  PDF, damit alle drei konsistent sind. Zuordnung Buchung → Grundplan-Zelle
     //  immer über (Stunde, UNr, OriginalLehrer).
     //
@@ -35,7 +35,7 @@ namespace Stundenplan_V2.Vertretung
     //  deren Klassen alle frei sind und die nicht gebucht ist, bleibt Status
     //  Normal (geht also NICHT an die App – die App zeigt „Frei“ über den
     //  Kalender, und nicht ins PDF), trägt aber FreiLautKalender und den Text
-    //  „frei (Bezeichnung)“ – der Wocheneditor zeigt sie grau. Ein Sondergrund
+    //  „frei (Bezeichnung)“ – der Vertretungseditor zeigt sie grau. Ein Sondergrund
     //  an einer solchen Stunde (Eintrag Art Entfall, Anlass FreieZeit) ändert
     //  daran nichts. Jede andere Buchung geht vor.
     // =====================================================================

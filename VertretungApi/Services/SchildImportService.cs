@@ -1220,7 +1220,7 @@ public sealed class SchildImportLauf
         {
             Warnungen.Add($"Zum 2. Halbjahr ({D(h)}) ist kein eigener Grundplan veröffentlicht – am {D(_giltAb)} gilt weiter " +
                           $"„{version.Bezeichnung}“ (ab {D(version.GueltigAb)}). Gibt es zum Halbjahr einen neuen Stundenplan: " +
-                          $"zuerst im Wocheneditor „Grundplan veröffentlichen…“ mit „gilt ab“ {D(h)}, dann die Vorschau neu " +
+                          $"zuerst im Vertretungseditor „Grundplan veröffentlichen…“ mit „gilt ab“ {D(h)}, dann die Vorschau neu " +
                           "berechnen. Bleibt der Plan, ist das in Ordnung.");
             return true;
         }

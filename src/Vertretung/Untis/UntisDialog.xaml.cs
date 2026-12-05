@@ -16,12 +16,12 @@ using System.Windows.Media;
 namespace Stundenplan_V2.Vertretung
 {
     /// <summary>
-    /// U-1b: Fenster „Vertretungen aus Untis“ (Knopf „Untis-Vertretungen…“ im Wocheneditor). Liest die Untis-Datei
+    /// U-1b: Fenster „Vertretungen aus Untis“ (Knopf „Untis-Vertretungen…“ im Vertretungseditor). Liest die Untis-Datei
     /// GPU014.TXT, prüft und übersetzt sie (UntisLeser, UntisUebersetzung), zeigt Übersicht, Probleme und eine Vorschau
     /// je Tag und veröffentlicht die Schultage des Zeitraums Tag für Tag (jeder Tag wird in der App komplett ersetzt).
     /// Im Desktop bleibt nur das Protokoll untis_import.json (ohne Inhalte); die gelesenen Daten liegen nur im
     /// Arbeitsspeicher und werden beim Schließen freigegeben.
-    /// U-2: Das Fenster ist nicht mehr modal (der Wocheneditor bleibt bedienbar) und kann den Ordner der Datei
+    /// U-2: Das Fenster ist nicht mehr modal (der Vertretungseditor bleibt bedienbar) und kann den Ordner der Datei
     /// beobachten – dann werden nur die geänderten Tage gesendet (UntisDialog_Beobachten.cs).
     /// </summary>
     public partial class UntisDialog : Window
@@ -53,7 +53,7 @@ namespace Stundenplan_V2.Vertretung
             "verschwinden. Ferien und Feiertage laut Kalender (Button 22) werden übersprungen.\n" +
             "5. Nach jeder Änderungsrunde in Untis neu exportieren und veröffentlichen – oder „Ordner beobachten…“ " +
             "(unten) einschalten, dann geschieht das von selbst (siehe „Ordner beobachten“ am Ende).\n\n" +
-            "Voraussetzung: Unter „Plan“ im Wocheneditor ist der aus Untis importierte Plan gewählt (Knopf 3, GPU001.TXT), und " +
+            "Voraussetzung: Unter „Plan“ im Vertretungseditor ist der aus Untis importierte Plan gewählt (Knopf 3, GPU001.TXT), und " +
             "genau dieser Grundplan ist veröffentlicht („Grundplan veröffentlichen…“). Sonst passen U-Nr und Lehrkräfte nicht " +
             "und viele Zeilen sind „ohne Gegenstück“.\n\n" +
             "Was übernommen wird: Vertretungen (auch Lehrertausch, Teil-Vertretung, Sondereinsatz), offene Vertretungen (in der App " +
@@ -62,9 +62,9 @@ namespace Stundenplan_V2.Vertretung
             "Klassenwechsel. Nicht übernommen: Pausenaufsichten, Klausuraufsichten ohne Klasse („Klau“) und Zeilen mit „nicht " +
             "drucken“. Absenzgrund (Feld 16) und Text zur Vertretung (Feld 17) werden nie gelesen, angezeigt, gespeichert oder " +
             "gesendet.\n\n" +
-            "Wohin: oben „veröffentlicht nach: …“ – die Verbindung stellt der Wocheneditor unter „Server verbinden…“ ein; wird " +
+            "Wohin: oben „veröffentlicht nach: …“ – die Verbindung stellt der Vertretungseditor unter „Server verbinden…“ ein; wird " +
             "sie umgestellt, während „Ordner beobachten“ läuft, sendet es ab dann an die neue (Hinweis im Protokoll).\n\n" +
-            "Quelle: Unter „Server verbinden…“ „Untis“ wählen. Dann fragt „Online veröffentlichen“ im Wocheneditor nach, bevor " +
+            "Quelle: Unter „Server verbinden…“ „Untis“ wählen. Dann fragt „Online veröffentlichen“ im Vertretungseditor nach, bevor " +
             "ein Tag aus dem Vertretungsmodul die Untis-Vertretungen in der App ersetzt.\n\n" +
             "Protokoll: untis_import.json neben der Plandatei – wann welche Datei für welche Tage veröffentlicht wurde, ohne " +
             "Inhalte.\n\n" +
@@ -86,9 +86,9 @@ namespace Stundenplan_V2.Vertretung
             _log = log;
             TxtHilfe.Text = Hilfe + HilfeBeobachten;
             LbBeobachten.ItemsSource = _beobProtokoll;
-            TxtPlan.Text = "Plan: wird beim Prüfen gelesen (Auswahl „Plan“ im Wocheneditor)";
+            TxtPlan.Text = "Plan: wird beim Prüfen gelesen (Auswahl „Plan“ im Vertretungseditor)";
             ZeigeQuelle();
-            // PB-2 (302): beim Aktivieren neu, falls der Wocheneditor die Verbindung umgestellt hat.
+            // PB-2 (302): beim Aktivieren neu, falls der Vertretungseditor die Verbindung umgestellt hat.
             Activated += (_, __) => ZeigeQuelle();
         }
 
@@ -134,7 +134,7 @@ namespace Stundenplan_V2.Vertretung
                 return;
             }
 
-            // Plan der gewählten Plan-Spalte (UI-Thread: nutzt die Auswahl im Wocheneditor).
+            // Plan der gewählten Plan-Spalte (UI-Thread: nutzt die Auswahl im Vertretungseditor).
             PlanDaten? plan;
             string? fehler;
             try { (plan, fehler) = _planHolen(); }
@@ -336,7 +336,7 @@ namespace Stundenplan_V2.Vertretung
             TxtVorschauInfo.Text = liste.Count == 0
                 ? "Keine Einträge – der Tag wird beim Veröffentlichen in der App leer (frühere Vertretungen verschwinden)."
                 : $"{liste.Count} Einträge" + (ohne > 0 ? $", davon {ohne} ohne Gegenstück im Plan (grau)" : "") +
-                  ". Farben wie im Wocheneditor, Klausur pink.";
+                  ". Farben wie im Vertretungseditor, Klausur pink.";
         }
 
         // =====================================================
@@ -418,7 +418,7 @@ namespace Stundenplan_V2.Vertretung
                 var r = MessageBox.Show(this,
                     "Unter „Server verbinden…“ ist „Vertretungsmodul“ als Quelle der Vertretungen eingestellt.\n\n" +
                     $"Ja = Quelle auf „Untis“ umstellen und {wozu} (empfohlen: dann fragt „Online veröffentlichen“ im " +
-                    "Wocheneditor nach, bevor ein Tag aus dem Vertretungsmodul die Untis-Vertretungen ersetzt).\n" +
+                    "Vertretungseditor nach, bevor ein Tag aus dem Vertretungsmodul die Untis-Vertretungen ersetzt).\n" +
                     $"Nein = nur {wozu}, Quelle bleibt „Vertretungsmodul“.",
                     "Quelle der Vertretungen", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
                 if (r == MessageBoxResult.Cancel) return null;
@@ -658,7 +658,7 @@ namespace Stundenplan_V2.Vertretung
         /// <summary>Kleiner Dialog für die Demo-Optionen (null = Abbruch).</summary>
         private UntisDemoOptionen? FrageDemoOptionen()
         {
-            // Vorgabe: die Woche des Datums im Wocheneditor; an einem Wochenende die folgende Woche.
+            // Vorgabe: die Woche des Datums im Vertretungseditor; an einem Wochenende die folgende Woche.
             DateTime basis = _basis;
             if (basis.DayOfWeek == DayOfWeek.Saturday) basis = basis.AddDays(2);
             else if (basis.DayOfWeek == DayOfWeek.Sunday) basis = basis.AddDays(1);
@@ -677,7 +677,7 @@ namespace Stundenplan_V2.Vertretung
             var panel = new StackPanel { Margin = new Thickness(14) };
             panel.Children.Add(new TextBlock
             {
-                Text = "Erzeugt aus der im Wocheneditor gewählten Plan-Spalte eine GPU014.TXT für eine Woche (Montag bis Freitag) " +
+                Text = "Erzeugt aus der im Vertretungseditor gewählten Plan-Spalte eine GPU014.TXT für eine Woche (Montag bis Freitag) " +
                        "im Format von Untis – mit erfundenen Abwesenheiten und allen Fällen, die das Fenster kennen muss. In " +
                        "Feld 16/17 stehen nur die Testwerte „GEHEIM-ABSENZGRUND“ und „GEHEIM-TEXT“, die nirgends erscheinen dürfen.",
                 TextWrapping = TextWrapping.Wrap,

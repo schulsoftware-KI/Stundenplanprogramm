@@ -737,7 +737,7 @@ namespace Stundenplan_V2.Vertretung
                        : "festgestellt am " + am.Value.ToString("dd.MM.yyyy HH:mm", CultureInfo.GetCultureInfo("de-DE"));
 
         /// <summary>
-        /// Anzeige „veröffentlicht nach: …“ (Wocheneditor, SchILD- und Untis-Fenster) – EB-2 (404) nach der gemerkten
+        /// Anzeige „veröffentlicht nach: …“ (Vertretungseditor, SchILD- und Untis-Fenster) – EB-2 (404) nach der gemerkten
         /// Betriebsart: Entwicklung grau, Probebetrieb violett, Echtbetrieb weiß auf Dunkelrot, unbekannt orange; ein Problem
         /// geht vor (orange ⚠). Ohne Netz.
         /// </summary>

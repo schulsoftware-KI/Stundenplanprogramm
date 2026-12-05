@@ -1623,7 +1623,7 @@ function LtEinstellungen([string]$provider, [string]$probe) {
 function LtUmgebung([string]$umgebung, [hashtable]$extra) {
   foreach ($e in @(Get-ChildItem Env:)) {
     $n = [string]$e.Name
-    if ($n -match '^[A-Za-z][A-Za-z0-9]*__' -or $n -like "ASPNETCORE_*" -or $n -eq "DOTNET_ENVIRONMENT" -or $n -eq "VERTRETUNG_EINSTELLUNGEN") {
+    if ($n -match '^[A-Za-z][A-Za-z0-9]*__' -or $n -like "ASPNETCORE_*" -or $n -eq "DOTNET_ENVIRONMENT" -or $n -eq "VERTRETUNG_EINSTELLUNGEN" -or $n -eq "DefaultSchuljahr") {
       [Environment]::SetEnvironmentVariable($n, $null, "Process")
     }
   }
@@ -2037,7 +2037,7 @@ try {
     $entfernt = New-Object System.Collections.Generic.List[string]
     foreach ($e in @(Get-ChildItem Env:)) {
       $n = [string]$e.Name
-      if ($n -match '^[A-Za-z][A-Za-z0-9]*__' -or $n -like "ASPNETCORE_*" -or $n -eq "DOTNET_ENVIRONMENT" -or $n -eq "VERTRETUNG_EINSTELLUNGEN") {
+      if ($n -match '^[A-Za-z][A-Za-z0-9]*__' -or $n -like "ASPNETCORE_*" -or $n -eq "DOTNET_ENVIRONMENT" -or $n -eq "VERTRETUNG_EINSTELLUNGEN" -or $n -eq "DefaultSchuljahr") {
         [Environment]::SetEnvironmentVariable($n, $null, "Process")
         $entfernt.Add($n)
       }
@@ -2055,6 +2055,12 @@ try {
     $env:Zugriff__DesktopNurSchule = "false"
     $env:Zugriff__AdminNurSchule = "false"
     $env:Betrieb__Zeitzone = "Europe/Berlin"
+    # R1 (LT-B1): appsettings.json bringt keine Schuljahr- bzw. Klassenbuch-Daten mehr mit - die TS-API bekommt die
+    # bisherigen Startwerte ausdruecklich (Pruefungen des Klassenbuchs rechnen damit).
+    $env:DefaultSchuljahr = "2026/27"
+    $env:Klassenbuch__ErfassungAb = "2026-11-02"
+    $env:Klassenbuch__ThemaAb = "2026-11-03"
+    $env:Klassenbuch__HalbjahrAb = "2027-02-01"
 
     $argumente = @(('"' + $dll + '"'), "--urls", $script:Adresse,
       "--Logging:LogLevel:Default=Information",

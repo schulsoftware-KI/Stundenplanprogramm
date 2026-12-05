@@ -11,7 +11,7 @@ using System.Windows.Media;
 namespace Stundenplan_V2.Vertretung
 {
     /// <summary>
-    /// Phase 5.2a: Fenster „SchILD-Daten prüfen und importieren“ (Knopf „SchILD-Daten…“ im Wocheneditor).
+    /// Phase 5.2a: Fenster „SchILD-Daten prüfen und importieren“ (Knopf „SchILD-Daten…“ im Vertretungseditor).
     /// Prüflauf eines Ordners mit SchILD-NRW-3-Dateien – liest nur. Gespeichert wird nur auf
     /// Wunsch: die Formatprofil-Vorlage, ein Pseudo-Export und (5.2a-2) die Festlegungen der Zuordnung
     /// (schild_zuordnung.json, ohne Personendaten; Reiter „Zuordnung“ in SchildDialog_Zuordnung.cs).
@@ -177,7 +177,7 @@ namespace Stundenplan_V2.Vertretung
             if (!ZuordnungUngespeichertKlaeren("neuen Prüflauf")) return;
 
             LadeProfil();
-            // Plan für Abgleich und Zuordnung (auf dem UI-Thread, nutzt die Auswahl im Wocheneditor). Der Hinweis ist
+            // Plan für Abgleich und Zuordnung (auf dem UI-Thread, nutzt die Auswahl im Vertretungseditor). Der Hinweis ist
             // gesetzt, wenn die Schülergruppen der UV nicht lesbar waren – dann ist keine Zuordnung möglich.
             _planInfo = null;
             try
@@ -401,7 +401,7 @@ namespace Stundenplan_V2.Vertretung
             var panel = new StackPanel { Margin = new Thickness(14) };
             panel.Children.Add(new TextBlock
             {
-                Text = "Erzeugt aus der im Wocheneditor gewählten Plan-Spalte Dateien im Format von SchILD-NRW 3 – " +
+                Text = "Erzeugt aus der im Vertretungseditor gewählten Plan-Spalte Dateien im Format von SchILD-NRW 3 – " +
                        "mit fiktiven Schülern (keine echten Personen). Ein Pseudo-Export ersetzt künftig den " +
                        "Pseudodaten-Seed der API und testet denselben Weg wie die echten Dateien.",
                 TextWrapping = TextWrapping.Wrap,

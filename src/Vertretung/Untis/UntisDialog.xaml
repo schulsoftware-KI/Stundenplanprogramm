@@ -24,7 +24,7 @@
         </Grid.RowDefinitions>
 
         <TextBlock Grid.Row="0" TextWrapping="Wrap" Margin="0,0,0,8" Foreground="DimGray"
-                   Text="Liest die Untis-Exportdatei GPU014.TXT („Export Vertretungen“) nur auf diesem Rechner und prüft sie gegen den Plan, der im Wocheneditor unter „Plan“ gewählt ist. Absenzgründe (Feld 16) und Texte zur Vertretung (Feld 17) werden nicht gelesen. Gesendet wird erst mit „Veröffentlichen“."/>
+                   Text="Liest die Untis-Exportdatei GPU014.TXT („Export Vertretungen“) nur auf diesem Rechner und prüft sie gegen den Plan, der im Vertretungseditor unter „Plan“ gewählt ist. Absenzgründe (Feld 16) und Texte zur Vertretung (Feld 17) werden nicht gelesen. Gesendet wird erst mit „Veröffentlichen“."/>
 
         <DockPanel Grid.Row="1" Margin="0,0,0,6" LastChildFill="True">
             <TextBlock DockPanel.Dock="Left" Text="Datei:" VerticalAlignment="Center" Margin="0,0,6,0"/>

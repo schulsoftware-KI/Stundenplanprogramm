@@ -17,7 +17,7 @@ So geht es los
   4. Mit „admin“ und dem Startpasswort anmelden und ein eigenes Passwort festlegen.
   5. Im Desktop-Programm den Beispiel-Stundenplan aus dem Ordner Testdaten öffnen, unter „22. Vertretung:
      Schuljahreskalender“ ersten und letzten Schultag eintragen, die Ferien importieren und speichern. Dann im
-     Wocheneditor (Knopf 24) „Server verbinden…“ -> „Neu…“ (z. B. „Lokal“): Adresse http://localhost:5080 und den
+     Vertretungseditor (Knopf 24) „Server verbinden…“ -> „Neu…“ (z. B. „Lokal“): Adresse http://localhost:5080 und den
      Push-Schlüssel eintragen, „Verbindung testen“, „Diese Verbindung benutzen“.
   6. „Grundplan veröffentlichen…“ (gültig ab dem ersten Schultag). Alles Weitere: Anleitung „Lokal ausprobieren“.
 

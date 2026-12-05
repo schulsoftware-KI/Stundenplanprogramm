@@ -22,9 +22,10 @@ namespace Stundenplan_V2.Vertretung
     //     dort bereit und kann vertreten ("Vber wird durch die Vertretung
     //     ersetzt"). -> LehrerProSlot enthält nur ECHTES Unterrichten;
     //     VberProSlot hält die Vber-Standby-Slots separat.
-    //   - Nutzbare Hohlstunden (NuHo, Kriterien aus NuHoAnalyse): Stunden 2–5,
-    //     echte Lücke strikt innerhalb der Unterrichtsspanne des Tages,
-    //     Std.Folge eingehalten, nur Vber-Lehrer.
+    //   - VV (436): Vorschläge aus Hohlstunden gelten für ALLE Lehrkräfte und in
+    //     jeder Stunde (keine Grenze 2–5 mehr, Std.Folge nur als Hinweis) –
+    //     Logik in VertretungsService. Die NuHo-Bewertung des Stundenplans
+    //     (NuHoAnalyse, Stunden 2–5, nur VBer) bleibt davon unberührt.
     // =====================================================================
 
     public class TeilInfo
@@ -83,7 +84,7 @@ namespace Stundenplan_V2.Vertretung
         public Dictionary<(string WTag, int Stunde), HashSet<string>> VberProSlot { get; set; } = new();
         // UV-Slots: Lehrkräfte mit platzierter UV-Stunde (Vertretung ohne Zählererhöhung).
         public Dictionary<(string WTag, int Stunde), HashSet<string>> UvProSlot { get; set; } = new();
-        // Je Lehrkraft die am Tag belegten Stunden (echt UND Vber) – für NuHo/Spanne.
+        // Je Lehrkraft die am Tag belegten Stunden (echt UND Vber UND UV) – für die Spanne (Hohlstunden-Vorschläge ohne Tagesplan).
         public Dictionary<string, Dictionary<string, SortedSet<int>>> LehrerStundenAmTag { get; set; }
             = new(StringComparer.OrdinalIgnoreCase);
 
@@ -102,9 +103,8 @@ namespace Stundenplan_V2.Vertretung
         /// </summary>
         public PlanRaeume? Raeume { get; set; }
 
-        // NuHo-Grenzen (wie NuHoAnalyse: Stunden 2..5).
-        public const int ErsterNuHoSlot = 2;
-        public const int LetzterNuHoSlot = 5;
+        /// <summary>VV (436): Kennt der Plan Vertretungsbereitschaft (VBer- oder UV-Zeilen)?</summary>
+        public bool KenntBereitschaft => Vertretungsbereit.Count > 0 || VberProSlot.Count > 0 || UvProSlot.Count > 0;
 
         /// <summary>Lehrkräfte, die im Slot ECHT unterrichten (ohne Vber-Standby).</summary>
         public HashSet<string> LehrerImSlot(string wtag, int stunde)
@@ -122,40 +122,6 @@ namespace Stundenplan_V2.Vertretung
 
         public bool Fachnah(string lehrer, string fach)
             => LehrerFaecher.TryGetValue(lehrer, out var f) && f.Contains(fach);
-
-        /// <summary>
-        /// Hat die (vertretungsbereite) Lehrkraft an (wtag, stunde) eine NUTZBARE
-        /// Hohlstunde? Kriterien: Stunde 2–5, Lehrkraft dort frei (kein echter
-        /// Unterricht, auch keine Vber-Stunde), echte Lücke strikt zwischen erster
-        /// und letzter belegter Stunde des Tages, und das Füllen überschreitet die
-        /// Std.Folge nicht.
-        /// </summary>
-        public bool HatNutzbareHohlstunde(string lehrer, string wtag, int stunde)
-        {
-            if (!Vertretungsbereit.Contains(lehrer)) return false;
-            if (stunde < ErsterNuHoSlot || stunde > LetzterNuHoSlot) return false;
-            if (LehrerImSlot(wtag, stunde).Contains(lehrer)) return false;   // unterrichtet echt
-            if (HatUvImSlot(lehrer, wtag, stunde)) return false;             // das ist Gruppe "UV"
-            if (HatVberImSlot(lehrer, wtag, stunde)) return false;           // das ist Gruppe "Vber"
-
-            if (!LehrerStundenAmTag.TryGetValue(lehrer, out var proTag) ||
-                !proTag.TryGetValue(wtag, out var belegt) || belegt.Count == 0)
-                return false;
-
-            int erste = belegt.Min;
-            int letzte = belegt.Max;
-            if (stunde <= erste || stunde >= letzte) return false;           // keine echte Lücke
-            if (belegt.Contains(stunde)) return false;
-
-            int? sf = StdFolge.TryGetValue(lehrer, out var v) ? v : null;
-            if (sf.HasValue)
-            {
-                int links = 0; for (int j = stunde - 1; belegt.Contains(j); j--) links++;
-                int rechts = 0; for (int j = stunde + 1; belegt.Contains(j); j++) rechts++;
-                if (links + 1 + rechts > sf.Value) return false;
-            }
-            return true;
-        }
     }
 
     public static class PlanLeser

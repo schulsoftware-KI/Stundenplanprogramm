@@ -129,6 +129,7 @@ const state = {
   bleibenTage: 30,       // P3: „Angemeldet bleiben" in Tagen (0 = gibt es nicht)
   testdatum: null,       // P4a: Testdatum der Entwicklungs-API („2027-01-18") bzw. null
   probebetrieb: false,   // PB-1a (299): Server im Probebetrieb (nur Testdaten) – Band unter dem Kopf
+  lokalerTest: false,    // LT (437): lokaler Testserver (Testserver-Paket für Windows) – Band „Lokaler Test – nur Testdaten“
   elternZugang: false,   // P7b-1 (149): Schule bietet den Elternzugang an (Link auf der Anmeldeseite)
   schuelerSicht: null,   // P7b-1 (361): Schülerkonto – { hausaufgaben, themen } laut Einstellungen (api/auth/me)
   modus: "klasse",
@@ -1445,7 +1446,8 @@ async function ladeOptionen() {
     state.anmeldungNoetig = d.anmeldungNoetig !== false;
     optionenUebernehmen(d);
     lokal.schreiben("optionen", { anmeldungNoetig: state.anmeldungNoetig, schule: state.schule, bleibenTage: state.bleibenTage,
-      testdatum: state.testdatum, probebetrieb: state.probebetrieb, elternZugang: state.elternZugang });
+      testdatum: state.testdatum, probebetrieb: state.probebetrieb, lokalerTest: state.lokalerTest,
+      elternZugang: state.elternZugang });
     if (!el("anmeldung").hidden) el("ohneAnmeldung").hidden = state.anmeldungNoetig;
     schuleAnzeigen();
   } catch { /* offline: der zuletzt bekannte Wert gilt */ }
@@ -1464,16 +1466,27 @@ function optionenUebernehmen(d) {
   testdatumAnzeigen();
   // PB-1a (299 c): Probebetrieb
   state.probebetrieb = !!(d && d.probebetrieb === true);
+  state.lokalerTest = state.probebetrieb && !!(d && d.lokalerTest === true);   // LT (437)
   probebetriebAnzeigen();
   // P7b-1 (149): Link „Elternzugang einrichten“ auf der Anmeldeseite; „Elternzugang…“ beim Schüler
   state.elternZugang = !!(d && d.elternZugang === true);
   etEinrichtenLinkAnpassen();
 }
 
-/** PB-1a (299 c): Band „Probebetrieb – nur Testdaten“ unter dem Kopf – vor und nach der Anmeldung. */
+/**
+ * PB-1a (299 c): Band „Probebetrieb – nur Testdaten“ unter dem Kopf – vor und nach der Anmeldung.
+ * LT (437): im lokalen Test „Lokaler Test – nur Testdaten. Nur auf diesem Rechner erreichbar …“.
+ */
 function probebetriebAnzeigen() {
   const b = el("probebetriebBand");
-  if (b) b.hidden = !state.probebetrieb;
+  if (!b) return;
+  b.hidden = !state.probebetrieb;
+  const titel = el("probebetriebTitel");
+  const zusatz = el("probebetriebZusatz");
+  if (titel) titel.textContent = state.lokalerTest ? "Lokaler Test – nur Testdaten." : "Probebetrieb – nur Testdaten.";
+  if (zusatz) zusatz.textContent = state.lokalerTest
+    ? "Nur auf diesem Rechner erreichbar. Bitte keine echten Namen oder Vorfälle eintragen."
+    : "Bitte keine echten Namen oder Vorfälle eintragen.";
 }
 
 /** P4a (221): Band „Testdatum …" unter dem Kopf (nur, wenn die Entwicklungs-API eines setzt). */

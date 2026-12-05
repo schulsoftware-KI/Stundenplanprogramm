@@ -164,7 +164,8 @@ public sealed class Betriebsstatus
         {
             VersionZeile(),
             new("betrieb", "Betriebsart", echt ? (freigabe != null ? "gruen" : "gelb") : "grau",
-                Betrieb.Art(produktiv) + (!echt ? ""
+                Betrieb.ArtText(produktiv) + (Betrieb.LokalerTest ? " (nur auf diesem Rechner, keine Umstellung auf den Echtbetrieb)"
+                    : !echt ? ""
                     : freigabe != null ? $" – echte Daten freigegeben {freigabe}" : " – echte Daten noch nicht freigegeben")),
             SicherungZeile(echt),
             TestZeile(echt),

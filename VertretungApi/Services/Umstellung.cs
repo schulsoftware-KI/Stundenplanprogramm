@@ -200,6 +200,7 @@ public static class Umstellung
                : freigegeben ? " Die echten Daten sind freigegeben" + nichtsMehr
                : "")
             : !produktiv ? "Nur im Echtbetrieb (in der Entwicklung gibt es dafür „Seed-Schüler entfernen“ im Desktop)."
+            : Betrieb.LokalerTest ? "Nicht im lokalen Test – er läuft immer im Probebetrieb (keine Umstellung auf den Echtbetrieb)."
             : !echt ? "Geht erst nach dem Umstellen auf dem Server („vertretung echtbetrieb“)."
             : echteDaten ? "Es sind schon echte Daten da (Schüler bzw. ein echter SchILD-Import)" + nichtsMehr
             : freigegeben ? "Die echten Daten sind schon freigegeben" + nichtsMehr
@@ -218,7 +219,9 @@ public static class Umstellung
         bool tOk = tListe.Count == 0;
         punkte.Add(new BtPunktDto("technik", 2, "HTTPS und Startprüfung", "automatisch", tOk ? "gruen" : "gelb",
             tOk ? "Die App läuft über HTTPS, die Startprüfung hatte keine Hinweise."
-                : "Bitte prüfen (Einstellungsdatei auf dem Server, danach „vertretung neustart“):",
+                : Betrieb.LokalerTest
+                    ? "Im lokalen Test ohne Bedeutung (er läuft bewusst über http) – auf einem Server der Schule zu prüfen:"   // LT-B2
+                    : "Bitte prüfen (Einstellungsdatei auf dem Server, danach „vertretung neustart“):",
             false, tOk ? null : tListe, null, null, false));
 
         // 3. Sicherung und Rücksicherungstest (Vermerke, Betriebsstatus)
@@ -227,7 +230,9 @@ public static class Umstellung
         punkte.Add(new BtPunktDto("sicherung", 3, "Sicherung und Rücksicherungstest", "automatisch", sOk ? "gruen" : "gelb",
             sOk ? $"Die letzte Sicherung (öffentlicher Schlüssel) ist höchstens {Betriebsstatus.SicherungMaxStunden} Stunden alt " +
                   "und wurde vor dem Verschlüsseln geprüft; der Volltest mit dem privaten Schlüssel ist höchstens ein halbes Jahr alt."
-                : "Noch offen (Einzelheiten auf dem Server: „vertretung status“):",
+                : Betrieb.LokalerTest
+                    ? "Im lokalen Test nicht eingerichtet – auf einem Server der Schule nötig:"   // LT-B2
+                    : "Noch offen (Einzelheiten auf dem Server: „vertretung status“):",
             false, sOk ? null : sListe, null, null, false));
 
         // 4. Sicherung: Schlüssel, Kopie, Anbieter (Bestätigung)
@@ -266,7 +271,8 @@ public static class Umstellung
         }
         else
         {
-            string? grund = !echt ? "Nur im Echtbetrieb."
+            string? grund = Betrieb.LokalerTest ? "Nie im lokalen Test – echte Daten nur auf einem Server im Echtbetrieb."
+                : !echt ? "Nur im Echtbetrieb."
                 : !entfernt ? "Zuerst „Probedaten entfernen“."
                 : null;
             freigabe = new BtFreigabeDto(false, null, null, grund == null, grund);
@@ -275,6 +281,11 @@ public static class Umstellung
         string text = !produktiv
             ? "Entwicklung – hier gibt es keine Umstellung. Die Liste zeigt, was vor echten Daten zu tun ist; die Bestätigungen " +
               "lassen sich zum Ausprobieren setzen."
+            // LT (437, F4): im lokalen Test keine Umstellung – Startprüfung verlangt den Probebetrieb
+            : Betrieb.LokalerTest
+            ? "Lokaler Test – nur Testdaten, nur auf diesem Rechner. Eine Umstellung auf den Echtbetrieb gibt es hier nicht; echte " +
+              "Daten gehören auf einen Server der Schule (Anleitung „Server einrichten und betreiben“). Die Liste zeigt, was dort vor " +
+              "echten Daten zu tun ist; die Bestätigungen lassen sich zum Ausprobieren setzen."
             : !echt
             ? "Probebetrieb – nur Testdaten. Umgestellt wird auf dem Server mit „vertretung echtbetrieb“. Die Bestätigungen " +
               "kannst du schon jetzt vorbereiten."
@@ -321,6 +332,7 @@ public static class Umstellung
         return new
         {
             art = Betrieb.Art(produktiv),
+            lokalerTest = Betrieb.LokalerTest,   // LT (437)
             freigegeben = u.Freigabe.Freigegeben,
             offen = u.Offen,
             umstellungOffen = echt && !u.Freigabe.Freigegeben,
@@ -581,6 +593,9 @@ public static class Umstellung
     {
         if (!produktiv)
             return (false, "Nur im Echtbetrieb – in der Entwicklung gibt es dafür „Seed-Schüler entfernen“ im Desktop.");
+        if (Betrieb.LokalerTest)   // LT (437, F4)
+            return (false, "Im lokalen Test wird hier nichts entfernt – er läuft immer im Probebetrieb (keine Umstellung auf den " +
+                           "Echtbetrieb).");
         if (!Betrieb.Echtbetrieb(produktiv))
             return (false, "Im Probebetrieb wird hier nichts entfernt – erst auf dem Server umstellen („vertretung echtbetrieb“).");
         if (plan.Probleme.Count > 0)

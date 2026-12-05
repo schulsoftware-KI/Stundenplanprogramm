@@ -315,11 +315,13 @@ public static class EinstellungsKatalog
             Min: 0, Max: 90, Einheit: "Tage", NullText: "aus"),
 
         // P6a (Entscheidung 226): Pflicht zum zweiten Faktor. Freiwillig geht er für jedes Personalkonto (Kontomenü).
+        // LT (439): wirkt auch im lokalen Test (Testserver-Paket für Windows) – dort ohne Handy ausprobieren
         new EinstellungsDef(FaktorPflichtAdmin, "anmeldung", "Zweiter Faktor für Admins Pflicht", EinstellungsTyp.Schalter,
-            "Nur für die Entwicklung (damit die Testkonten ohne Handy gehen): Im Echtbetrieb ist der zweite Faktor für " +
-            "Admin-Konten immer Pflicht – unabhängig von diesem Schalter. An: Ein Admin-Konto ohne zweiten Faktor kann nach " +
-            "dem Passwort nur noch den zweiten Faktor einrichten.",
-            "aus (im Echtbetrieb immer an)", StandardWert: "false"),
+            "Nur für die Entwicklung und den lokalen Test (damit es ohne Handy geht): Auf einem Server (Probe- und " +
+            "Echtbetrieb) ist der zweite Faktor für Admin-Konten immer Pflicht – unabhängig von diesem Schalter. An: Ein " +
+            "Admin-Konto ohne zweiten Faktor kann nach dem Passwort nur noch den zweiten Faktor einrichten – auch das eigene, " +
+            "gleich beim nächsten Abruf.",
+            "aus (auf einem Server immer an)", StandardWert: "false"),
         new EinstellungsDef(FaktorPflichtLeitung, "anmeldung", "Zweiter Faktor Pflicht für Klassenleitung und Stufenkoordination",
             EinstellungsTyp.Schalter,
             "An: Konten der Klassenleitung und Stufenkoordination ohne zweiten Faktor können nach dem Passwort nur noch den " +

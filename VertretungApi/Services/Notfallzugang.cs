@@ -82,8 +82,12 @@ public static class Notfallzugang
             : $"Admin-Konto „{u.Benutzername}“: Passwort zurückgesetzt{(warGesperrt ? ", Konto entsperrt" : "")}" +
               $"{(hatteFaktor ? ", zweiter Faktor zurückgesetzt" : "")}, alle Anmeldungen beendet.");
         Console.WriteLine($"Startpasswort (wird nur jetzt angezeigt): {startPasswort}");
-        Console.WriteLine("Bei der ersten Anmeldung muss ein eigenes Passwort festgelegt werden – im Echtbetrieb danach " +
-                          "auch der zweite Faktor (Authenticator-App).");
+        Console.WriteLine(Betrieb.LokalerTest
+            // LT (439): im lokalen Test ist der zweite Faktor für Admins nur Pflicht, wenn der Schalter in den Einstellungen an ist
+            ? "Bei der ersten Anmeldung muss ein eigenes Passwort festgelegt werden. Der zweite Faktor ist im lokalen Test " +
+              "freiwillig (Einstellungen → Anmeldung)."
+            : "Bei der ersten Anmeldung muss ein eigenes Passwort festgelegt werden – im Echtbetrieb danach " +
+              "auch der zweite Faktor (Authenticator-App).");
         Console.WriteLine();
         return 0;
     }

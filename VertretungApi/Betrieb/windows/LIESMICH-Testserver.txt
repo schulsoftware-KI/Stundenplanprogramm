@@ -1,0 +1,43 @@
+﻿Stundenplan - lokaler Testserver für Windows
+=============================================
+
+Mit diesem Paket probieren Sie Vertretungsmodul und digitales Klassenbuch auf diesem einen Rechner aus: ohne Server,
+ohne Installation, nur mit erfundenen Daten (Probebetrieb). Andere Rechner und Handys erreichen den Testserver nicht.
+
+Sie brauchen zwei Downloads aus demselben Release:
+  1. Stundenplan-Testserver.zip  (dieses Paket: Testserver und Beispiel-Stundenplan)
+  2. Stundenplan-Desktop.zip     (Desktop-Programm: Stundenplan, Vertretungen, Pseudo-SchILD-Import)
+
+So geht es los
+  1. Die Zip-Datei mit Rechtsklick -> „Alle extrahieren…“ entpacken (nicht aus der Zip heraus starten).
+  2. „Testserver starten.cmd“ doppelklicken. Fragt Windows nach („Der Computer wurde durch Windows geschützt“):
+     „Weitere Informationen“ -> „Trotzdem ausführen“.
+  3. Beim ersten Start zeigt das Fenster das Startpasswort für das Konto „admin“ und den Push-Schlüssel für das
+     Desktop-Programm (der steht auch in Server\daten\push-schluessel.txt). Der Browser öffnet http://localhost:5080.
+  4. Mit „admin“ und dem Startpasswort anmelden und ein eigenes Passwort festlegen.
+  5. Im Desktop-Programm den Beispiel-Stundenplan aus dem Ordner Testdaten öffnen, unter „22. Vertretung:
+     Schuljahreskalender“ ersten und letzten Schultag eintragen, die Ferien importieren und speichern. Dann im
+     Wocheneditor (Knopf 24) „Server verbinden…“ -> „Neu…“ (z. B. „Lokal“): Adresse http://localhost:5080 und den
+     Push-Schlüssel eintragen, „Verbindung testen“, „Diese Verbindung benutzen“.
+  6. „Grundplan veröffentlichen…“ (gültig ab dem ersten Schultag). Alles Weitere: Anleitung „Lokal ausprobieren“.
+
+Das Fenster des Testservers muss offen bleiben. Beenden: Strg+C oder das Fenster schließen. Die Daten bleiben erhalten
+(Ordner Server\daten). Neu beginnen: Testserver beenden, den Ordner Server\daten löschen und neu starten.
+
+Gut zu wissen
+  - Immer Probebetrieb: Die App zeigt oben „Lokaler Test – nur Testdaten“. Echte Schülerdaten nimmt sie nicht an, eine
+    Umstellung auf den Echtbetrieb gibt es hier nicht. Für echte Daten richtet die Schule einen Server ein
+    (Anleitung „Server einrichten und betreiben“).
+  - Zweiter Faktor: im lokalen Test freiwillig. Zum Ausprobieren: Einstellungen -> Anmeldung ->
+    „Zweiter Faktor für Admins Pflicht“ (dann braucht auch das Konto admin eine Authenticator-App).
+  - Testkonten: Konten verwalten -> Sammelanlage -> „Testkonten anlegen“ (Lehrkraft, Klassenleitung,
+    Schülerin bzw. Schüler, Eltern – alle mit demselben Startpasswort). Vorher Grundplan und Pseudo-SchILD-Import
+    aus dem Desktop-Programm.
+  - Startpasswort vergessen: „Admin-Passwort neu.cmd“ doppelklicken.
+  - Port 5080 schon belegt: in einer Eingabeaufforderung in diesem Ordner  "Testserver starten.cmd" -Port 5090
+    (dann http://localhost:5090).
+
+Ausführliche Anleitung:
+  https://github.com/schulsoftware-KI/Stundenplanprogramm/blob/master/docs/Lokal_ausprobieren.md
+Version: Datei Server\STAND. Lizenz: Datei LICENSE (PolyForm Noncommercial 1.0.0 mit Zusätzen) – nur für
+nicht-kommerzielle Zwecke.

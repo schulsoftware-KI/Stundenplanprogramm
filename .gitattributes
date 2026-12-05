@@ -1,3 +1,5 @@
 # Zeilenenden: Linux-Skripte und Units des Testservers immer mit LF (PB-1b) – sonst scheitern sie unter Linux.
 *.sh text eol=lf
 VertretungApi/Betrieb/linux/** text eol=lf
+# Windows-Pakete (LT): Startskripte, LIESMICH und Paketbau immer mit CRLF (Editor und cmd.exe unter Windows).
+VertretungApi/Betrieb/windows/** text eol=crlf

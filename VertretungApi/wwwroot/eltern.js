@@ -140,8 +140,10 @@ function etNurHinweis(text, mitKnopf = false) {
   etZeigeBereichSeite();
   el("etBereich").replaceChildren();
   el("etInfo").textContent = "";
-  el("etHinweis").replaceChildren(h("p", null, text),
-    mitKnopf ? h("button", { class: "hauptknopf klein", type: "button", onclick: etKindDialogOeffnen }, "Kind hinzufügen") : null);
+  // LT-B5: ohne Knopf kein zweites Argument – replaceChildren(…, null) schreibt sonst „null“ als Text
+  el("etHinweis").replaceChildren(...[h("p", null, text),
+    mitKnopf ? h("button", { class: "hauptknopf klein", type: "button", onclick: etKindDialogOeffnen }, "Kind hinzufügen") : null]
+    .filter(Boolean));
   el("etHinweis").hidden = false;
 }
 

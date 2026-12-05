@@ -118,6 +118,13 @@ async function btLaden() {
 
 function btRender(d) {
   bt.daten = d;
+  // LT-B2: im lokalen Test keine Server-Befehle und keine Freigabe nennen
+  const ein = el("btEinleitung");
+  if (ein) ein.textContent = state.lokalerTest
+    ? "Wie es dem Testserver geht. Im lokalen Test gibt es keine Umstellung auf echte Daten; die Checkliste zeigt, was auf " +
+      "einem Server der Schule vor echten Daten zu tun ist."
+    : "Wie es dem Server geht und was vor echten Daten zu tun ist. Umgeschaltet wird auf dem Server; hier entfernst du die " +
+      "Probedaten, hakst die Checkliste ab und gibst die echten Daten frei.";
   el("btKarten").replaceChildren(btStatusKarte(d.status || {}), btUmstellungKarte(d.umstellung || {}));
 }
 
@@ -135,8 +142,10 @@ function btStatusKarte(s) {
     h("div", { class: "ja-kartenkopf" },
       h("h2", { class: "karte-titel", id: "btT_status" }, "Status"),
       btAmpel(gesamt, BT_STATUS_AMPEL, gesamt === "gruen" ? "alles in Ordnung" : null)),
-    h("p", { class: "ja-text" }, `Betriebsart: ${s.betrieb || "?"}. Die Angaben kommen vom Server (Vermerke der Sicherung, ` +
-      "Zertifikat, Speicher) – mehr dort mit „vertretung status“."),
+    h("p", { class: "ja-text" }, state.lokalerTest
+      ? `Betriebsart: ${s.betrieb || "?"} (lokaler Test). Sicherung und Zertifikat gibt es nur auf einem Server der Schule.`   // LT-B2
+      : `Betriebsart: ${s.betrieb || "?"}. Die Angaben kommen vom Server (Vermerke der Sicherung, ` +
+        "Zertifikat, Speicher) – mehr dort mit „vertretung status“."),
     h("ul", { class: "ja-punkte bt-status" }, zeilen.map((z) => h("li", { class: `ja-punkt a-${BT_STATUS_AMPEL[z.ampel] ? z.ampel : "grau"}` },
       h("div", { class: "ja-punkt-kopf" }, h("strong", { class: "ja-punkt-titel" }, z.titel), btAmpel(z.ampel, BT_STATUS_AMPEL)),
       h("p", { class: "ja-punkt-text" }, z.text)))));

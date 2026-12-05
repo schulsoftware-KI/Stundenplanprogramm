@@ -12,7 +12,7 @@ namespace VertretungApi.Services;
 //  - Möglich für jedes Personalkonto (freiwillig, Frage B); Schülerkonten nie; Eltern entscheidet P7.
 //  - P7a (355): auch für das Sekretariat – Pflicht per Schalter „Sekretariat.FaktorPflicht“ (Standard an, auch in der
 //    Entwicklung; TS schaltet ihn für den Lauf aus).
-//  - Pflicht: Admin im Echtbetrieb immer (177), in der Entwicklung per Schalter (Standard aus); Schalter für
+//  - Pflicht: Admin im Echtbetrieb immer (177), in der Entwicklung und im lokalen Test (LT, 439) per Schalter (Standard aus); Schalter für
 //    Klassenleitung/Stufenkoordination und für alle Lehrkräfte (Standard aus, DSB/Personalrat).
 //  - Konto mit Pflicht, aber ohne Faktor: nach dem Passwort nur die Einrichtung (Claim „faktorEinrichten“ =
 //    „einrichten“, Sperre in Program.cs). Wer den letzten Wiederherstellungscode benutzt hat, muss neu einrichten
@@ -53,9 +53,13 @@ public static class ZweiterFaktor
 
     public static bool Aktiv(Benutzer u) => u.ZweiterFaktorSeit != null && !string.IsNullOrEmpty(u.ZweiterFaktorGeheimnis);
 
+    /// <summary>
+    /// Pflicht für die Rolle. Admin: im Echt- und Probebetrieb immer (177) – außer im lokalen Test (LT, 439): dort wie in der
+    /// Entwicklung nach dem Schalter „Zweiter Faktor für Admins Pflicht“ (Standard aus).
+    /// </summary>
     public static bool Pflicht(BenutzerRolle r, FaktorPflichten p, bool produktiv) => r switch
     {
-        BenutzerRolle.Admin => produktiv || p.Admin,
+        BenutzerRolle.Admin => (produktiv && !Betrieb.LokalerTest) || p.Admin,
         BenutzerRolle.Klassenlehrer or BenutzerRolle.Stufenkoordination => p.Leitung || p.Lehrkraefte,
         BenutzerRolle.Lehrer => p.Lehrkraefte,
         BenutzerRolle.Sekretariat => p.Sekretariat,   // P7a (355): Standard an – alle Schüler sind auffindbar

@@ -1,15 +1,18 @@
-# Serverpaket der Vertretungs-App (PK, Entscheidungen 421–422)
+# Pakete der Vertretungs-App (PK, Entscheidungen 421–422; LT: 433 Desktop im Workflow, 437 Testserver-Paket für Windows)
 #
-# - Push auf master/weiterbau (nur bei Änderungen unter VertretungApi/): bauen und Paket zusammenstellen – zur Probe,
-#   nichts wird veröffentlicht (Ergebnis 7 Tage als Artefakt des Laufs).
-# - Tag v… (z. B. v1.0.0 bzw. Vorab-Release v0.9.0-wb.1): dasselbe, dann Release mit drei Anhängen:
-#   vertretung-server-<tag>.tar.gz, installieren.sh (mit eingesetztem Paketnamen) und SHA256SUMS.
+# - Push auf master/weiterbau (bei Änderungen unter VertretungApi/ oder src/, am Beispiel-Stundenplan, an LICENSE bzw. an
+#   dieser Datei): bauen und Pakete zusammenstellen – zur Probe, nichts wird veröffentlicht (Ergebnisse 7 Tage als
+#   Artefakte des Laufs: „serverpaket“, „windowspakete“).
+# - Tag v… (z. B. v1.0.0 bzw. Vorab-Release v0.9.0-wb.1): dasselbe, dann Release mit fünf Anhängen:
+#   vertretung-server-<tag>.tar.gz, installieren.sh (mit eingesetztem Paketnamen), Stundenplan-Desktop.zip,
+#   Stundenplan-Testserver.zip (beide mit festem Namen ohne Versionsnummer, 433) und SHA256SUMS (Prüfsummen aller vier).
 #   Tags mit Bindestrich werden Vorab-Releases (Kanal „vorab“, z. B. Server 2); ohne Bindestrich „latest“ für Schulen.
 #   Gibt es den Release schon (im Browser angelegt), werden die Anhänge ergänzt bzw. ersetzt.
 #
-# Gebaut wird wie bisher auf dem Server (programm_bauen in Betrieb/linux/gemeinsam.sh): framework-abhängig, ohne AppHost;
+# Server: gebaut wie bisher auf dem Server (programm_bauen in Betrieb/linux/gemeinsam.sh): framework-abhängig, ohne AppHost;
 # auf dem Server genügt die ASP.NET-Laufzeit 10 aus Ubuntu. Zusammenstellen: VertretungApi/Betrieb/paket_bauen.sh.
-name: Serverpaket
+# Windows (windows-latest): Desktop und lokaler Testserver self-contained win-x64 – VertretungApi/Betrieb/windows/pakete_bauen.ps1.
+name: Pakete
 
 on:
   push:
@@ -17,6 +20,9 @@ on:
     tags: ['v*']
     paths:
       - 'VertretungApi/**'
+      - 'src/**'
+      - 'docs/Beispiel-Stundenplan.xlsx'
+      - 'LICENSE'
       - '.github/workflows/serverpaket.yml'
   workflow_dispatch:
 
@@ -78,18 +84,57 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+  # LT (433, 437): Desktop-Programm und lokaler Testserver für Windows (self-contained win-x64, ohne .NET-Installation)
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Quelltext
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0          # Zweig, der den Commit enthält (Seite „Betrieb“ des Testservers)
+          persist-credentials: false
+
+      - name: .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Desktop und Testserver bauen
+        shell: pwsh
+        env:
+          DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+          DOTNET_NOLOGO: '1'
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq 'tag') { $v = $env:GITHUB_REF_NAME } else { $v = "v0.0.0-probe.$env:GITHUB_RUN_NUMBER" }
+          ./VertretungApi/Betrieb/windows/pakete_bauen.ps1 -Version $v -Ausgabe (Join-Path $env:RUNNER_TEMP 'windowspakete')
+
+      - name: Ergebnis aufheben
+        uses: actions/upload-artifact@v4
+        with:
+          name: windowspakete
+          path: ${{ runner.temp }}/windowspakete/
+          retention-days: 7
+          if-no-files-found: error
+
   veroeffentlichen:
-    needs: bauen
+    needs: [bauen, windows]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: write
     steps:
-      - name: Ergebnis holen
+      - name: Serverpaket holen
         uses: actions/download-artifact@v4
         with:
           name: serverpaket
+          path: ausgabe
+
+      - name: Windows-Pakete holen
+        uses: actions/download-artifact@v4
+        with:
+          name: windowspakete
           path: ausgabe
 
       - name: Release anlegen bzw. ergänzen
@@ -100,12 +145,16 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          ( cd ausgabe && sha256sum -c SHA256SUMS )
+          # Prüfsummen beider Jobs prüfen, dann eine SHA256SUMS für alle Anhänge (installieren.sh liest nur seine Zeile)
+          ( cd ausgabe && sha256sum -c SHA256SUMS && sha256sum -c SHA256SUMS-windows )
+          cat ausgabe/SHA256SUMS-windows >> ausgabe/SHA256SUMS
+          rm ausgabe/SHA256SUMS-windows
+          ( cd ausgabe && sha256sum -c SHA256SUMS && ls -l )
           vorab=()
           if [[ "$TAG" == *-* ]]; then vorab=(--prerelease); fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" ausgabe/* --clobber
           else
             gh release create "$TAG" ausgabe/* "${vorab[@]}" --verify-tag --title "$TAG" \
-              --notes "Serverpaket der Vertretungs-App (API und App) für Ubuntu 24.04 – Commit ${GITHUB_SHA::7}. Installation und Update: docs/Server_einrichten_und_betreiben.md. Prüfsummen: SHA256SUMS."
+              --notes "Serverpaket der Vertretungs-App (API und App) für Ubuntu 24.04, Desktop-Programm für Windows (Stundenplan-Desktop.zip) und lokaler Testserver für Windows (Stundenplan-Testserver.zip) – Commit ${GITHUB_SHA::7}. Installation und Update: docs/Server_einrichten_und_betreiben.md; ohne Server ausprobieren: docs/Lokal_ausprobieren.md. Prüfsummen: SHA256SUMS."
           fi

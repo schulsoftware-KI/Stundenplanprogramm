@@ -1,0 +1,781 @@
+<!DOCTYPE html>
+<!--
+  https://schulsoftware-ki.github.io/Stundenplanprogramm/vertretung/ – Stand 05.12.2026, Version 1.0
+  Liegt in docs/vertretung/ neben den Bildschirmfotos dieser Seite.
+  Aushang (AU) und Web-Push (WP) sind nicht in 1.0 – erst nennen, wenn sie im stabilen Release sind.
+-->
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Vertretungsmodul – Vertretungsplanung mit App für Schulen (kostenlos)</title>
+<meta name="description" content="Kostenloses Vertretungsmodul für Schulen: Abwesenheiten erfassen, Vertretungen mit Vorschlägen besetzen und den Vertretungsplan in einer App für Lehrkräfte, Schüler und Eltern veröffentlichen. Untis-kompatibel.">
+<link rel="canonical" href="https://schulsoftware-ki.github.io/Stundenplanprogramm/vertretung/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Vertretungsmodul zum Stundenplan-Generator">
+<meta property="og:description" content="Vertretungen planen und in einer App veröffentlichen – mit Vorschlägen, Raumauswahl und Zählung.">
+<meta property="og:url" content="https://schulsoftware-ki.github.io/Stundenplanprogramm/vertretung/">
+<meta property="og:image" content="https://schulsoftware-ki.github.io/Stundenplanprogramm/vertretung/og-vertretung.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+
+<style>
+  :root{
+    --paper:#F3F5F1;
+    --paper-2:#FBFCFA;
+    --ink:#18222B;
+    --ink-soft:#4A5762;
+    --line:#DEE4DD;
+    --primary:#2A3D8F;
+    --primary-dark:#1F2E6E;
+    --accent:#E7A93C;
+    --dark:#151F29;
+    --dark-2:#1E2A36;
+
+    /* Fachfarben – nur im Stundenplan-Raster */
+    --f-d:#C65B4E;   --f-m:#3E6DB5;   --f-e:#3F8F7C;
+    --f-sp:#6FA84B;  --f-ge:#B07A3C;  --f-ku:#8E62A8;
+    --f-bio:#4F9A54; --f-ph:#4B7BA8;  --f-if:#5A6470;
+
+    --display:"Bricolage Grotesque", system-ui, sans-serif;
+    --body:"Inter", system-ui, sans-serif;
+    --mono:"JetBrains Mono", ui-monospace, monospace;
+  }
+
+  *{box-sizing:border-box;}
+  html{scroll-behavior:smooth;}
+  body{
+    margin:0;
+    font-family:var(--body);
+    color:var(--ink);
+    background:var(--paper);
+    line-height:1.6;
+    -webkit-font-smoothing:antialiased;
+    /* zartes Rasterpapier – echoing eines Stundenplans */
+    background-image:
+      linear-gradient(var(--line) 1px, transparent 1px),
+      linear-gradient(90deg, var(--line) 1px, transparent 1px);
+    background-size:34px 34px;
+    background-position:-1px -1px;
+  }
+  a{color:var(--primary);text-decoration:none;}
+  a:hover{text-decoration:underline;}
+  h1,h2,h3{font-family:var(--display);font-weight:800;line-height:1.08;letter-spacing:-0.02em;margin:0;}
+  p{margin:0;}
+
+  .wrap{max-width:1080px;margin:0 auto;padding:0 24px;}
+  .section{padding:88px 0;}
+  .eyebrow{
+    font-family:var(--mono);font-size:.8rem;font-weight:500;letter-spacing:.14em;
+    text-transform:uppercase;color:var(--primary);margin-bottom:14px;
+  }
+
+  /* ---------- Kopfzeile ---------- */
+  .nav{
+    position:sticky;top:0;z-index:50;
+    background:rgba(243,245,241,.86);backdrop-filter:blur(8px);
+    border-bottom:1px solid var(--line);
+  }
+  .nav-inner{display:flex;align-items:center;justify-content:space-between;height:64px;}
+  .brand{font-family:var(--display);font-weight:800;font-size:1.15rem;letter-spacing:-0.02em;display:flex;align-items:center;gap:10px;}
+  .brand .mark{
+    width:22px;height:22px;border-radius:5px;background:var(--primary);
+    display:inline-grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:2px;padding:4px;
+  }
+  .brand .mark span{background:var(--paper);border-radius:1px;}
+  .brand .mark span:nth-child(1){background:var(--accent);}
+  .nav-links{display:flex;gap:28px;align-items:center;font-size:.95rem;}
+  .nav-links a{color:var(--ink-soft);}
+  .nav-links a:hover{color:var(--ink);text-decoration:none;}
+  .nav-cta{
+    background:var(--primary);color:#fff;padding:9px 18px;border-radius:8px;
+    font-weight:600;font-size:.92rem;
+  }
+  .nav-cta:hover{background:var(--primary-dark);text-decoration:none;}
+  @media(max-width:760px){.nav-links{display:none;}}
+
+  /* ---------- Hero ---------- */
+  .hero{padding:72px 0 80px;}
+  .hero-grid{display:grid;grid-template-columns:1.05fr 1fr;gap:56px;align-items:center;}
+  .hero h1{font-size:clamp(2.2rem,5vw,3.5rem);}
+  .hero h1 .hl{
+    background:linear-gradient(transparent 62%, rgba(231,169,60,.55) 62%);
+    padding:0 2px;
+  }
+  .hero .h1-sub{
+    display:block;margin-top:18px;
+    font-family:var(--body);font-weight:600;letter-spacing:0;
+    font-size:clamp(1.05rem,2.2vw,1.45rem);line-height:1.35;color:var(--ink-soft);
+  }
+  .hero .lede{font-size:1.18rem;color:var(--ink-soft);margin-top:22px;max-width:34ch;}
+  .cta-row{display:flex;gap:14px;margin-top:32px;flex-wrap:wrap;}
+  .btn{
+    font-family:var(--body);font-weight:600;font-size:1rem;
+    padding:13px 24px;border-radius:10px;border:1.5px solid transparent;cursor:pointer;
+    display:inline-flex;align-items:center;gap:9px;transition:transform .12s ease, background .15s ease;
+  }
+  .btn:hover{text-decoration:none;transform:translateY(-1px);}
+  .btn-primary{background:var(--primary);color:#fff;}
+  .btn-primary:hover{background:var(--primary-dark);}
+  .btn-ghost{background:transparent;color:var(--ink);border-color:var(--line);}
+  .btn-ghost:hover{border-color:var(--ink);}
+  .sysline{margin-top:18px;font-family:var(--mono);font-size:.82rem;color:var(--ink-soft);}
+
+  /* Stundenplan-Raster (Signatur) */
+  .board{
+    background:var(--paper-2);border:1px solid var(--line);border-radius:16px;
+    padding:16px;box-shadow:0 24px 48px -28px rgba(24,34,43,.35);
+  }
+  .board-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;padding:2px 4px;}
+  .board-title{font-family:var(--mono);font-size:.78rem;color:var(--ink-soft);letter-spacing:.04em;}
+  .board-badge{
+    font-family:var(--mono);font-size:.72rem;font-weight:500;color:#2E7D54;
+    background:#E4F1E8;border:1px solid #C7E3D1;border-radius:20px;padding:4px 11px;
+    display:inline-flex;align-items:center;gap:6px;
+  }
+  .board-badge b{color:#1F6B44;}
+  .tt{display:grid;grid-template-columns:34px repeat(5,1fr);gap:5px;}
+  .tt .cell{
+    border-radius:6px;min-height:42px;display:flex;flex-direction:column;
+    align-items:center;justify-content:center;font-size:.82rem;font-weight:600;
+  }
+  .tt .head{
+    font-family:var(--mono);font-size:.72rem;font-weight:500;color:var(--ink-soft);
+    background:transparent;min-height:24px;
+  }
+  .tt .time{font-family:var(--mono);font-size:.66rem;color:var(--ink-soft);min-height:42px;}
+  .tt .empty{background:repeating-linear-gradient(45deg,#F0F2EE,#F0F2EE 5px,#E9ECE7 5px,#E9ECE7 10px);border:1px dashed var(--line);}
+  .tt .lesson{color:#fff;box-shadow:inset 0 -2px 0 rgba(0,0,0,.12);}
+  .tt .lesson small{font-weight:500;font-size:.62rem;opacity:.85;}
+  .f-d{background:var(--f-d);} .f-m{background:var(--f-m);} .f-e{background:var(--f-e);}
+  .f-sp{background:var(--f-sp);} .f-ge{background:var(--f-ge);} .f-ku{background:var(--f-ku);}
+  .f-bio{background:var(--f-bio);} .f-ph{background:var(--f-ph);} .f-if{background:var(--f-if);}
+
+  .replay{
+    margin-top:14px;width:100%;justify-content:center;font-size:.9rem;padding:10px;
+    background:transparent;color:var(--primary);border:1.5px dashed var(--line);border-radius:10px;
+    font-family:var(--body);font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:8px;
+  }
+  .replay:hover{border-color:var(--primary);}
+
+  /* Einsortier-Animation */
+  .tt .lesson{opacity:0;transform:translateY(-8px) scale(.96);}
+  .tt.run .lesson{animation:settle .5s cubic-bezier(.2,.9,.3,1.2) forwards;}
+  @keyframes settle{to{opacity:1;transform:translateY(0) scale(1);}}
+  @media(prefers-reduced-motion:reduce){
+    .tt .lesson{opacity:1;transform:none;}
+    .tt.run .lesson{animation:none;}
+    html{scroll-behavior:auto;}
+  }
+
+  /* ---------- Vertrauensstreifen ---------- */
+  .trust{border-top:1px solid var(--line);border-bottom:1px solid var(--line);background:var(--paper-2);}
+  .trust-inner{display:flex;flex-wrap:wrap;gap:12px 40px;justify-content:center;padding:20px 0;font-size:.92rem;color:var(--ink-soft);}
+  .trust-inner span{display:inline-flex;align-items:center;gap:8px;}
+  .dot{width:6px;height:6px;border-radius:50%;background:var(--accent);}
+
+  /* ---------- Highlights zum Plan ---------- */
+  .showcase-head{max-width:60ch;margin-bottom:38px;}
+  .showcase h2{font-size:clamp(1.8rem,3.6vw,2.4rem);margin-bottom:10px;}
+  .showcase .sub{color:var(--ink-soft);font-size:1.05rem;}
+  .hl-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:26px;}
+  @media(max-width:860px){.hl-grid{grid-template-columns:1fr;gap:22px;}}
+  .hl-item{border-left:3px solid var(--accent);padding-left:18px;}
+  .hl-item h3{font-size:1.12rem;margin-bottom:6px;}
+  .hl-item p{color:var(--ink-soft);font-size:.97rem;}
+  .hl-item .neg{display:inline-block;font-family:var(--mono);font-size:.78rem;color:#fff;background:var(--f-d);
+                border-radius:5px;padding:1px 6px;font-weight:500;}
+
+  /* Screenshot-Rahmen (Hero) */
+  .shot{background:var(--paper-2);border:1px solid var(--line);border-radius:14px;padding:10px;
+        box-shadow:0 26px 52px -30px rgba(24,34,43,.45);max-width:400px;margin:0 auto;}
+  .shot .bar{display:flex;gap:6px;padding:5px 6px 10px;}
+  .shot .bar i{width:10px;height:10px;border-radius:50%;background:var(--line);}
+  .shot img{width:100%;height:auto;border-radius:8px;display:block;border:1px solid var(--line);}
+  .shot figcaption{font-family:var(--mono);font-size:.72rem;color:var(--ink-soft);text-align:center;padding:11px 0 3px;}
+  .hero-shot{opacity:0;transform:translateY(10px);animation:fadeUp .6s ease forwards .1s;}
+  @keyframes fadeUp{to{opacity:1;transform:none;}}
+  @media(prefers-reduced-motion:reduce){.hero-shot{opacity:1;transform:none;animation:none;}}
+
+  /* Breiter Editor-Screenshot */
+  .editor .showcase-head{margin-left:auto;margin-right:auto;text-align:center;}
+  .shot-wide{max-width:100%;}
+  .split .wrap{display:grid;grid-template-columns:.82fr 1fr;gap:48px;align-items:center;}
+  @media(max-width:860px){.split .wrap{grid-template-columns:1fr;gap:32px;}}
+  .split .shot{max-width:360px;margin:0 auto;}
+  .split-text .sub + .sub{margin-top:14px;}
+  .shot-wide img{border-radius:8px;}
+  .shot-link{display:block;}
+  .chips{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-top:26px;}
+  .chip{font-family:var(--mono);font-size:.82rem;color:var(--ink-soft);background:var(--paper-2);
+        border:1px solid var(--line);border-radius:20px;padding:7px 14px;}
+  .gallery{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin-top:22px;}
+  @media(max-width:860px){.gallery{grid-template-columns:1fr;}}
+  .gallery .shot{max-width:100%;margin:0;}
+  .gallery-lead{max-width:74ch;margin:34px auto 0;text-align:center;color:var(--ink-soft);font-size:1.02rem;}
+
+  /* ---------- Features ---------- */
+  .feat-head{max-width:56ch;margin-bottom:48px;}
+  .feat-head h2{font-size:clamp(1.8rem,3.6vw,2.5rem);}
+  .feat-head p{color:var(--ink-soft);margin-top:14px;font-size:1.1rem;}
+  .intro{padding:64px 0;}
+  .intro .feat-head{max-width:68ch;margin-bottom:0;}
+  .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;}
+  @media(max-width:860px){.cards{grid-template-columns:1fr;}}
+  .card{
+    background:var(--paper-2);border:1px solid var(--line);border-radius:14px;padding:26px 24px;
+    transition:border-color .15s ease, transform .15s ease;
+  }
+  .card:hover{border-color:var(--primary);transform:translateY(-2px);}
+  .card .ic{
+    width:40px;height:40px;border-radius:10px;background:rgba(42,61,143,.09);
+    display:flex;align-items:center;justify-content:center;margin-bottom:16px;font-size:1.2rem;
+  }
+  .card h3{font-size:1.18rem;margin-bottom:9px;}
+  .card p{color:var(--ink-soft);font-size:.97rem;}
+
+  /* ---------- Untis-Band (dunkel, Differenzierer) ---------- */
+  .untis{background:#E7EEF9;color:var(--ink);background-image:none;border-top:1px solid #D6E1F2;border-bottom:1px solid #D6E1F2;}
+  .untis .wrap{display:grid;grid-template-columns:1fr 1fr;gap:56px;align-items:center;}
+  @media(max-width:860px){.untis .wrap{grid-template-columns:1fr;gap:36px;}}
+  .untis .eyebrow{color:var(--primary);}
+  .untis h2{font-size:clamp(1.8rem,3.6vw,2.5rem);color:var(--ink);}
+  .untis p{color:var(--ink-soft);margin-top:16px;font-size:1.08rem;}
+  .flow{display:flex;flex-direction:column;gap:12px;}
+  .flow-item{
+    display:flex;align-items:center;gap:16px;background:var(--paper-2);
+    border:1px solid #D6E1F2;border-radius:12px;padding:16px 18px;
+  }
+  .flow-item .tag{font-family:var(--mono);font-size:.72rem;color:#fff;background:var(--primary);border-radius:6px;padding:4px 8px;white-space:nowrap;}
+  .flow-item .arrow{color:var(--ink-soft);}
+  .flow-item strong{color:var(--ink);font-weight:600;}
+  .flow-item span{color:var(--ink-soft);font-size:.92rem;}
+  .untis .flow-note{font-size:.8rem;line-height:1.45;color:var(--ink-soft);margin-top:6px;}
+
+  /* ---------- Ablauf (nummeriert = echte Reihenfolge) ---------- */
+  .steps{display:grid;grid-template-columns:repeat(4,1fr);gap:20px;counter-reset:s;}
+  @media(max-width:860px){.steps{grid-template-columns:1fr 1fr;}}
+  @media(max-width:520px){.steps{grid-template-columns:1fr;}}
+  .step{position:relative;padding-top:20px;}
+  .step .num{font-family:var(--mono);font-size:.85rem;color:var(--primary);font-weight:500;}
+  .step h3{font-size:1.1rem;margin:8px 0 6px;}
+  .step p{color:var(--ink-soft);font-size:.94rem;}
+  .step::before{content:"";position:absolute;top:0;left:0;width:34px;height:3px;background:var(--accent);border-radius:2px;}
+
+  /* ---------- Download ---------- */
+  .download{background:var(--paper-2);border:1px solid var(--line);border-radius:20px;padding:52px 40px;text-align:center;}
+  .download h2{font-size:clamp(1.8rem,3.6vw,2.4rem);}
+  .download p{color:var(--ink-soft);margin-top:14px;font-size:1.08rem;}
+  .download .cta-row{justify-content:center;}
+  .req{margin-top:26px;display:inline-flex;flex-wrap:wrap;gap:8px 22px;justify-content:center;font-family:var(--mono);font-size:.82rem;color:var(--ink-soft);}
+
+  /* ---------- FAQ ---------- */
+  .faq h2{font-size:clamp(1.8rem,3.6vw,2.5rem);margin-bottom:36px;}
+  .qa{border-top:1px solid var(--line);}
+  .qa details{border-bottom:1px solid var(--line);}
+  .qa summary{
+    list-style:none;cursor:pointer;padding:22px 4px;font-family:var(--display);
+    font-weight:700;font-size:1.12rem;display:flex;justify-content:space-between;align-items:center;gap:20px;
+  }
+  .qa summary::-webkit-details-marker{display:none;}
+  .qa summary::after{content:"+";font-family:var(--mono);font-weight:400;font-size:1.5rem;color:var(--primary);transition:transform .2s ease;}
+  .qa details[open] summary::after{transform:rotate(45deg);}
+  .qa .a{padding:0 4px 24px;color:var(--ink-soft);max-width:70ch;}
+
+  /* ---------- Fußzeile ---------- */
+  footer{border-top:1px solid var(--line);background:var(--paper-2);}
+  .foot-inner{display:flex;justify-content:space-between;align-items:center;gap:20px;flex-wrap:wrap;padding:36px 0;font-size:.9rem;color:var(--ink-soft);}
+
+  /* ---------- Kontakt ---------- */
+  .contact{border-top:1px solid var(--line);}
+  .contact .wrap{max-width:640px;}
+  .contact .feat-head{text-align:center;margin:0 auto 36px;}
+  .contact-form{display:flex;flex-direction:column;gap:18px;}
+  .field label{display:block;font-weight:600;font-size:.92rem;margin-bottom:6px;color:var(--ink);}
+  .field input,.field textarea{
+    width:100%;font-family:var(--body);font-size:1rem;color:var(--ink);
+    background:var(--paper-2);border:1.5px solid var(--line);border-radius:10px;
+    padding:12px 14px;transition:border-color .15s ease;
+  }
+  .field textarea{min-height:140px;resize:vertical;}
+  .field input:focus,.field textarea:focus{outline:none;border-color:var(--primary);}
+  .contact-form .btn-primary{align-self:flex-start;border:none;}
+  .form-status{font-size:.95rem;min-height:1.2em;}
+  .form-status.ok{color:#1F6B44;}
+  .form-status.err{color:var(--f-d);}
+  .contact-note{text-align:center;color:var(--ink-soft);font-size:.9rem;margin-top:18px;}
+  .hp{position:absolute;left:-9999px;top:-9999px;}
+
+  :focus-visible{outline:3px solid var(--primary);outline-offset:2px;border-radius:4px;}
+
+  @media(max-width:860px){
+    .hero-grid{grid-template-columns:1fr;gap:44px;}
+    .hero .lede{max-width:100%;}
+    .section{padding:64px 0;}
+  }
+</style>
+
+<style>
+  /* ---------- Ergänzungen für die Unterseiten ---------- */
+  .stand{background:var(--paper-2);border:1px solid var(--line);border-left:4px solid var(--accent);
+         border-radius:12px;padding:18px 22px;margin-top:30px;font-size:.95rem;color:var(--ink-soft);max-width:62ch;}
+  .stand strong{color:var(--ink);}
+  .hero .lede{max-width:46ch;}
+  .basis{font-size:.95rem;color:var(--ink-soft);margin-top:14px;}
+  .basis b{color:var(--ink);font-weight:600;}
+
+  /* Mini-Ansicht im Kopf */
+  .tt .lesson{opacity:1;transform:none;}
+  .tt .vt{background:#E4F1E8;color:#1F6B44;box-shadow:inset 0 0 0 1.5px #7FBF97;}
+  .tt .vt s,.tt .ausfall s{color:#B3473A;}
+  .tt .open{background:#FBEAE7;color:#9A3A2E;border:1.5px dashed var(--f-d);font-family:var(--mono);}
+  .tt .ausfall{background:#FBEAE7;color:#9A3A2E;box-shadow:inset 0 0 0 1.5px #E3A79E;}
+  .legend{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:12px;font-family:var(--mono);font-size:.7rem;color:var(--ink-soft);}
+  .legend i{display:inline-block;width:11px;height:11px;border-radius:3px;vertical-align:-1px;margin-right:5px;}
+
+  .sheet{display:flex;flex-direction:column;gap:6px;}
+  .sheet .row{display:grid;grid-template-columns:1fr auto;align-items:center;gap:10px;
+              background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:.88rem;}
+  .sheet .row .n{font-weight:600;}
+  .sheet .row .n small{display:block;font-weight:400;color:var(--ink-soft);font-size:.72rem;}
+  .tri{display:flex;gap:4px;}
+  .tri span{font-family:var(--mono);font-size:.68rem;padding:3px 7px;border-radius:5px;border:1px solid var(--line);color:var(--ink-soft);}
+  .tri .on-a{background:#E4F1E8;border-color:#C7E3D1;color:#1F6B44;}
+  .tri .on-f{background:#FBEAE7;border-color:#F0C9C2;color:#9A3A2E;}
+  .tri .on-v{background:#FCEFD3;border-color:#EBD39E;color:#6B4A0C;}
+  .sheet-foot{margin-top:10px;font-size:.82rem;color:var(--ink-soft);border-top:1px dashed var(--line);padding-top:10px;}
+  .sheet-foot b{color:var(--ink);}
+
+  /* Rollen-Tabelle */
+  .roles{display:grid;grid-template-columns:repeat(2,1fr);gap:20px;}
+  @media(max-width:860px){.roles{grid-template-columns:1fr;}}
+  .role{background:var(--paper-2);border:1px solid var(--line);border-radius:14px;padding:24px;}
+  .role h3{font-size:1.15rem;margin-bottom:4px;}
+  .role .opt{font-family:var(--mono);font-size:.72rem;color:var(--ink-soft);}
+  .role ul{margin:12px 0 0;padding-left:18px;color:var(--ink-soft);font-size:.96rem;}
+  .role li{margin:3px 0;}
+
+  /* Voraussetzungen und Links */
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:28px;}
+  @media(max-width:860px){.two{grid-template-columns:1fr;}}
+  .box{background:var(--paper-2);border:1px solid var(--line);border-radius:16px;padding:28px;}
+  .box h3{font-size:1.25rem;margin-bottom:14px;}
+  .box ul{margin:0;padding-left:18px;color:var(--ink-soft);}
+  .box li{margin:6px 0;}
+  .box li b{color:var(--ink);font-weight:600;}
+  .linklist{list-style:none;padding:0 !important;margin:0;counter-reset:l;}
+  .linklist li{counter-increment:l;display:grid;grid-template-columns:28px 1fr;gap:8px;margin:0 0 14px !important;}
+  .linklist li::before{content:counter(l);font-family:var(--mono);font-size:.8rem;color:#fff;background:var(--primary);
+                       border-radius:6px;width:22px;height:22px;display:flex;align-items:center;justify-content:center;margin-top:2px;}
+  .linklist a{font-weight:600;}
+  .linklist span{display:block;color:var(--ink-soft);font-size:.92rem;}
+  .note{margin-top:18px;font-size:.92rem;color:var(--ink-soft);}
+
+  /* Bildschirmfotos: Platzhalter, solange die Datei fehlt */
+  .shots{display:grid;grid-template-columns:1fr 1fr;gap:22px;}
+  @media(max-width:860px){.shots{grid-template-columns:1fr;}}
+  .shots .shot{max-width:100%;margin:0;}
+  .ph{border:2px dashed var(--line);border-radius:8px;min-height:220px;display:flex;flex-direction:column;
+      align-items:center;justify-content:center;text-align:center;padding:20px;color:var(--ink-soft);
+      font-size:.9rem;background:repeating-linear-gradient(45deg,#F6F8F4,#F6F8F4 8px,#F0F3EE 8px,#F0F3EE 16px);}
+  .ph b{font-family:var(--mono);font-size:.8rem;color:var(--primary);margin-bottom:6px;}
+
+  .nav-links{gap:22px;}
+  .nav-links a{white-space:nowrap;}
+  @media(max-width:1100px){.nav-links a.weg{display:none;}}
+  .crossnav{display:flex;flex-wrap:wrap;gap:14px;justify-content:center;margin-top:8px;}
+</style>
+
+<!-- GoatCounter: cookiefreie Besucherzählung (wie die Stundenplan-Seite) -->
+<script data-goatcounter="https://stundenplan.goatcounter.com/count"
+        async src="//gc.zgo.at/count.js"></script>
+</head>
+<body>
+
+<header class="nav">
+  <div class="wrap nav-inner">
+    <div class="brand">
+      <span class="mark"><span></span><span></span><span></span><span></span></span>
+      Vertretungsmodul
+    </div>
+    <nav class="nav-links">
+      <a href="https://schulsoftware-ki.github.io/">← Alle Programme</a>
+      <a href="../">Stundenplan</a>
+      <a href="../klassenbuch/">Klassenbuch</a>
+      <a href="#funktionen">Funktionen</a>
+      <a href="#app">App</a>
+      <a href="#start">Einrichten</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+  </div>
+</header>
+
+<section class="hero">
+  <div class="wrap hero-grid">
+    <div>
+      <p class="eyebrow">Vertretungsmodul · Windows-Programm und App</p>
+      <h1>Vertretungen planen und <span class="hl">veröffentlichen</span></h1>
+      <p class="lede">Das Vertretungsmodul ergänzt den Stundenplan-Generator um die tägliche Vertretungsplanung.
+        Geplant wird am Verwaltungsrechner; Lehrkräfte, Schülerinnen und Schüler sehen das Ergebnis in einer App im Browser
+        oder auf dem Handy.</p>
+      <p class="basis"><b>Grundlage ist der Stundenplan der Schule</b> – erstellt mit dem
+        <a href="../">Stundenplan-Generator</a> oder aus Untis eingelesen (GPU-Import).</p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="#start">Einrichten</a>
+        <a class="btn btn-ghost" href="https://github.com/schulsoftware-KI/Stundenplanprogramm/blob/master/docs/Server_einrichten_und_betreiben.md" target="_blank" rel="noopener">Anleitung für Schulen</a>
+      </div>
+      <p class="basis">Das Vertretungsmodul mit App lässt sich vorher mit Testdaten auf dem eigenen Windows-Rechner ausprobieren – ohne
+        Server: <a href="https://github.com/schulsoftware-KI/Stundenplanprogramm/blob/master/docs/Lokal_ausprobieren.md" target="_blank" rel="noopener">Lokal ausprobieren</a>.</p>
+      <div class="stand">
+        <strong>Version 1.0 · Dezember 2026.</strong> Geprüft auf zwei Testservern: im Probebetrieb mit erfundenen Daten und im
+        Echtbetrieb mit den SchILD-Musterdaten des Landes NRW. Ein Einsatz mit echten Daten an einer Schule steht noch aus.
+        Vor dem Echtbetrieb klärt die Schule Anbieter, Vertrag zur Auftragsverarbeitung und die übrigen Unterlagen mit ihrer
+        bzw. ihrem Datenschutzbeauftragten.
+      </div>
+    </div>
+
+    <div>
+      <div class="board" role="img" aria-label="Beispiel: Vertretungsplan einer Klasse mit einer besetzten Vertretung, einem Entfall und einer offenen Vertretung">
+        <div class="board-top">
+          <span class="board-title">KLASSE 7B · DIENSTAG</span>
+          <span class="board-badge">veröffentlicht</span>
+        </div>
+        <div class="tt" style="grid-template-columns:34px 1fr;">
+          <div class="cell head"></div><div class="cell head">Di</div>
+          <div class="cell time">1</div><div class="cell lesson f-d">D<small>HUB · R 112</small></div>
+          <div class="cell time">2</div><div class="cell lesson vt">M<small><s>SCH</s> KRA · R 112</small></div>
+          <div class="cell time">3</div><div class="cell lesson f-e">E<small>LEN · R 207</small></div>
+          <div class="cell time">4</div><div class="cell lesson ausfall"><s>Bio</s><small>Entfall</small></div>
+          <div class="cell time">5</div><div class="cell open">???<small style="font-family:var(--body)">Sp · offen</small></div>
+          <div class="cell time">6</div><div class="cell lesson f-ku">Ku<small>WEB · R 015</small></div>
+        </div>
+        <div class="legend">
+          <span><i style="background:#E4F1E8;box-shadow:inset 0 0 0 1.5px #7FBF97"></i>Vertretung</span>
+          <span><i style="background:#FBEAE7;box-shadow:inset 0 0 0 1.5px #E3A79E"></i>Entfall</span>
+          <span><i style="background:#FBEAE7;border:1px dashed var(--f-d)"></i>noch offen</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="ablauf">
+  <div class="wrap">
+    <div class="feat-head">
+      <p class="eyebrow">Ablauf</p>
+      <h2>Vom Stundenplan zur Vertretung in der App.</h2>
+    </div>
+    <div class="steps">
+      <div class="step">
+        <span class="num">Schritt 01</span>
+        <h3>Grundplan übernehmen</h3>
+        <p>Der gültige Stundenplan kommt aus dem Stundenplan-Generator oder per GPU-Import aus Untis.</p>
+      </div>
+      <div class="step">
+        <span class="num">Schritt 02</span>
+        <h3>Abwesenheiten erfassen</h3>
+        <p>Fehlende Lehrkräfte und abwesende Klassen für einzelne Stunden, Tage oder Zeiträume eintragen.</p>
+      </div>
+      <div class="step">
+        <span class="num">Schritt 03</span>
+        <h3>Vertretungen besetzen</h3>
+        <p>Im Vertretungseditor jede betroffene Stunde besetzen, verlegen oder entfallen lassen – mit Vorschlägen und Raumauswahl.</p>
+      </div>
+      <div class="step">
+        <span class="num">Schritt 04</span>
+        <h3>Veröffentlichen</h3>
+        <p>Ein Klick überträgt die Tage an den Server; die Änderungen stehen sofort in der App.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="funktionen" style="padding-top:0;">
+  <div class="wrap">
+    <div class="feat-head">
+      <p class="eyebrow">Funktionen</p>
+      <h2>Was das Vertretungsmodul übernimmt.</h2>
+    </div>
+    <div class="cards">
+      <div class="card"><div class="ic">📋</div><h3>Abwesenheiten</h3>
+        <p>Lehrkräfte und Klassen für Stunden, Tage oder Zeiträume abwesend melden; Sperren für einzelne Tage und Stunden.</p></div>
+      <div class="card"><div class="ic">💡</div><h3>Vertretungsvorschläge</h3>
+        <p>Für jede offene Stunde zeigt das Programm, wer in dieser Stunde frei ist und die Vertretung übernehmen kann.</p></div>
+      <div class="card"><div class="ic">🚪</div><h3>Räume</h3>
+        <p>Angeboten werden freie Räume; Fachräume und Sporthallen werden berücksichtigt, Raumwechsel erscheinen in der App.</p></div>
+      <div class="card"><div class="ic">📆</div><h3>Dauervertretung</h3>
+        <p>Bei längerer Abwesenheit Vertretungen bis zu einem gewählten Datum eintragen und später wieder zurücksetzen.</p></div>
+      <div class="card"><div class="ic">🗓️</div><h3>Kalender</h3>
+        <p>Ferien, Feiertage und unterrichtsfreie Tage für das ganze Schuljahr hinterlegen; Feiertage lassen sich einlesen.</p></div>
+      <div class="card"><div class="ic">🔢</div><h3>Zählung</h3>
+        <p>Vertretungsstunden je Lehrkraft werden mitgezählt und lassen sich als Tabelle ausgeben.</p></div>
+      <div class="card"><div class="ic">🖨️</div><h3>Ausdrucke</h3>
+        <p>Vertretungspläne als PDF – zum Ausdrucken, zusätzlich zur App.</p></div>
+      <div class="card"><div class="ic">🔁</div><h3>Übergang aus Untis</h3>
+        <p>Wer die Vertretungen weiter in Untis plant, kann die Untis-Vertretungsdatei (GPU014) übernehmen und in der App veröffentlichen.</p></div>
+    </div>
+    <p class="note">Für spätere Versionen vorgesehen: Aushang auf Bildschirmen im Lehrerzimmer, Benachrichtigung per
+      Web-Push und die Planung durch mehrere Personen. Neue Versionen spielt der Server als Update ein; die Daten bleiben erhalten.</p>
+  </div>
+</section>
+
+<section class="section untis" id="app">
+  <div class="wrap">
+    <div>
+      <p class="eyebrow">Die App</p>
+      <h2>Ein Plan für alle – im Browser oder auf dem Handy.</h2>
+      <p>Die App ist eine Web-App: Sie läuft in jedem aktuellen Browser und lässt sich auf dem Startbildschirm des Handys
+        ablegen. Eine Installation aus einem App-Store ist nicht nötig. Ohne Netz zeigt sie den zuletzt geladenen Stand.</p>
+      <p>Welche Zugänge es gibt und was sie sehen, stellt der Admin der Schule ein. Dieselbe App enthält auch das
+        <a href="../klassenbuch/">digitale Klassenbuch</a>.</p>
+    </div>
+    <div class="flow">
+      <div class="flow-item"><span class="tag">LEHRKRÄFTE</span>
+        <div><strong>Eigener Plan mit Vertretungen</strong><br><span>dazu die Pläne aller Klassen, Kurse und Lehrkräfte; Anmeldung mit zweitem Faktor</span></div></div>
+      <div class="flow-item"><span class="tag">SCHÜLER</span>
+        <div><strong>Plan der Klasse bzw. der eigenen Kurse</strong><br><span>Vertretung grün, Entfall rot; noch offene Vertretungen erscheinen als „???“</span></div></div>
+      <div class="flow-item"><span class="tag">ELTERN</span>
+        <div><strong>Plan des Kindes, Krankmeldung</strong><br><span>optional, vom Admin freigeschaltet</span></div></div>
+      <div class="flow-item"><span class="tag">SEKRETARIAT</span>
+        <div><strong>Telefonische Fehlmeldungen eintragen</strong><br><span>optional, vom Admin freigeschaltet</span></div></div>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="bilder">
+  <div class="wrap">
+    <div class="feat-head">
+      <p class="eyebrow">Ansichten</p>
+      <h2>So sieht es aus.</h2>
+      <p>Alle Bildschirmfotos zeigen Testdaten (Beispiel-Stundenplan, Lehrkräfte L1, L2, …).</p>
+    </div>
+    <div class="shots">
+      <figure class="shot">
+        <div class="bar"><i></i><i></i><i></i></div>
+        <img class="foto" src="vertretungseditor.png" alt="Vertretungseditor mit Lehrer- und Klassenplan einer Woche" loading="lazy">
+        <figcaption>Vertretungseditor · Woche einer Lehrkraft und einer Klasse</figcaption>
+      </figure>
+      <figure class="shot">
+        <div class="bar"><i></i><i></i><i></i></div>
+        <img class="foto" src="kontextmenue.png" alt="Menü einer Stunde im Vertretungseditor" loading="lazy">
+        <figcaption>Vertretungseditor · Menü einer Stunde</figcaption>
+      </figure>
+      <figure class="shot">
+        <div class="bar"><i></i><i></i><i></i></div>
+        <img class="foto" src="app-wochenplan.png" alt="Wochenplan einer Klasse in der App mit Vertretung, Entfall und verlegter Stunde" loading="lazy">
+        <figcaption>App · Wochenplan einer Klasse</figcaption>
+      </figure>
+      <figure class="shot">
+        <div class="bar"><i></i><i></i><i></i></div>
+        <img class="foto" src="zaehlung.png" alt="Zählung der Vertretungsstunden je Lehrkraft" loading="lazy">
+        <figcaption>Zählung je Lehrkraft</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="start">
+  <div class="wrap">
+    <div class="feat-head">
+      <p class="eyebrow">Einrichten</p>
+      <h2>Was Sie brauchen und wie Sie anfangen.</h2>
+      <p>Vertretungsmodul und digitales Klassenbuch werden gemeinsam installiert und laufen auf demselben Server.
+        Die Schule betreibt diesen Server selbst – der Entwickler betreibt keinen Dienst und sieht keine Daten.</p>
+    </div>
+    <div class="two">
+      <div class="box">
+        <h3>Was Sie brauchen</h3>
+        <ul>
+          <li><b>Windows-Rechner</b> in der Verwaltung für das Desktop-Programm (Windows 10/11)</li>
+          <li><b>Gemieteter Linux-Server</b> (VPS) bei einem Anbieter Ihrer Wahl, Ubuntu 24.04 – erprobt mit 1 vCPU,
+            4 GB Arbeitsspeicher und 50 GB Platte, für den Echtbetrieb eher 2 vCPU</li>
+          <li><b>Internetadresse</b>: eigener Name der Schule oder der Name, den der Anbieter vergibt</li>
+          <li><b>Eine Person, die den Server betreut</b> – im laufenden Betrieb etwa 15 Minuten je Woche</li>
+          <li><b>Kosten</b>: nur die Miete des Servers. Das Programm ist für Schulen kostenlos.</li>
+        </ul>
+      </div>
+      <div class="box">
+        <h3>So kommen Sie zum Programm</h3>
+        <ol class="linklist">
+          <li><div><a href="https://github.com/schulsoftware-KI/Stundenplanprogramm/blob/master/docs/Lokal_ausprobieren.md" target="_blank" rel="noopener">Lokal ausprobieren</a><span>Testpaket für einen
+            Windows-Rechner: <a href="https://github.com/schulsoftware-KI/Stundenplanprogramm/releases/latest/download/Stundenplan-Testserver.zip">Stundenplan-Testserver.zip</a> herunterladen, entpacken, starten – mit Testdaten,
+            ohne Server.</span></div></li>
+          <li><div><a href="https://github.com/schulsoftware-KI/Stundenplanprogramm/blob/master/docs/Server_einrichten_und_betreiben.md" target="_blank" rel="noopener">Anleitung „Server einrichten und betreiben“</a><span>Schritt für Schritt: vorher klären, Server mieten, installieren, Probebetrieb, Umstellung auf Echtbetrieb.</span></div></li>
+          <li><div><a href="https://github.com/schulsoftware-KI/Stundenplanprogramm/releases/latest/download/Stundenplan-Desktop.zip">Desktop-Programm herunterladen (Stundenplan-Desktop.zip)</a><span>Für den Windows-Rechner
+            der Verwaltung; das Server-Paket lädt der Server bei der Installation selbst.
+            <a href="https://github.com/schulsoftware-KI/Stundenplanprogramm/releases/latest" target="_blank" rel="noopener">Alle Dateien des aktuellen Release</a>.</span></div></li>
+          <li><div><a href="https://github.com/schulsoftware-KI/Stundenplanprogramm/raw/master/docs/Anleitung_Vertretungsplaner.docx" target="_blank" rel="noopener">Anleitung für die Vertretungsplanung (Word)</a><span>Vertretungseditor, Tagesablauf, Veröffentlichen, Zählung, Untis-Weg.</span></div></li>
+          <li><div><a href="https://github.com/schulsoftware-KI/Stundenplanprogramm/blob/master/LICENSE" target="_blank" rel="noopener">Quellcode und Lizenz</a><span>Quellcode offen einsehbar auf GitHub. Nutzung nur für nicht-kommerzielle Zwecke.</span></div></li>
+        </ol>
+        <p class="note">Einen Demo-Server gibt es nicht. Ausprobieren geht in zwei Stufen: zuerst lokal mit dem
+          Testpaket, danach auf dem Server der Schule im <b>Probebetrieb</b> mit erfundenen Daten – bevor die Schule auf
+          echte Daten umstellt.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section faq" id="faq">
+  <div class="wrap">
+    <h2>Häufige Fragen</h2>
+    <div class="qa">
+      <details open>
+        <summary>Brauche ich Untis?</summary>
+        <div class="a">Nein. Der Stundenplan kann aus dem Stundenplan-Generator kommen. Wer mit Untis arbeitet, liest den Untis-Stundenplan per GPU-Import ein und kann übergangsweise auch die Untis-Vertretungsdatei übernehmen.</div>
+      </details>
+      <details>
+        <summary>Was kostet das Vertretungsmodul?</summary>
+        <div class="a">Das Programm ist für Schulen kostenlos; die Lizenz erlaubt nur die nicht-kommerzielle Nutzung. Kosten entstehen für die Miete des Servers.</div>
+      </details>
+      <details>
+        <summary>Wer betreibt den Server?</summary>
+        <div class="a">Die Schule bzw. ihr Schulträger oder IT-Dienstleister. Der Entwickler betreibt keinen Server und hat keinen Zugriff auf die Daten. Die <a href="https://github.com/schulsoftware-KI/Stundenplanprogramm/blob/master/docs/Server_einrichten_und_betreiben.md" target="_blank" rel="noopener">Anleitung</a> beschreibt jeden Schritt.</div>
+      </details>
+      <details>
+        <summary>Kann ich das Vertretungsmodul vorher ausprobieren?</summary>
+        <div class="a">Ja, in zwei Stufen. Zuerst lokal: Mit dem Testpaket aus dem Release laufen Desktop-Programm und App mit Testdaten auf dem eigenen Windows-Rechner, ohne Server. Danach auf dem Server der Schule im Probebetrieb, der nur erfundene Daten annimmt. Einen öffentlichen Demo-Server gibt es nicht. Anleitung: <a href="https://github.com/schulsoftware-KI/Stundenplanprogramm/blob/master/docs/Lokal_ausprobieren.md" target="_blank" rel="noopener">Lokal ausprobieren</a>.</div>
+      </details>
+      <details>
+        <summary>Muss die Schule auch das digitale Klassenbuch nutzen?</summary>
+        <div class="a">Nein. Das Klassenbuch ist Teil derselben App, wird aber nur genutzt, wenn die Schule es möchte.</div>
+      </details>
+      <details>
+        <summary>Können mehrere Personen die Vertretungen planen?</summary>
+        <div class="a">In Version 1.0 plant eine Person an einem Windows-Rechner: Abwesenheiten und Vertretungen liegen in einer Datei neben der Plandatei. Die Planung durch mehrere Personen an verschiedenen Rechnern ist für eine spätere Version vorgesehen.</div>
+      </details>
+    </div>
+  </div>
+</section>
+
+<section class="section" style="padding-top:0;">
+  <div class="wrap" style="text-align:center;">
+    <p class="eyebrow" style="justify-content:center;">Fragen oder Rückmeldungen</p>
+    <p style="color:var(--ink-soft);">Nachrichten an den Entwickler über das Kontaktformular der Stundenplan-Seite.</p>
+    <div class="crossnav" style="margin-top:20px;">
+      <a class="btn btn-primary" href="../#kontakt">Zum Kontaktformular</a>
+      <a class="btn btn-ghost" href="../klassenbuch/">Digitales Klassenbuch</a>
+      <a class="btn btn-ghost" href="https://schulsoftware-ki.github.io/">Alle Programme</a>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap foot-inner">
+    <div class="brand" style="font-size:1rem;">
+      <span class="mark"><span></span><span></span><span></span><span></span></span>
+      Vertretungsmodul
+    </div>
+    <div>
+      <a href="https://schulsoftware-ki.github.io/">Alle Programme</a> ·
+      <a href="../">Stundenplan-Generator</a> ·
+      <a href="../klassenbuch/">Digitales Klassenbuch</a> ·
+      <a href="https://github.com/schulsoftware-KI/Stundenplanprogramm" target="_blank" rel="noopener">GitHub</a> ·
+      <a href="../#kontakt">Kontakt</a> · Lizenz: nur nicht-kommerzielle Nutzung
+    </div>
+  </div>
+</footer>
+
+<script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@type": "SoftwareApplication",
+ "name": "Vertretungsmodul (Stundenplan-Generator)",
+ "applicationCategory": "EducationalApplication",
+ "operatingSystem": "Windows 10, Windows 11, Linux-Server (Ubuntu 24.04), Browser",
+ "inLanguage": "de",
+ "description": "Kostenloses Vertretungsmodul für Schulen: Abwesenheiten erfassen, Vertretungen mit Vorschlägen besetzen und den Vertretungsplan in einer App für Lehrkräfte, Schüler und Eltern veröffentlichen. Untis-kompatibel.",
+ "offers": {
+  "@type": "Offer",
+  "price": "0",
+  "priceCurrency": "EUR"
+ },
+ "screenshot": "https://schulsoftware-ki.github.io/Stundenplanprogramm/vertretung/app-wochenplan.png",
+ "downloadUrl": "https://github.com/schulsoftware-KI/Stundenplanprogramm/releases/latest",
+ "url": "https://schulsoftware-ki.github.io/Stundenplanprogramm/vertretung/",
+ "isPartOf": {
+  "@type": "SoftwareApplication",
+  "name": "Stundenplan-Generator",
+  "url": "https://schulsoftware-ki.github.io/Stundenplanprogramm/"
+ }
+}
+</script>
+<script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@type": "FAQPage",
+ "mainEntity": [
+  {
+   "@type": "Question",
+   "name": "Brauche ich Untis?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "Nein. Der Stundenplan kann aus dem Stundenplan-Generator kommen. Wer mit Untis arbeitet, liest den Untis-Stundenplan per GPU-Import ein und kann übergangsweise auch die Untis-Vertretungsdatei übernehmen."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Was kostet das Vertretungsmodul?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "Das Programm ist für Schulen kostenlos; die Lizenz erlaubt nur die nicht-kommerzielle Nutzung. Kosten entstehen für die Miete des Servers."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Wer betreibt den Server?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "Die Schule bzw. ihr Schulträger oder IT-Dienstleister. Der Entwickler betreibt keinen Server und hat keinen Zugriff auf die Daten. Die Anleitung beschreibt jeden Schritt."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Kann ich das Vertretungsmodul vorher ausprobieren?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "Ja, in zwei Stufen. Zuerst lokal: Mit dem Testpaket aus dem Release laufen Desktop-Programm und App mit Testdaten auf dem eigenen Windows-Rechner, ohne Server. Danach auf dem Server der Schule im Probebetrieb, der nur erfundene Daten annimmt. Einen öffentlichen Demo-Server gibt es nicht."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Muss die Schule auch das digitale Klassenbuch nutzen?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "Nein. Das Klassenbuch ist Teil derselben App, wird aber nur genutzt, wenn die Schule es möchte."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Können mehrere Personen die Vertretungen planen?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "In Version 1.0 plant eine Person an einem Windows-Rechner: Abwesenheiten und Vertretungen liegen in einer Datei neben der Plandatei. Die Planung durch mehrere Personen an verschiedenen Rechnern ist für eine spätere Version vorgesehen."
+   }
+  }
+ ]
+}
+</script>
+
+<script>
+  // Fehlt ein Bildschirmfoto noch, erscheint ein Platzhalter mit dem Dateinamen.
+  (function(){
+    function ersetze(img){
+      var d=document.createElement('div'); d.className='ph';
+      var b=document.createElement('b'); b.textContent=img.getAttribute('src');
+      var t=document.createElement('span'); t.textContent='Bildschirmfoto folgt: '+img.getAttribute('alt');
+      d.appendChild(b); d.appendChild(t); img.replaceWith(d);
+    }
+    document.querySelectorAll('img.foto').forEach(function(img){
+      if(img.complete && img.naturalWidth===0){ ersetze(img); }
+      else { img.addEventListener('error',function(){ ersetze(img); }); }
+    });
+  })();
+</script>
+
+</body>
+</html>

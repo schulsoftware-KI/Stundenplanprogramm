@@ -3,7 +3,7 @@
         xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
   <url>
     <loc>https://schulsoftware-ki.github.io/Stundenplanprogramm/</loc>
-    <lastmod>2026-10-26</lastmod>
+    <lastmod>2026-12-05</lastmod>
     <image:image>
       <image:loc>https://schulsoftware-ki.github.io/Stundenplanprogramm/stundenplan-software-stundentausch.webp</image:loc>
     </image:image>
@@ -28,6 +28,14 @@
     <image:image>
       <image:loc>https://schulsoftware-ki.github.io/Stundenplanprogramm/minimale-aenderungen-dialog.webp</image:loc>
     </image:image>
+  </url>
+  <url>
+    <loc>https://schulsoftware-ki.github.io/Stundenplanprogramm/vertretung/</loc>
+    <lastmod>2026-12-05</lastmod>
+  </url>
+  <url>
+    <loc>https://schulsoftware-ki.github.io/Stundenplanprogramm/klassenbuch/</loc>
+    <lastmod>2026-12-05</lastmod>
   </url>
   <url>
     <loc>https://schulsoftware-ki.github.io/Stundenplanprogramm/Stundenplan-Benutzerhandbuch.pdf</loc>

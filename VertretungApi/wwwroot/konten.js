@@ -22,6 +22,8 @@
 //             Faktor“ und „Zweiter Faktor fehlt (Pflicht)“. Nach dem Festlegen des eigenen Passworts geht es bei
 //             Pflicht zum zweiten Faktor weiter (zweiterfaktor.js).
 //             P6b: im Konto „Auskunft (Art. 15) …“ (Dialog in zugriffe.js); Reiter „Zugriffe“ mit „Ansichten“.
+//             LT (437, F3): Sammelanlage → „Testkonten anlegen“ (nur im Probebetrieb, laut api/konten/sammel/uebersicht);
+//             das Ergebnis erscheint wie bei der Sammelanlage (Art „Test“, Zugangszettel, CSV).
 //      Klassenleitung / Stufenkoordination („Schülerpasswörter"): Schülerkonten
 //             der eigenen Klasse/Stufe sehen, Passwort zurücksetzen, sperren/entsperren.
 //  - Startpasswörter erscheinen nur einmal: als Zugangszettel zum Drucken bzw.
@@ -418,8 +420,10 @@ function verwaltungLeeren() {
     el(id).replaceChildren();
   zugriffeLeeren();   // P6a
   for (const id of ["kInfo", "pInfo", "dInfo", "spName", "spPasswort", "spFuer", "sErgebnis", "sZusammenfassung",
-    "schInfo", "siInfo"])
+    "schInfo", "siInfo", "sErgebnisHinweis", "sTestInfo"])
     el(id).textContent = "";
+  el("sTestInfo").hidden = true;   // LT
+  el("sTest").hidden = true;
   el("schAlle").hidden = true;
   verw.schildVorschlaege = null;
   fehlerIn("schFehler", "");
@@ -967,6 +971,41 @@ function sammelSchritt(n) {
   el("sSchritt1").hidden = n !== 1;
   el("sSchritt2").hidden = n !== 2;
   el("sSchritt3").hidden = n !== 3;
+  testkontenAnpassen();   // LT
+}
+
+/** LT (437, F3): Karte „Testkonten anlegen“ nur in Schritt 1 und nur, wenn die API sie anbietet (Probebetrieb). */
+function testkontenAnpassen() {
+  const u = verw.sammel.uebersicht;
+  el("sTest").hidden = el("sSchritt1").hidden || !(u && u.testkonten === true);
+}
+
+/** LT (437, F3): Testkonten anlegen – neue Konten wie bei der Sammelanlage zeigen (Schritt 3), sonst nur ein Hinweis. */
+async function testkontenAnlegen() {
+  const knopf = el("sTestAnlegen");
+  knopf.disabled = true;
+  fehlerIn("sTestFehler", "");
+  el("sTestInfo").hidden = true;
+  try {
+    const d = await senden("POST", "api/konten/testkonten", { anlegen: true });
+    if (d.angelegt > 0) {
+      verw.sammel.ergebnis = d;
+      verw.sammel.gesichert = false;
+      verw.sammel.vorschau = null;
+      renderSammelErgebnis();
+      sammelSchritt(3);
+      return;
+    }
+    const teile = d.zeilen.map((z) => z.status === "vorhanden" ? `${z.benutzername}: schon vorhanden`
+      : `${z.benutzername}: ${z.hinweis || STATUS_SAMMEL[z.status] || z.status}`);
+    el("sTestInfo").textContent = [...teile, ...(d.hinweise || [])].join(" · ");
+    el("sTestInfo").hidden = false;
+  } catch (f) {
+    const t = aktionsFehler(f);
+    if (t) fehlerIn("sTestFehler", t);
+  } finally {
+    knopf.disabled = false;
+  }
 }
 
 async function sammelStart() {
@@ -979,6 +1018,7 @@ async function sammelStart() {
     const d = await senden("GET", "api/konten/sammel/uebersicht");
     s.uebersicht = d;
     renderSammelUebersicht();
+    testkontenAnpassen();   // LT
   } catch (f) {
     const t = aktionsFehler(f);
     if (t) fehlerIn("sFehler", t);
@@ -1110,9 +1150,12 @@ async function sammelAnlegen() {
 function sammelZettel() {
   const d = verw.sammel.ergebnis;
   if (!d) return [];
+  const test = d.art === "Test";   // LT: Testkonten – Anzeige ist schon „Lehrkraft L1“, „Eltern von …“
   return d.zeilen.filter((z) => z.status === "angelegt").map((z) => ({
-    name: d.art === "Lehrer" ? (z.name ? `${z.anzeige} · ${z.name}` : z.anzeige) : z.anzeige.split(", ").reverse().join(" "),
-    gruppe: d.art === "Lehrer" ? (z.hinweis ? z.hinweis.replace(" (laut SchILD)", "") : "Lehrkraft") : z.gruppe || "",
+    name: test ? z.anzeige
+      : d.art === "Lehrer" ? (z.name ? `${z.anzeige} · ${z.name}` : z.anzeige) : z.anzeige.split(", ").reverse().join(" "),
+    gruppe: test ? z.gruppe || ""
+      : d.art === "Lehrer" ? (z.hinweis ? z.hinweis.replace(" (laut SchILD)", "") : "Lehrkraft") : z.gruppe || "",
     benutzername: z.benutzername,
     passwort: z.startPasswort,
   }));
@@ -1124,6 +1167,12 @@ function renderSammelErgebnis() {
   if (d.vorhanden) teile.push(`${d.vorhanden} hatten schon ein Konto`);
   if (d.konflikte) teile.push(`${d.konflikte} nicht möglich`);
   el("sErgebnis").textContent = teile.join(" · ") + ".";
+  // LT: Hinweise der Testkonten (nicht möglich, Elternzugang aus, gemeinsames Startpasswort) – nur bei Art „Test“
+  const extra = d.art !== "Test" ? [] : [
+    ...d.zeilen.filter((z) => z.status === "konflikt" && z.hinweis).map((z) => `${z.benutzername}: ${z.hinweis}`),
+    ...(d.hinweise || [])];
+  el("sErgebnisHinweis").textContent = extra.join(" ");
+  el("sErgebnisHinweis").hidden = extra.length === 0;
   el("sErgebnisZeilen").replaceChildren(...d.zeilen.filter((z) => z.status === "angelegt").map((z) =>
     h("tr", null,
       h("td", null, z.anzeige, z.gruppe ? h("span", { class: "t-klasse" }, " " + z.gruppe) : null,
@@ -1546,10 +1595,12 @@ function kontenInit() {
     const liste = sammelZettel();
     if (!liste.length) return;
     verw.sammel.gesichert = true;
-    const art = verw.sammel.ergebnis.art === "Lehrer" ? "Lehrkraefte" : "Schueler";
+    const a = verw.sammel.ergebnis.art;
+    const art = a === "Lehrer" ? "Lehrkraefte" : a === "Test" ? "Testkonten" : "Schueler";
     csvSpeichern(liste, `Zugangsdaten_${art}_${heuteIso()}.csv`);
   });
   el("sFertig").addEventListener("click", sammelFertig);
+  el("sTestAnlegen").addEventListener("click", testkontenAnlegen);   // LT (437, F3)
 
   // Phase 5.2c-2: Reiter „SchILD"
   for (const b of document.querySelectorAll("#schTeile [data-teil]"))

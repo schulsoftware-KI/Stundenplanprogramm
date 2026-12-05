@@ -20,7 +20,7 @@ Terminal 2 im Entwicklungsordner (`z63`), es muss **keine** API laufen:
 powershell -ExecutionPolicy Bypass -File .\pruefungen\api\TS.ps1
 ```
 
-Am Ende steht `TS: n OK, 0 FEHL (OK/FEHL je Teil: Tor …, PB-1a …, Objekte …, Sonder …; …)` und der Pfad des Berichts.
+Am Ende steht `TS: n OK, 0 FEHL (OK/FEHL je Teil: Tor …, PB-1a …, Objekte …, Sonder …, LT …; …)` und der Pfad des Berichts.
 Dauer etwa 2–4 Minuten (davon eine Minute Build). Rückgabe 0 = alles OK, 1 = mindestens ein FEHL oder Abbruch.
 
 Schalter:
@@ -28,7 +28,7 @@ Schalter:
 - `-OhneBuild` – den Build aus dem letzten Lauf nehmen (nur, wenn sich am Code nichts geändert hat).
 - `-Filter konten` – nur Zeilen beider Tabellen, deren „METHODE pfad“ den Text enthält (Vollständigkeit, Datenstand und
   Sonderzustände laufen trotzdem).
-- `-NurTor` – nur Stufe 1 (wie TS-1), ohne Objekt-Tabelle und Sonderzustände.
+- `-NurTor` – nur Stufe 1 (wie TS-1), ohne Objekt-Tabelle, Sonderzustände und lokalen Testserver (Schritt 12).
 - `-Offenlassen` – die Wegwerf-API danach weiterlaufen lassen (zum Nachsehen; die Ausgabe nennt Prozess und Beenden-Befehl,
   der Push-Schlüssel steht dann in `C:\Vertretung\TS\pushkey.txt` und wird beim nächsten Lauf gelöscht).
 
@@ -81,7 +81,20 @@ Schalter:
     `api/auth/me` nur für den Admin, SchILD-Status ohne Umstellung, Punkt 1 ohne Knopf (EB-1a-N, Gegenprobe zu B1), Checkliste (Punkt 4 voll/teilweise/zurück mit
     Protokoll, Punkt 5 mit Kennung, Punkt 7 mit Pflichttext), ungültige Eingaben (400 mit `feld`), „volljährig ab“ nur am
     Monatsersten (400). Am Ende ist die Checkliste wieder leer.
-    Danach API beenden, Bericht schreiben.
+    **LT (437, F3) – Testkonten** (zuletzt): Knopf in der Sammelanlage angeboten (`testkonten`), Vorschau (vier neu), Anlegen
+    (vier Konten, ein Startpasswort), zweiter Aufruf (alle vorhanden), Zuordnung (`test-lehrkraft` L1, `test-klassenleitung`
+    L1/05A, `test-schueler` in der 05A, `test-eltern` mit Kind), Lehrkraft 403, Anmeldung mit dem Startpasswort (Passwort festlegen).
+12. **LT (437, 439–441) – lokaler Testserver:** eine zweite Wegwerf-API aus demselben Build wie `Server\starten.ps1` des
+    Testserver-Pakets – Umgebung **Production**, Einstellungsdatei `C:\Vertretung\TS\lt\einstellungen.json` (Probebetrieb,
+    Kennzeichen `Betrieb:LokalerTest`, SQLite `lt.db`), Port **5082**, nur `localhost`. Zuerst die **Startprüfung**: in der
+    Entwicklung, ohne Probebetrieb, mit PostgreSQL, mit `0.0.0.0`, mit einem Rechnernamen, mit `ASPNETCORE_HTTP_PORTS` und mit
+    einem Kestrel-Endpunkt im Netz startet die API nicht (Rückgabe 78, Grund im Text). Dann `admin-anlegen` (Startpasswort,
+    Hinweis „zweiter Faktor freiwillig“), Start, `optionen` (`probebetrieb`, `lokalerTest`), OpenAPI 404, Anmeldung **ohne
+    zweiten Faktor** (Schalter Standard aus, 439), eigenes Passwort, Band in `api/auth/me` (`lokalerTest`), Seite Betrieb (lokaler
+    Test, keine Freigabe), Freigeben 409, Probedaten entfernen nicht möglich, Testkonten ohne Grundplan (vier „nicht möglich“),
+    Grundplan vom Desktop und Pseudo-SchILD-Import (zwei Schüler der 05A), Testkonten (vier angelegt), `PB-1a.ps1 -Erwartet
+    Probebetrieb`, zuletzt Schalter „Zweiter Faktor für Admins Pflicht“ an → `faktorEinrichten`, Seite Betrieb 403.
+    Danach beide APIs beenden, Bericht schreiben.
 
 Bericht: `C:\Vertretung\TS\bericht_<Datum_Uhrzeit>.csv` – je Zeile und Zugang Teil, Soll, Ist, OK/FEHL; bei FEHL die ersten
 200 Zeichen der Antwort bzw. die abweichende Prüfung (Tokens unkenntlich; nur erfundene Daten).
@@ -115,6 +128,20 @@ powershell -ExecutionPolicy Bypass -File .\pruefungen\api\TS.ps1 -Testserver <ad
   Erlaubte **teure Exporte** (Klassenbuch-PDF, Kursheft, Fehlzeiten-CSV) laufen dort nicht (Download-Protokoll, Last) – nur ihre
   Ablehnungen; die Ausgabe zählt sie als „übersprungen“.
 - Bericht `C:\Vertretung\TS\bericht_testserver_<Datum_Uhrzeit>.csv`. Dauer etwa 15 Minuten (mit Sekretariat und Eltern).
+
+### Lokaler Testserver (LT)
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\pruefungen\api\TS.ps1 -Testserver localhost:5080 -PruefLehrer test-lehrkraft -PruefKlassenleitung test-klassenleitung -PruefSchueler test-schueler -PruefEltern test-eltern -OhneSekretariat
+```
+
+- Gegen den **lokalen Testserver** dieses Rechners (`Testserver starten.cmd` aus `Stundenplan-Testserver.zip`): Unter
+  `localhost` bzw. `127.0.0.1` geht TS über **http** und verlangt das Kennzeichen `lokalerTest` in `api/auth/optionen` (sonst
+  Abbruch – z. B. gegen die Entwicklungs-API). `-Echtbetrieb` gibt es dort nicht.
+- Prüfkonten: die **Testkonten** (Konten verwalten → Sammelanlage → „Testkonten anlegen“), vorher im Browser je ein eigenes
+  Passwort festlegen; Elternzugang in den Einstellungen an (sonst `-OhneEltern`), kein Sekretariat (`-OhneSekretariat`).
+  Der Grundplan muss Stunden in den **letzten 14 Tagen** haben (eigener Unterricht von K in C) und K darf in der fremden Klasse
+  (`-FremdeKlasse`, Standard 06B) nicht unterrichten.
 
 ### Server im Echtbetrieb (TS-E, nur Server 2 mit Musterdaten)
 

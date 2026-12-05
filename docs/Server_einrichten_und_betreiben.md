@@ -10,6 +10,10 @@ Datenschutzbeauftragte:n (DSB).
 
 Was es noch nicht gibt, steht als **„folgt“** an der Stelle, an der es später hingehört (Übersicht in Anhang E).
 
+**Erst einmal nur ansehen?** Alle Teile des Programms – auch App und Klassenbuch – lassen sich ohne gemieteten Server mit
+Testdaten auf einem Windows-Rechner ausprobieren: Anleitung [„Lokal ausprobieren“](Lokal_ausprobieren.md) (Downloads
+`Stundenplan-Testserver.zip` und `Stundenplan-Desktop.zip`, im stabilen Release *folgt*).
+
 ---
 
 ## Inhalt
@@ -359,7 +363,11 @@ SchILD-Export wird abgelehnt). Alles andere funktioniert wie später: Anmeldung,
   „Vorschau berechnen“ → „Importieren…“. Danach gibt es erfundene Schüler:innen, Klassen und Kurse.
 - **Ausprobieren lassen:** Kolleg:innen bekommen Konten mit einem Kürzel aus den Pseudodaten (z. B. `L88`), **nie** mit echten
   Namen; in Textfelder keine echten Namen oder Vorfälle.
+- **Testkonten:** Konten verwalten → „Sammelanlage“ → **„Testkonten anlegen“** legt je ein Konto für eine Lehrkraft, eine
+  Klassenleitung, eine Schülerin bzw. einen Schüler und die Eltern an (`test-…`, ein gemeinsames Startpasswort) – nur im
+  Probebetrieb.
 - Der Probebetrieb kann beliebig lange dauern. Teil 7 lässt sich schon jetzt erledigen.
+- Wer das Programm nur kennenlernen will, kann das auch ohne Server tun: [„Lokal ausprobieren“](Lokal_ausprobieren.md).
 
 ---
 

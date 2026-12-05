@@ -33,6 +33,8 @@ namespace VertretungApi.Controllers;
 //    POST   api/konten/schild-vorschlaege   – gewählte Vorschläge übernehmen (nur per Knopf, Kontenprotokoll)
 //    POST   api/konten/{id}/zweiter-faktor/zuruecksetzen – P6a (227): zweiten Faktor eines anderen Kontos zurücksetzen
 //                                             (Handy verloren; Kontenprotokoll, Abmeldung auf allen Geräten)
+//    POST   api/konten/testkonten           – LT (437, F3): { anlegen } Testkonten (Lehrkraft, Klassenleitung, Schüler, Eltern) –
+//                                             nur im Probebetrieb bzw. in der Entwicklung, ohne echte Schülerdaten (sonst 409)
 //
 //  P7b-1 (149–157): Elternkonten entstehen nur über einen Code (api/eltern) – hier nicht anlegen und in keine andere Rolle
 //  umwandeln; der Admin sieht sie (Filter „Eltern“, mit den verknüpften Kindern), sperrt, entsperrt, setzt zurück und löscht
@@ -467,7 +469,8 @@ public class KontenController : ControllerBase
 
         return Ok(new SammelUebersichtDto(
             auswahl.Lehrer.Count, auswahl.Lehrer.Count(kuerzelMitKonto.Contains), auswahl.Grundplan, gruppen,
-            Klassenleitungen: (await KlassenleitungenAsync()).Klassen.Count));
+            Klassenleitungen: (await KlassenleitungenAsync()).Klassen.Count,
+            Testkonten: Betrieb.PseudoErwartet(Betrieb.Produktiv(_env))));   // LT (437, F3)
     }
 
     /// <summary>
@@ -625,6 +628,19 @@ public class KontenController : ControllerBase
             Angelegt: angelegt,
             Konflikte: zeilen.Count(z => z.Status == "konflikt"),
             Grundplan: grundplan));
+    }
+
+    // -----------------------------------------------------------------
+    //  LT (Entscheidung 437, F3): Testkonten – nur im Probebetrieb bzw. in der Entwicklung (Services/Testkonten.cs)
+    // -----------------------------------------------------------------
+
+    [Authorize(Roles = Rollen.Admin)]
+    [HttpPost("testkonten")]
+    public async Task<IActionResult> TestkontenAnlegen([FromBody] TestkontenDto dto)
+    {
+        var e = await Testkonten.AusfuehrenAsync(_db, _einst, Betrieb.Produktiv(_env), Ich, dto.Anlegen, HttpContext.RequestAborted);
+        if (e.Daten == null) return StatusCode(e.Status, new { fehler = e.Fehler });
+        return Ok(e.Daten);
     }
 
     // -----------------------------------------------------------------

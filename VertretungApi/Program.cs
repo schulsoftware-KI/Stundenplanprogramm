@@ -55,6 +55,8 @@ if (befehl == null && pruefung.Fehler.Count > 0)
 
 // PB-1a (Entscheidung 299): Betriebsart „Probebetrieb“ (nur im Echtbetrieb wirksam) – Pseudodaten statt echter Daten.
 Betrieb.ProbebetriebFestlegen(builder.Configuration, produktiv);
+// LT (437, 440): Kennzeichen „lokaler Test“ (Testserver-Paket für Windows) – nur zusammen mit dem Probebetrieb wirksam.
+Betrieb.LokalerTestFestlegen(builder.Configuration, produktiv);
 // EB-1a (372): Einstellungsdatei (daneben „zweig“, „adresse“) und Hinweise der Startprüfung für die Seite „Betrieb“ der App.
 Betrieb.StartMerken(einstellungsdatei, pruefung.Hinweise);
 
@@ -246,7 +248,25 @@ app.Logger.LogInformation(
 // PB-1a (299 c, 310, 312): Betriebsart, Zeitzone und Einstellungsdatei sichtbar im Startlog
 if (Betrieb.Probebetrieb)
     app.Logger.LogWarning("PROBEBETRIEB: Die API nimmt nur Pseudodaten an (SchILD-Import, Rückweg, Jahreswechsel-Import); " +
-                          "sonst gelten alle Regeln des Echtbetriebs. Die App zeigt das Band „Probebetrieb – nur Testdaten“.");
+                          "sonst gelten alle Regeln des Echtbetriebs. Die App zeigt das Band " +
+                          (Betrieb.LokalerTest ? "„Lokaler Test – nur Testdaten“." : "„Probebetrieb – nur Testdaten“."));   // LT-B2
+if (Betrieb.LokalerTest)
+    app.Logger.LogWarning("LOKALER TEST: nur auf diesem Rechner erreichbar, immer Probebetrieb (keine Umstellung auf den " +
+                          "Echtbetrieb); der zweite Faktor für Admins richtet sich nach dem Schalter der Einstellungen (Standard aus).");
+
+// LT (440): Nach dem Start die tatsächlich gebundenen Adressen prüfen – ist eine nicht nur auf diesem Rechner erreichbar (Kestrel,
+// Umgebung), endet der lokale Test sofort mit 78. Die Startprüfung fängt die bekannten Wege schon vorher ab.
+int lokalRueckgabe = 0;
+if (Betrieb.LokalerTest)
+    app.Lifetime.ApplicationStarted.Register(() =>
+    {
+        var fremd = app.Urls.Where(u => !Betrieb.NurDieserRechner(u)).ToList();
+        if (fremd.Count == 0) return;
+        app.Logger.LogCritical("LOKALER TEST BEENDET: Die API ist auch unter {Adressen} erreichbar – im lokalen Test nur " +
+                               "http://localhost bzw. 127.0.0.1.", string.Join(", ", fremd));
+        lokalRueckgabe = Betrieb.RueckgabeKonfiguration;
+        app.Lifetime.StopApplication();
+    });
 app.Logger.LogInformation("{Zeitzone}", Ortszeit.StartText());
 if (einstellungsdatei != null)
     app.Logger.LogInformation("Einstellungsdatei: {Datei} ({Variable})", einstellungsdatei, Betrieb.EinstellungsdateiVariable);
@@ -500,4 +520,4 @@ app.MapGet("/api/gesundheit", async (AppDbContext db) =>
 }).AllowAnonymous();
 
 app.Run();
-return 0;
+return lokalRueckgabe;   // LT (440): 78, wenn der lokale Test an einer fremden Adresse lief; sonst 0

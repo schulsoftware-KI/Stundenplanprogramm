@@ -38,8 +38,9 @@
   </header>
 
   <!-- PB-1a (Entscheidung 299): Testserver im Probebetrieb – nur erfundene Daten (auch vor der Anmeldung sichtbar) -->
-  <p id="probebetriebBand" class="probe-band" role="note" hidden><strong>Probebetrieb – nur Testdaten.</strong>
-    <span class="probe-band-zusatz">Bitte keine echten Namen oder Vorfälle eintragen.</span></p>
+  <!-- LT (437): im lokalen Test „Lokaler Test – nur Testdaten.“ (Text aus app.js, probebetriebAnzeigen) -->
+  <p id="probebetriebBand" class="probe-band" role="note" hidden><strong id="probebetriebTitel">Probebetrieb – nur Testdaten.</strong>
+    <span id="probebetriebZusatz" class="probe-band-zusatz">Bitte keine echten Namen oder Vorfälle eintragen.</span></p>
 
   <!-- EB-1a (390): nur für Admins im Echtbetrieb – echte Daten noch nicht freigegeben bzw. Sicherung fehlt (betrieb.js) -->
   <p id="betriebBand" class="betrieb-band" role="note" hidden><span id="betriebBandText"></span>
@@ -336,6 +337,20 @@
         <button id="sVorschau" class="hauptknopf" type="button">Vorschau</button>
       </div>
 
+      <!-- LT (Entscheidung 437, F3): Testkonten – nur, solange die API Pseudodaten erwartet (Probebetrieb, lokaler Test) -->
+      <div id="sTest" class="karte sammel-karte" hidden>
+        <h2 class="karte-titel">Testkonten anlegen</h2>
+        <p class="kleingedruckt ohne-einzug">Nur im Probebetrieb (Testdaten): je ein Konto für eine Lehrkraft, eine
+          Klassenleitung, eine Schülerin bzw. einen Schüler und die Eltern – <span class="mono">test-lehrkraft</span>,
+          <span class="mono">test-klassenleitung</span>, <span class="mono">test-schueler</span>,
+          <span class="mono">test-eltern</span>. Kürzel und Klasse kommen aus dem Grundplan, das Kind aus dem
+          Pseudo-SchILD-Import. Vorhandene Testkonten bleiben, wie sie sind; fehlende kommen beim nächsten Klick dazu.
+          Alle neuen bekommen dasselbe Startpasswort.</p>
+        <p id="sTestInfo" class="hinweis" role="status" hidden></p>
+        <p id="sTestFehler" class="fehler" role="alert" hidden></p>
+        <button id="sTestAnlegen" class="hauptknopf" type="button">Testkonten anlegen</button>
+      </div>
+
       <div id="sSchritt2" class="karte sammel-karte" hidden>
         <h2 id="sTitel" class="karte-titel" tabindex="-1">Vorschau</h2>
         <p id="sZusammenfassung" class="sammel-info"></p>
@@ -360,6 +375,7 @@
       <div id="sSchritt3" class="karte sammel-karte" hidden>
         <h2 class="karte-titel">Konten angelegt</h2>
         <p id="sErgebnis" class="hinweis"></p>
+        <p id="sErgebnisHinweis" class="kleingedruckt ohne-einzug" hidden></p>
         <p class="kleingedruckt ohne-einzug"><strong>Die Startpasswörter werden nur jetzt angezeigt.</strong>
           Drucke die Zugangszettel aus oder speichere die Liste, bevor du diese Seite verlässt.</p>
         <div class="knopfreihe">
@@ -573,7 +589,7 @@
         Zum Plan
       </button>
     </div>
-    <p class="kleingedruckt ohne-einzug">Wie es dem Server geht und was vor echten Daten zu tun ist. Umgeschaltet wird auf dem
+    <p id="btEinleitung" class="kleingedruckt ohne-einzug">Wie es dem Server geht und was vor echten Daten zu tun ist. Umgeschaltet wird auf dem
       Server; hier entfernst du die Probedaten, hakst die Checkliste ab und gibst die echten Daten frei.</p>
     <div id="btMeldung" class="ja-meldung a-gruen" role="status" hidden>
       <p id="btMeldungText"></p>

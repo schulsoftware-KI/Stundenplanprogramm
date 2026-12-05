@@ -127,6 +127,7 @@ GET;api/konten/sammel/uebersicht;;401;401;401;+;403;403;403;403;403;403;403;nur 
 POST;api/konten/sammel;kaputt;401;401;401;+;403;403;403;403;403;403;403;nur Admin
 GET;api/konten/schild-vorschlaege;;401;401;401;+;403;403;403;403;403;403;403;nur Admin
 POST;api/konten/schild-vorschlaege;kaputt;401;401;401;+;403;403;403;403;403;403;403;nur Admin
+POST;api/konten/testkonten;kaputt;401;401;401;+;403;403;403;403;403;403;403;nur Admin - LT (437): Testkonten, nur Probebetrieb bzw. Entwicklung
 GET;api/meldungen/rechte;;401;401;401;+;+;+;+;403;403;+;403;P7a - Personal und Sekretariat
 GET;api/meldungen/suche?q=ts;;401;401;401;+;403;403;403;403;403;+;403;P7a - Schuelersuche nur Sekretariat und Admin (hoechstens 20, nur Name und Klasse)
 POST;api/meldungen;kaputt;401;401;401;+;403;+;+;403;403;+;403;P7a - eintragen: Sekretariat, KL/SK (eigene Schueler), Admin

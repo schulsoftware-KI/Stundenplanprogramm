@@ -78,6 +78,12 @@ namespace Stundenplan_V2.Vertretung
         private static readonly Regex KursFach = new(@"^(?<f>\S+)\s+(?<a>Ver|V|G|L|K|Z)\s*(?<n>\d+)\D*$",
                                                      RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly Regex EndZiffern = new(@"^(?<f>.*?\D)(?<n>\d+)$", RegexOptions.Compiled);
+        /// <summary>
+        /// EB-E-3: Rest nach dem Leerzeichen ist eine Kursbezeichnung mit Nummer (Oberstufe, Kennungen wie im UV-Skript, 382):
+        /// G/L/K/Z/V/Ver, GK/LK/ZK/VTF, PJ/PJK + Ziffern („IF K1“, „D ZK1“, „SP PJK1“). Sonst gehört der Rest zum Fach („WP2 BP“).
+        /// </summary>
+        private static readonly Regex KursRest = new(@"^(?:VTF|VER|PJK|PJ|GK|LK|ZK|G|L|K|Z|V)\s*\d+\D*$",
+                                                     RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         /// <summary>So heißen einige Plan-Fächer in SchILD (simulierte Abweichung).</summary>
         private static readonly Dictionary<string, string> FachInSchild = new(StringComparer.OrdinalIgnoreCase)
@@ -879,7 +885,9 @@ namespace Stundenplan_V2.Vertretung
 
         /// <summary>
         /// Plan-Fach zerlegen: „D G1“ → (D, GK, 1), „M L2“ → (M, LK, 2), „E V1“/„E Ver1“ → (E, VTF, 1),
-        /// „IF K1“ → (IF, "", 1), „PP1“ → (PP, "", 1), „ER“ → (ER, "", 0).
+        /// „IF K1“ → (IF, "", 1), „SP PJK1“ → (SP, "", 1), „PP1“ → (PP, "", 1), „F7“ → (F, "", 7), „ER“ → (ER, "", 0).
+        /// EB-E-3: Ein Leerzeichen trennt nur eine Kursbezeichnung mit Nummer ab; sonst ist der ganze Text das Fach
+        /// (SchILD-Kürzel mit Leerzeichen): „WP2 BP“ → (WP2 BP, "", 0).
         /// </summary>
         public static (string Basis, string Art, int Nr) ZerlegePlanFach(string fach)
         {
@@ -897,7 +905,9 @@ namespace Stundenplan_V2.Vertretung
             int sp = f.IndexOf(' ');
             if (sp > 0)
             {
-                var z = Regex.Match(f[(sp + 1)..], @"(\d+)");
+                string rest = f[(sp + 1)..];
+                if (!KursRest.IsMatch(rest)) return (f.ToUpperInvariant(), "", 0);   // EB-E-3: „WP2 BP“ ist ein Fach
+                var z = Regex.Match(rest, @"(\d+)");
                 return (f[..sp].ToUpperInvariant(), "", z.Success ? int.Parse(z.Groups[1].Value, CultureInfo.InvariantCulture) : 0);
             }
             var e = EndZiffern.Match(f);

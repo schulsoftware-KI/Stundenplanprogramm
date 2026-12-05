@@ -780,6 +780,26 @@ dienst_starten_pruefen() {
     return 1
 }
 
+# EB-E-2: probebetrieb_verweigert → 0 = Betrieb:Probebetrieb steht auf true, der Dienst läuft nicht, und sein letzter Start
+# endete mit Rückgabe 78 und „PROBEBETRIEB VERWEIGERT“ im Log (echte Daten in der Datenbank). Fragt die API nicht ab (sie läuft
+# ja nicht). Wartet bis zu 10 s, falls der Dienst gerade erst beendet wird (dienst_starten_pruefen bricht schon bei der
+# kritischen Meldung ab).
+probebetrieb_verweigert() {
+    local i status start seit
+    [[ "$(betriebsart_datei)" == true ]] || return 1
+    for (( i=0; i<10; i++ )); do
+        systemctl is-active --quiet "$DIENST" || break
+        sleep 1
+    done
+    systemctl is-active --quiet "$DIENST" && return 1
+    status=$(systemctl show -p ExecMainStatus --value "$DIENST" 2>/dev/null || true)
+    [[ "$status" == 78 ]] || return 1
+    start=$(systemctl show -p ExecMainStartTimestamp --value "$DIENST" 2>/dev/null || true)
+    [[ -n "$start" && "$start" != n/a ]] || return 1
+    seit=$(date -d "$start" +%s 2>/dev/null) || return 1
+    journal_seit "$seit" | grep 'PROBEBETRIEB VERWEIGERT' >/dev/null
+}
+
 # migrationen_pruefen VERSION → 0 = alle Migrationen des Programms sind in der Datenbank
 migrationen_pruefen() {
     local fehlen

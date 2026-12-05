@@ -451,23 +451,11 @@
     </div>
 
     <div>
-      <div class="board" role="img" aria-label="Beispiel: Stundenblatt einer Unterrichtsstunde mit Anwesenheit, Thema und Hausaufgabe">
-        <div class="board-top">
-          <span class="board-title">STUNDENBLATT · 8A · 3. STD · M</span>
-          <span class="board-badge">gespeichert</span>
-        </div>
-        <div class="sheet">
-          <div class="row"><span class="n">Ada Beispiel<small>anwesend</small></span>
-            <span class="tri"><span class="on-a">da</span><span class="">fehlt</span><span class="">spät</span></span></div>
-          <div class="row"><span class="n">Ben Muster<small>krank gemeldet (Eltern)</small></span>
-            <span class="tri"><span class="">da</span><span class="on-f">fehlt</span><span class="">spät</span></span></div>
-          <div class="row"><span class="n">Cem Probe<small>10 Min. verspätet</small></span>
-            <span class="tri"><span class="">da</span><span class="">fehlt</span><span class="on-v">spät</span></span></div>
-          <div class="row"><span class="n">Dana Test<small>anwesend</small></span>
-            <span class="tri"><span class="on-a">da</span><span class="">fehlt</span><span class="">spät</span></span></div>
-        </div>
-        <div class="sheet-foot"><b>Thema:</b> Lineare Funktionen – Steigungsdreieck<br><b>Hausaufgabe:</b> S. 84, Nr. 3–5</div>
-      </div>
+      <figure class="shot" style="margin:0 auto;max-width:440px;">
+        <div class="bar"><i></i><i></i><i></i></div>
+        <img class="foto" src="stundenblatt-kopf.png" data-voll="stundenblatt.png" alt="Stundenblatt einer Englischstunde: Thema, Hausaufgabe mit Fälligkeit, Anwesenheit mit Fehlen, Verspätung und Beurlaubung">
+        <figcaption>Lehrkraft · Stundenblatt mit Thema, Hausaufgabe und Anwesenheit</figcaption>
+      </figure>
     </div>
   </div>
 </section>
@@ -563,11 +551,6 @@
       <p>Die Bildschirmfotos zeigen Testdaten aus dem lokalen Testpaket. Zum Vergrößern ein Bild anklicken.</p>
     </div>
     <div class="shots">
-      <figure class="shot">
-        <div class="bar"><i></i><i></i><i></i></div>
-        <img class="foto" src="stundenblatt.png" alt="Stundenblatt einer Englischstunde: Thema, Hausaufgabe mit Fälligkeit, Anwesenheit mit Fehlen, Verspätung und Beurlaubung" loading="lazy">
-        <figcaption>Lehrkraft · Stundenblatt mit Thema, Hausaufgabe und Anwesenheit</figcaption>
-      </figure>
       <figure class="shot">
         <div class="bar"><i></i><i></i><i></i></div>
         <img class="foto" src="uebersicht-fehlquote.png" alt="Übersicht der Klassenleitung: Fehlstunden, entschuldigt, offen, Quote und Verspätungen je Schüler" loading="lazy">
@@ -831,7 +814,7 @@
   // Bildschirmfotos: Klick öffnet das Bild in voller Größe
   document.querySelectorAll('img.foto').forEach(function(i){
     i.style.cursor='zoom-in'; i.title='Zum Vergrößern anklicken';
-    i.addEventListener('click',function(){ window.open(i.src,'_blank','noopener'); });
+    i.addEventListener('click',function(){ window.open(i.dataset.voll||i.src,'_blank','noopener'); });
   });
 </script>
 </body>

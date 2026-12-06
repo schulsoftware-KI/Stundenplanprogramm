@@ -1,6 +1,6 @@
 # Server einrichten und betreiben – Anleitung für Schulen
 
-**Stundenplanprogramm mit Vertretungsmodul und digitalem Klassenbuch** · Version 1.0, Stand Dezember 2026 · geprüft auf einem
+**Stundenplanprogramm mit Vertretungsmodul und digitalem Klassenbuch** · Version 1.1, Stand Dezember 2026 (Teil 9 ausführlicher) · geprüft auf einem
 Testserver (Hostinger KVM 1, Ubuntu 24.04): Installation, Probebetrieb, Umstellung auf Echtbetrieb mit den SchILD-Musterdaten des
 Landes, Sicherung, Rücksicherung und Update. Rückmeldungen bitte an die Entwicklung (Issues im Projekt auf GitHub).
 
@@ -309,7 +309,8 @@ HTTPS, Sicherung). Nichts tippen, Fenster offen lassen.
 In einem Kasten (zwischen zwei Linien):
 
 - **Adresse** – `https://…` → aufs Notizblatt.
-- **Push-Schlüssel** – verbindet den Desktop mit dem Server (Teil 5) → an den Ort für Geheimnisse.
+- **Push-Schlüssel** – hat der Server eben selbst per Zufall erzeugt (jeder Server hat einen eigenen; Sie bekommen ihn von
+  niemandem sonst). Er verbindet den Desktop mit dem Server (Teil 5) → an den Ort für Geheimnisse.
 - **Passphrase der Sicherung** – öffnet die Sicherungen bis zur Umstellung auf den Sicherungsschlüssel (Teil 7) → an den Ort für
   Geheimnisse.
 
@@ -398,7 +399,7 @@ wählen …“ braucht es nur, wenn der Kalender keine Ferien-Quelle findet. Bew
 1. Hauptfenster → **„24. Vertretungseditor“** → **„Server verbinden…“**.
 2. **„Neu…“** → Name der Verbindung, z. B. `Schulserver` (1–30 Zeichen: Buchstaben, Ziffern, Leerzeichen, `-`, `_`).
 3. Rechts **„Adresse:“** `https://<adresse>` · **„Schlüssel:“** den Push-Schlüssel (Feld zuerst anklicken, dann einfügen –
-   „Nur den Schlüssel selbst einfügen.“). Auf dem Server zeigt ihn `vertretung schluessel`.
+   „Nur den Schlüssel selbst einfügen.“). Auf dem Server zeigt ihn `vertretung schluessel` (siehe 3.4).
 4. **„Verbindung testen“** → vier Zeilen:
    „1. Lebenszeichen: ok …“ · „2. Schule: …“ · „3. Schlüssel: gültig.“ · „4. Betriebsart: Probebetrieb – nimmt nur Pseudodaten …“.
 5. **Zuerst „Diese Verbindung benutzen“, dann OK.** Ohne den ersten Knopf bleibt die bisherige Verbindung aktiv. Der Schlüssel
@@ -749,138 +750,681 @@ Verwaltungsrechner.
 
 ## 9 Laufender Betrieb
 
+Dieser Teil beschreibt, was nach der Einrichtung regelmäßig oder im Bedarfsfall zu tun ist. Jeder Abschnitt nennt das Fenster, in
+dem Sie arbeiten, den Befehl zum Kopieren und das, was Sie danach sehen sollten. **Lesen Sie zuerst 9.0** – dort stehen die
+Handgriffe, die in allen Abschnitten vorkommen.
+
+| Abschnitt | Wann | Dauer (etwa) |
+|---|---|---|
+| [9.0 Grundwissen: Konsole, Befehle, Ordner](#90-grundwissen-konsole-befehle-ordner) | einmal lesen | 10 Min. |
+| [9.1 Routine](#91-routine) | wöchentlich, monatlich | 5–15 Min. |
+| [9.2 Programm-Update](#92-programm-update) | wenn es ein neues Release gibt | 15 Min. (die App ist davon unter einer Minute weg) |
+| [9.3 Volltest](#93-volltest-halbjährlich) | halbjährlich | 15 Min. |
+| [9.4 Rücksicherung](#94-rücksicherung) | im Notfall | 20–30 Min. |
+| [9.5 Admin-Zugang verloren](#95-admin-zugang-verloren) | im Notfall | 5 Min. |
+| [9.6 Andere Adresse](#96-andere-adresse) | selten | 20 Min. plus Wartezeit für den DNS-Eintrag |
+| [9.7 Einstellungsdatei](#97-einstellungsdatei) | selten (z. B. Zugriff nur aus dem Schulnetz) | 20 Min. |
+
+### 9.0 Grundwissen: Konsole, Befehle, Ordner
+
+**Server-Konsole öffnen.** Es gibt zwei Wege; beide führen zum selben Ziel:
+
+| Weg | So geht es | gut für |
+|---|---|---|
+| **Browser-Terminal** des Anbieters | hPanel → VPS → „Verwalten“ → „Browser-Terminal“ (Teil 3.1) | kurze Befehle, ohne Vorbereitung am PC |
+| **SSH vom PC** | Start → „PowerShell“ → `ssh root@<adresse>` → Passphrase Ihres SSH-Schlüssels **tippen** (Teil 7.1) | Updates, Volltest, Rücksicherung – alles, wofür Sie auch Dateien mit `scp` kopieren |
+
+Sie sind richtig, wenn die letzte Zeile mit **`root@srv…:~#`** endet. Beenden: `exit` eintippen (SSH) bzw. den Browser-Tab
+schließen.
+
+> **Zwei PowerShell-Fenster.** Nach `ssh root@<adresse>` ist das PowerShell-Fenster eine **Server-Konsole** (`root@srv…:~#`).
+> Befehle wie `scp`, `Get-ChildItem` oder alles mit `C:\…` gehören in ein **zweites, normales** PowerShell-Fenster, dessen Zeile mit
+> `PS C:\…>` beginnt. Am einfachsten: zwei Fenster nebeneinander – links der Server, rechts der PC.
+
+**Einen Befehl ausführen**
+
+1. Im Kasten dieser Anleitung auf die **Kopiertaste** oben rechts klicken.
+2. Enthält der Befehl einen **Platzhalter** in spitzen Klammern (z. B. `<adresse>`): zuerst in den Windows-Editor einfügen
+   (Start → „Editor“), den Platzhalter **samt Klammern** durch Ihren Wert ersetzen, die fertige Zeile markieren und kopieren. So sehen
+   Sie die Zeile vollständig, bevor sie läuft. Ihre Werte (Adresse, Dateinamen) stehen auf dem Notizblatt (Anhang D).
+3. **Einfügen:** im Browser-Terminal Rechtsklick → „Einfügen“ (Strg+V geht dort nicht); in der PowerShell Rechtsklick oder Strg+V.
+4. **Enter** drücken und warten, bis wieder `root@srv…:~#` bzw. `PS C:\…>` erscheint. Erst dann den nächsten Befehl.
+
+**Was die Ausgabe bedeutet**
+
+| Sie sehen | Bedeutung |
+|---|---|
+| `== … ==` | Überschrift eines Schritts (z. B. `== 4/6 Sicherung ==`) |
+| `✓ …` (grün) | in Ordnung |
+| `! …` (gelb) | Hinweis oder Warnung – lesen; meist läuft der Befehl weiter |
+| `FEHLER: …` (rot) | Abbruch. Der Text nennt den Grund und meist den nächsten Schritt; Anhang B hilft weiter |
+
+**Rückfragen** enden mit `[j/N]` oder `[J/n]`. Tippen Sie `j` (ja) oder `n` (nein) und Enter. Der **Großbuchstabe** gilt, wenn Sie
+nur Enter drücken: bei `[j/N]` also „nein“, bei `[J/n]` „ja“.
+
+**Kennwörter und Passphrasen** erscheinen beim Tippen **gar nicht** – keine Punkte, keine Sternchen, der Cursor bleibt stehen. Das ist
+richtig: einfach zu Ende tippen und Enter. Unter Windows immer **tippen**, nie einfügen (Teil 7.1).
+
+**Nicht unterbrechen:** Solange `vertretung aktualisieren`, `vertretung zurueck` oder `vertretung zurueckspielen` läuft, das Fenster
+offen lassen, den PC nicht in den Ruhezustand schicken und **nicht Strg+C** drücken. Reißt die Verbindung trotzdem ab: Konsole neu
+öffnen und `vertretung status` eingeben. Steht dort nicht „✓ Dienst läuft“, nichts weiter versuchen – `vertretung log 100` ansehen
+und Hilfe holen (Entwicklung, Issues auf GitHub; ohne Geheimnisse). Strg+C brauchen Sie nur, um `vertretung log -f` zu beenden.
+
+**Langer Text** läuft oben aus dem Fenster – mit dem Mausrad zurückrollen. **`clear`** leert den Bildschirm; immer, nachdem ein
+Geheimnis zu sehen war.
+
+**Ordner auf dem Server.** Linux kennt keine Laufwerksbuchstaben wie `C:`. Alles hängt an einem obersten Ordner, der nur `/` heißt;
+Pfade schreibt man mit `/` statt `\`. Die Konsole startet im **Heimordner** von root, `/root` – in der Zeile als `~` abgekürzt
+(`root@srv…:~#`). Die Ordner des Programms liegen **nicht** im Heimordner, sondern an festen Stellen im System. Deshalb findet man
+sie weder in `/root` noch durch Suchen. Das ist auch nicht nötig: Jeder Befehl dieser Anleitung nennt den **vollen Pfad** (er
+beginnt mit `/`) und funktioniert, egal wo Sie gerade sind.
+
+| Ordner | Inhalt | gebraucht in |
+|---|---|---|
+| `/root` (`~`) | Heimordner von root; hier landen Schlüsseldateien, die Sie mit `scp` hochladen | 9.3, 9.4 |
+| `/etc/vertretung` | die **Einstellungsdatei** `appsettings.Production.json` und kleine Dateien des Programms (Adresse, Kanal, Sicherung) | 9.7 |
+| `/var/backups/vertretung` | die Sicherungen | 9.1, 9.4 |
+| `/opt/vertretung` | das Programm selbst (die installierten Versionen) | nie – nicht von Hand ändern |
+
+Nur ansehen, was in einem Ordner liegt (ändert nichts):
+
+```bash
+ls -l /etc/vertretung
+```
+
+Die Ordner im Projekt auf GitHub (`src`, `VertretungApi`, …) sind der **Quelltext** des Programms. Für Installation und Betrieb
+brauchen Sie sie nicht – der Server lädt fertige Pakete (Teil 3).
+
 ### 9.1 Routine
 
-| Wann | Was | Wie |
+| Wann | Was | Wo | Abschnitt |
+|---|---|---|---|
+| täglich | nichts – nur auf ein **rotes Band** in der App achten | App (als Admin) | unten „Rotes Band: Sicherung fehlt“ |
+| wöchentlich | **Zustand ansehen** | App → „Betrieb“ bzw. `vertretung status` | unten |
+| monatlich | **Kopie der neuesten Sicherung** in die Schule holen | Server-Konsole und PowerShell | unten |
+| monatlich | nach einem **neuen Release** sehen | GitHub | 9.2 |
+| halbjährlich | **Volltest** mit dem privaten Schlüssel | Server-Konsole und PowerShell | 9.3 |
+| bei Bedarf | Rücksicherung, Admin-Zugang, Adresse, Einstellungsdatei | | 9.4–9.7 |
+
+**Was von selbst läuft:**
+
+- **Sicherung** jede Nacht um **01:30**; sie wird vor dem Verschlüsseln probeweise zurückgespielt und gezählt (Teil 7.3).
+  Aufbewahrt werden 30 Tage.
+- **Updates von Ubuntu, PostgreSQL und Caddy** (Betriebssystem, Datenbank, Webserver) täglich. Braucht ein Update einen Neustart, startet
+  der Server um **04:30** neu; die App ist dann kurz nicht erreichbar. `vertretung status` zeigt bis dahin „Neustart: nötig nach
+  Updates (automatisch um 04:30)“ – das ist kein Fehler.
+- Das **HTTPS-Zertifikat** erneuert sich selbst.
+- Das **Programm** dagegen aktualisiert sich **nie** von selbst (9.2).
+
+#### Wöchentlich: Zustand ansehen
+
+**In der App** (einfachster Weg): als Admin anmelden → Kontomenü → **„Betrieb“** → Karte **„Status“**. Steht oben in der Karte
+**„alles in Ordnung“**, sind Sie fertig. Sonst hat jede Zeile eine eigene Ampel:
+
+| Zeile | grün heißt | bei gelb oder rot |
 |---|---|---|
-| täglich | nichts – die App meldet Probleme | Admins sehen ein rotes Band, wenn die letzte Sicherung fehlt, fehlgeschlagen oder älter als 26 Stunden ist |
-| wöchentlich | Zustand ansehen | App → „Betrieb“ → Karte „Status“ (alles grün?) bzw. `vertretung status` |
-| monatlich | Kopie der Sicherung in die Schule | 7.5; ältere Kopien nach der Frist der Schule löschen |
-| halbjährlich | **Volltest** mit dem privaten Schlüssel | 9.3 |
-| bei einem neuen Paket | Programm-Update | 9.2 |
-| bei Bedarf | Rücksicherung, Admin-Zugang, Adresse | 9.4–9.6 |
+| Version | – (immer grau, nur zur Information) | – |
+| Letzte Sicherung | die letzte Sicherung ist höchstens 26 Stunden alt und in Ordnung | unten „Rotes Band: Sicherung fehlt“ |
+| Letzter Rücksicherungstest | der letzte Volltest ist höchstens ein halbes Jahr alt | Volltest machen (9.3) |
+| Zertifikat | noch mindestens 21 Tage gültig | erneuert sich normalerweise selbst. Bleibt es eine Woche gelb: `vertretung log caddy` und Anhang B, „https://… antwortet nicht“ |
+| Freier Speicher | mindestens 15 % frei | gelb unter 15 %, rot unter 5 % frei. Beim Anbieter einen größeren Tarif wählen oder die Entwicklung fragen |
+| Startprüfung | keine Hinweise beim letzten Start | den Hinweis lesen – er betrifft meist die Einstellungsdatei (9.7) |
 
-**Updates von Ubuntu, PostgreSQL und Caddy** laufen **automatisch**; ist ein Neustart nötig, geschieht er um **04:30**
-(`vertretung status` zeigt „Neustart: nötig …“). **Updates des Programms** dagegen nie von selbst (9.2). Das HTTPS-Zertifikat erneuert sich selbst. Die **Statusseite** zeigt das Zertifikat gelb, wenn es in weniger als 21 Tagen
-abläuft, und den Speicher gelb unter 15 % bzw. rot unter 5 % frei.
-
-### 9.2 Programm-Update
-
-Das Programm aktualisiert sich **nie von selbst** – nur mit `vertretung aktualisieren` und der Bestätigung durch den Admin. Neue
-Pakete erscheinen unter [Releases](https://github.com/schulsoftware-KI/Stundenplanprogramm/releases). Wer ein GitHub-Konto hat, kann
-sich benachrichtigen lassen (oben auf der Seite des Projekts „Watch“ → „Custom“ → „Releases“). Aktualisieren, wenn ein neues Paket
-da ist und die Statusseite grün ist:
+**In der Server-Konsole** (ausführlicher):
 
 ```bash
-vertretung aktualisieren
+vertretung status
 ```
 
-Es zeigt „Bezug: Pakete, Kanal stabil“, das installierte und das neueste Paket. Gibt es nichts Neues: „✓ Dieses Paket ist schon
-installiert – nichts zu tun.“ Sonst: Paket laden und Prüfsumme prüfen (scheitert das, bleibt alles, wie es ist) → die **neuen
-Migrationen** (Änderungen der Datenbank) → „Weiter? [j/N]“ → `j` → **Sicherung** → anhalten → umstellen → starten → prüfen.
-Erwartet: „✓ Update fertig: …“ – meist nach weniger als einer Minute. **Enter** (ohne `j`) bricht ab: „Abgebrochen – nichts
-geändert“; das geladene Paket bleibt für einen späteren Versuch. Startet die neue Version nicht, geht das Skript **selbst** zurück; hat das Update schon die
-Datenbank geändert, fragt es, ob die Sicherung von eben zurückgespielt wird – **Ja** (empfohlen).
+| Zeile | so soll sie aussehen |
+|---|---|
+| `✓ Dienst läuft (seit …)` | Steht dort „Dienst läuft nicht“: `vertretung log 50` und Anhang B |
+| `Version:` und `Bezug:` | installiertes Paket, `Kanal stabil` |
+| `Betriebsart:` | `Echtbetrieb` (bzw. vor Teil 8 `Probebetrieb`); im Echtbetrieb darunter `Umstellung: echte Daten freigegeben am …` |
+| `✓ Lebenszeichen (lokal): ok` und `✓ https://…: ok` | die App antwortet auf dem Server und von außen |
+| `Zertifikat:` | `gültig bis …` |
+| `Sicherung:` | `age – öffentlicher Schlüssel age1…` (nach Teil 7.4) |
+| `Letzte:` | `zuletzt <heute bzw. gestern> 01:30 – in Ordnung (…)` – **ohne** gelbes `!` davor |
+| `Volltest:` | `zuletzt … – in Ordnung` – ohne „älter als ein halbes Jahr“ |
+| `Platz:` | genug frei (z. B. `38G frei von 48G`) |
+| `Neustart:` | erscheint nur, wenn einer um 04:30 ansteht – kein Fehler |
+| `Firewall:` | `Status: active` |
 
-Ein bestimmtes Paket statt des neuesten: `vertretung aktualisieren v1.2.0`.
+#### Monatlich: Kopie der neuesten Sicherung holen
 
-**Kanal:** Schulen folgen dem Kanal „stabil“ (nur freigegebene Releases). Ein Testserver, der mit einem Vorab-Release eingerichtet
-wurde, folgt „vorab“. Anzeigen bzw. wechseln: `vertretung kanal` bzw. `vertretung kanal stabil`.
+Die Sicherungen liegen auf dem gemieteten Server. Fällt er aus, sind sie mit ihm weg – deshalb holen Sie **mindestens einmal im
+Monat** eine Kopie in die Schule (Punkt 4 der Checkliste, „Kopie außerhalb“). Ohne den privaten Schlüssel kann niemand die Kopie
+öffnen.
 
-Danach in der App zweimal Strg+F5 (neue Version laden), das Desktop-Programm neu herunterladen (5.0) und dort „Verbindung testen“.
-
-**Eine Version zurück:**
-
-```bash
-vertretung zurueck
-```
-
-Kennt die vorige Version eine Änderung der Datenbank nicht, geht das nur mit der Sicherung von vor dem Update – alles seitdem
-Eingetragene geht dann verloren (Rückfrage).
-
-### 9.3 Volltest (halbjährlich)
-
-Der Volltest beweist, dass Schlüssel und Kennwort die Sicherungen wirklich öffnen.
-
-> **Welches Kennwort wann?** `ssh` und `scp` fragen nach der **Passphrase des SSH-Schlüssels** (7.1). `vertretung pruefen` und
-> `vertretung zurueckspielen` fragen – auf Englisch, „Enter passphrase for identity file …“ – nach dem **Kennwort des
-> Sicherungsschlüssels** (7.4). Die Passphrase der Sicherung aus der Installation tippt man hier nie. Ein falsches Kennwort ist
-> harmlos: „Nichts geändert“; die englischen Zeilen von age gehören dazu.
-
-Schlüsseldatei vom USB-Stick auf den Server legen – **am PC in der PowerShell**, nicht in der Server-Konsole. Der Dateiname enthält
-Datum **und** Uhrzeit; so lässt er sich ablesen:
-
-```powershell
-Get-ChildItem C:\Vertretung\Sicherung\sicherungsschluessel_*.age
-```
-
-Dann (beide Platzhalter ersetzen, z. B. `sicherungsschluessel_2026-12-04_203537.age`):
-
-```powershell
-scp C:\Vertretung\Sicherung\sicherungsschluessel_<datum_uhrzeit>.age root@<adresse>:/root/
-```
-
-In der Server-Konsole (prüft die neueste age-Sicherung):
-
-```bash
-vertretung pruefen --schluessel /root/sicherungsschluessel_<datum_uhrzeit>.age
-```
-
-Kennwort tippen → „✓ Volltest in Ordnung – vermerkt (Seite „Betrieb“, Punkt 3).“ Am Ende: „Schlüsseldatei … jetzt hier löschen
-(shred)? [J/n]“ → **Enter** löscht sie. Der Schlüssel gehört nicht auf den Server.
-
-### 9.4 Rücksicherung
-
-Wenn Daten versehentlich gelöscht oder verfälscht wurden. **Alles, was seit der Sicherung eingetragen wurde, geht verloren** – vorher
-mit der Schulleitung abstimmen.
-
-Liste:
+**Schritt 1 – Dateinamen ablesen** (Server-Konsole):
 
 ```bash
 vertretung zurueckspielen
 ```
 
-Schlüssel wie in 9.3 nach `/root/` legen, dann (Datei aus der Liste):
+Ohne Dateiangabe zeigt der Befehl nur die Liste und ändert nichts. Die **oberste** Zeile ist die neueste Sicherung, z. B.
+`vertretung_2026-12-06_013002.dump.age  (1.2M)` – gelesen: 6.12.2026, 01:30 Uhr, 1,2 MB. Sie brauchen eine Datei mit der Endung
+**`.dump.age`**. Den Namen markieren und kopieren (Browser-Terminal: Rechtsklick → „Kopieren“; PowerShell: markieren, dann Rechtsklick).
+
+**Schritt 2 – Kopieren** (zweites, normales PowerShell-Fenster am PC; `<adresse>` und `<datei>` ersetzen, wie in 9.0 beschrieben):
+
+```powershell
+scp root@<adresse>:/var/backups/vertretung/<datei> C:\Vertretung\Sicherung\
+```
+
+`scp` fragt nach der **Passphrase Ihres SSH-Schlüssels** (tippen) und zeigt beim Kopieren eine Zeile mit `100%`.
+
+**Schritt 3 – Prüfen** (PowerShell):
+
+```powershell
+Get-ChildItem C:\Vertretung\Sicherung\vertretung_*.dump.age
+```
+
+Die neue Datei steht in der Liste; ihre Größe (Spalte „Length“, in Bytes) passt ungefähr zur Angabe in Schritt 1.
+
+**Schritt 4 – Ablegen:** die Datei an den Ort, den die Schule festgelegt hat (Notizblatt, „Ordner für Kopien der Sicherung“). Ältere
+Kopien nach der Frist des Löschkonzepts im Explorer löschen.
+
+#### Rotes Band: Sicherung fehlt
+
+Admins sehen in der App ein **rotes Band**, wenn die letzte Sicherung fehlt, fehlgeschlagen oder älter als 26 Stunden ist.
+
+1. Server-Konsole: `vertretung status` – was steht bei `Letzte:` und `Platz:`?
+2. Die Meldungen der letzten Sicherung ansehen:
+
+   ```bash
+   vertretung log sicherung
+   ```
+
+3. Von Hand sichern – endet die Ausgabe ohne `FEHLER`, ist die Sicherung da:
+
+   ```bash
+   vertretung sicherung
+   ```
+
+4. `vertretung status` noch einmal; das Band in der App verschwindet nach dem Neuladen der Seite.
+5. Scheitert die Sicherung weiter: Ist der Platz knapp, beim Anbieter einen größeren Tarif wählen. Sonst die Meldung aus Schritt 2
+   (ohne Geheimnisse) an die Entwicklung schicken.
+
+### 9.2 Programm-Update
+
+Das Programm aktualisiert sich **nie von selbst** – nur, wenn Sie `vertretung aktualisieren` eingeben und bestätigen. Ob es ein
+neues Paket gibt, sehen Sie unter [Releases](https://github.com/schulsoftware-KI/Stundenplanprogramm/releases): oben steht das neueste,
+gekennzeichnet mit „Latest“. Wer ein GitHub-Konto hat, kann sich benachrichtigen lassen (oben auf der Seite des Projekts „Watch“ →
+„Custom“ → „Releases“).
+
+**Vorbereiten (5 Minuten)**
+
+1. **Beschreibung des Releases lesen.** Steht dort etwas, das vorher zu tun ist, das zuerst erledigen.
+2. **Zeitpunkt wählen**, an dem niemand Vertretungen veröffentlicht oder das Klassenbuch füllt (z. B. nachmittags). Die App ist beim
+   Umstellen meist weniger als eine Minute nicht erreichbar.
+3. **Zustand prüfen** (9.1): Die Karte „Status“ zeigt „alles in Ordnung“, vor allem die letzte Sicherung.
+
+**Update auf dem Server**
+
+Server-Konsole öffnen (9.0), dann:
+
+```bash
+vertretung aktualisieren
+```
+
+Sie sehen nacheinander:
+
+| Schritt | Was erscheint | Was Sie tun |
+|---|---|---|
+| `== 1/6 Stand holen ==` | `Bezug: Pakete, Kanal stabil`, `Jetzt:` (installiert) und `Neu:` (neuestes Paket) | nichts. Steht dort `✓ Dieses Paket ist schon installiert – nichts zu tun.`, sind Sie fertig |
+| `== 2/6 Paket laden und prüfen ==` | `Lade vertretung-server-v….tar.gz …` und `✓ Prüfsumme in Ordnung (…)` | warten |
+| `== 3/6 Änderungen ==` | `Neue Migration(en): …` (das Update ändert den Aufbau der Datenbank) oder `Keine neuen Migrationen.`, dann `Weiter? [j/N]` | **`j`** und Enter |
+| `== 4/6 Sicherung ==` | eine Sicherung des jetzigen Stands (`…_vor-update-…`) | warten |
+| `== 5/6 Umstellen und starten ==` | `Warte auf die API (bis zu 2 Minuten) …`, `✓ Die API läuft und antwortet (lokal).`, `✓ Über https://… erreichbar.` | warten |
+| `== 6/6 Aufräumen ==` | **`✓ Update fertig: …`** | fertig |
+
+Zur Kontrolle:
+
+```bash
+vertretung status
+```
+
+`Version:` zeigt das neue Paket. Paket und Datum aufs Notizblatt.
+
+**Wenn etwas anders kommt**
+
+| Meldung | Bedeutung, was tun |
+|---|---|
+| `Abgebrochen – nichts geändert (das geladene Paket bleibt für einen späteren Versuch).` | Sie haben bei `Weiter?` nur Enter gedrückt. Später noch einmal `vertretung aktualisieren` |
+| `FEHLER: Kein Paket gefunden …` bzw. `… ließ sich nicht laden bzw. prüfen – die laufende Version bleibt unverändert.` | Internet bzw. GitHub nicht erreichbar oder der Download war unvollständig. Es wurde nichts geändert – später noch einmal |
+| `! Zurück auf …` | Die neue Version ist nicht richtig gestartet; das Skript geht **von selbst** zur alten zurück. Fragt es `Datenbank aus der Sicherung von eben zurückspielen (…)? Empfohlen. [J/n]`: **Enter** (= ja). Am Ende `✓ Die alte Version läuft wieder.` und `FEHLER: Das Update auf … ist fehlgeschlagen; es läuft wieder …` – die App läuft dann wie vorher. Der Entwicklung melden (mit dem Auszug aus `vertretung log 100`, ohne Geheimnisse) und nicht erneut aktualisieren, bis sie antwortet |
+
+**Nach dem Update**
+
+1. **App:** als Admin die Seite zweimal neu laden (Strg+F5). Alle anderen bekommen die neue Version beim nächsten Öffnen bzw. Neuladen
+   der App; sieht eine Seite alt aus, zweimal neu laden.
+2. **Desktop-Programm** auf dem Verwaltungsrechner: [`Stundenplan-Desktop.zip`](https://github.com/schulsoftware-KI/Stundenplanprogramm/releases/latest/download/Stundenplan-Desktop.zip)
+   neu herunterladen und in **denselben Ordner** entpacken wie bisher (z. B. `C:\Stundenplan\Desktop`; Rechtsklick → „Alle
+   extrahieren…“ → Ordner wählen → „Dateien ersetzen“). Die Plandateien liegen woanders und bleiben unberührt. Desktop starten →
+   „24. Vertretungseditor“ → „Server verbinden…“ → **„Verbindung testen“** → vier Zeilen ohne Fehler → OK.
+
+**Eine Version zurück**
+
+Funktioniert nach einem Update etwas Wichtiges nicht mehr, geht es auf die vorige Version zurück (Server-Konsole):
+
+```bash
+vertretung zurueck
+```
+
+Es zeigt `Jetzt:` und `Zurück:` und dann einen von zwei Fällen:
+
+- `Die Datenbank passt auch zur vorigen Version … – sie bleibt, wie sie ist.` → `Auf die vorige Version gehen? [j/N]` → `j`. Es geht
+  nichts verloren.
+- `Zurück geht es nur zusammen mit der Sicherung von vor dem Update: …` → Warnung „Alles, was seit dieser Sicherung eingetragen wurde,
+  geht verloren …“ → `Datenbank zurückspielen und auf die vorige Version gehen? [j/N]`. Nur mit `j` antworten, wenn das vertretbar ist
+  (mit der Schulleitung abstimmen); danach wie in 9.4, Schritt 5, nachveröffentlichen.
+
+Erwartet: `✓ Zurück auf …`. Das passende ältere Desktop-Programm steht auf der
+[Releases-Seite](https://github.com/schulsoftware-KI/Stundenplanprogramm/releases) beim jeweiligen Release unter „Assets“. Danach
+**nicht** `vertretung aktualisieren` eingeben, bis die Entwicklung einen Fehler behoben hat – das Update holte sonst wieder dasselbe
+Paket.
+
+**Ein bestimmtes Paket** statt des neuesten: `vertretung aktualisieren v1.2.0` (Name aus der Releases-Seite).
+
+**Kanal:** Schulen folgen dem Kanal „stabil“ (nur freigegebene Releases). Ein Testserver, der mit einem Vorab-Release eingerichtet
+wurde, folgt „vorab“. Anzeigen bzw. wechseln: `vertretung kanal` bzw. `vertretung kanal stabil`.
+
+### 9.3 Volltest (halbjährlich)
+
+Der Volltest beweist, dass Sicherungsschlüssel **und** sein Kennwort die Sicherungen wirklich öffnen. Ohne ihn wissen Sie das erst im
+Ernstfall. Die Karte „Status“ wird gelb, wenn der letzte Volltest älter als ein halbes Jahr ist.
+
+**Sie brauchen:** einen der zwei USB-Sticks mit dem Sicherungsschlüssel (Teil 7.4), das Kennwort des Sicherungsschlüssels, den PC
+mit SSH (Teil 7.1), etwa 15 Minuten.
+
+> **Welches Kennwort wann?** `ssh` und `scp` fragen nach der **Passphrase des SSH-Schlüssels** (7.1). `vertretung pruefen` und
+> `vertretung zurueckspielen` fragen – auf Englisch, „Enter passphrase for identity file …“ – nach dem **Kennwort des
+> Sicherungsschlüssels** (7.4). Die Passphrase der Sicherung aus der Installation brauchen Sie hier nie. Ein falsches Kennwort
+> richtet keinen Schaden an: „Nichts geändert“.
+
+**Schritt 1 – Schlüsseldatei finden** (PowerShell am PC). USB-Stick einstecken; im Explorer unter „Dieser PC“ steht sein
+Laufwerksbuchstabe, z. B. `E:`. Dann (`E:` ggf. ersetzen):
+
+```powershell
+Get-ChildItem E:\sicherungsschluessel_*.age
+```
+
+Es erscheint eine Datei wie `sicherungsschluessel_2026-12-04_203537.age` – der Teil nach `sicherungsschluessel_` ist Datum und
+Uhrzeit ihrer Erzeugung, in dieser Anleitung `<datum_uhrzeit>`.
+
+**Schritt 2 – auf den Server kopieren** (dasselbe PowerShell-Fenster; `E:`, `<datum_uhrzeit>` und `<adresse>` ersetzen):
+
+```powershell
+scp E:\sicherungsschluessel_<datum_uhrzeit>.age root@<adresse>:/root/
+```
+
+Passphrase des SSH-Schlüssels tippen → Zeile mit `100%`.
+
+**Schritt 3 – Volltest** (Server-Konsole). Den genauen Namen zeigt:
+
+```bash
+ls /root/sicherungsschluessel_*
+```
+
+Dann (Namen einsetzen):
+
+```bash
+vertretung pruefen --schluessel /root/sicherungsschluessel_<datum_uhrzeit>.age
+```
+
+Sie sehen `== Volltest mit dem privaten Schlüssel ==`, `Sicherung: vertretung_….dump.age` (die neueste) und `Entschlüsseln mit … –
+age fragt nach dem Kennwort des Schlüssels (Eingabe unsichtbar):`, darunter die englische Zeile von age. **Kennwort tippen** (es
+erscheint nichts) → Enter. Nach einigen Sekunden:
+
+- `✓ Entschlüsselt (…) – liegt nur bis zum Ende dieses Befehls hier.`
+- einige Zeilen des Tests
+- **`✓ Volltest in Ordnung – vermerkt (Seite „Betrieb“, Punkt 3).`**
+
+**Schritt 4 – Schlüssel vom Server löschen.** Frage `Schlüsseldatei … jetzt hier löschen (shred)? Sie gehört offline in die Schule.
+[J/n]` → **Enter** → `✓ Schlüsseldatei gelöscht.`
+
+**Schritt 5 – Kontrolle:** App → „Betrieb“ → Karte „Status“: „Letzter Rücksicherungstest“ grün mit dem heutigen Datum. USB-Stick
+zurück an seinen Ort.
+
+**Kennwort falsch?** `FEHLER: Entschlüsseln fehlgeschlagen – Kennwort falsch, oder der Schlüssel gehört nicht zu dieser Sicherung.
+Nichts geändert.` Die Schlüsseldatei bleibt dabei auf dem Server – den Befehl aus Schritt 3 einfach noch einmal eingeben und das
+Kennwort sorgfältig **tippen**. Klappt es auch mit der Datei vom zweiten USB-Stick nicht, ist das ein Ernstfall: Ohne passendes
+Kennwort lässt sich keine Sicherung öffnen. Dann sofort einen neuen Sicherungsschlüssel erzeugen (7.4) und die Datei vom Server
+löschen:
+
+```bash
+shred -u /root/sicherungsschluessel_<datum_uhrzeit>.age
+```
+
+### 9.4 Rücksicherung
+
+Eine Rücksicherung setzt die **ganze Datenbank** auf den Stand einer Sicherung zurück – z. B. wenn Daten versehentlich gelöscht oder
+verfälscht wurden. **Alles, was seitdem eingetragen wurde, geht verloren** (Klassenbuch, Fehlzeiten, Konten, Passwortänderungen,
+Vertretungen, SchILD-Importe). Vorher mit der Schulleitung abstimmen und den Kolleg:innen Bescheid geben, dass sie während der
+Rücksicherung nichts eintragen.
+
+**Schritt 1 – Sicherung auswählen** (Server-Konsole):
+
+```bash
+vertretung zurueckspielen
+```
+
+Die Liste zeigt die neuesten 20 Sicherungen, die neueste oben. Am Namen erkennen Sie, wann und wobei eine Sicherung entstand:
+
+| Dateiname (Beispiel) | entstanden | zurückspielen |
+|---|---|---|
+| `vertretung_2026-12-06_013002.dump.age` | jede Nacht um 01:30 (6.12.2026, 01:30 Uhr) bzw. mit `vertretung sicherung` | **mit** Sicherungsschlüssel (Schritt 2) |
+| `vertretung_…_vor-update-<commit>.dump.gpg` | vor einem Update (bleibt 7 Tage) | ohne Schlüssel |
+| `vertretung_…_vor-rueckspielen.dump.gpg` | vor einer Rücksicherung – der Weg zurück | ohne Schlüssel |
+| `vertretung_…_vor-echtbetrieb.dump.gpg`, `…_vor-probebetrieb…`, `…_vor-zurueck-…` | vor einer Umstellung (8.1) bzw. vor `vertretung zurueck` | ohne Schlüssel |
+
+Wählen Sie die **letzte Sicherung vor** dem Fehler. Ihren Namen kopieren (Browser-Terminal: Rechtsklick → „Kopieren“).
+
+**Schritt 2 – nur bei `.dump.age`: Sicherungsschlüssel auf den Server** – wie in 9.3, Schritte 1 und 2.
+
+**Schritt 3 – zurückspielen** (Server-Konsole; `<datei>` und `<datum_uhrzeit>` ersetzen). Für eine `.dump.age`-Sicherung:
 
 ```bash
 vertretung zurueckspielen <datei> --schluessel /root/sicherungsschluessel_<datum_uhrzeit>.age
 ```
 
-Ablauf: Rückfrage „Zurückspielen?“ `[j/N]` → Kennwort (falsch = nichts geändert) → Sicherung des jetzigen Stands
-(`…_vor-rueckspielen.dump.gpg` – der Weg zurück, falls die falsche Sicherung gewählt war) → App anhalten, Sicherung in eine neue
-Datenbank spielen, prüfen, erst dann tauschen → „✓ Die Datenbank ist auf dem Stand von …“ → Löschfrage für die Schlüsseldatei. Folgt
-gleich ein Volltest (9.3), hier `n` – sonst muss der Schlüssel erneut hochgeladen werden. Bleibt die Datei liegen, später löschen
-mit `shred -u /root/sicherungsschluessel_<datum_uhrzeit>.age`. Rückweg-Sicherungen (`…_vor-update-…`, gpg) gehen ohne `--schluessel`.
+Für eine `.dump.gpg`-Sicherung (ohne Schlüssel):
+
+```bash
+vertretung zurueckspielen <datei>
+```
+
+Ablauf:
+
+1. `== Datenbank zurückspielen ==`, `Sicherung: …` und die Warnung `Die API wird kurz angehalten; alles, was seit dieser Sicherung
+   eingetragen wurde, geht verloren (der jetzige Stand wird vorher gesichert).`
+2. `Zurückspielen? [j/N]` → **`j`**.
+3. Nur bei age: Kennwort des Sicherungsschlüssels **tippen** (falsch = „Nichts geändert“).
+4. Das Programm sichert den jetzigen Stand (`…_vor-rueckspielen.dump.gpg`), hält die App an, spielt die Sicherung in eine neue
+   Datenbank, prüft sie und tauscht erst dann. `Warte auf die API (bis zu 2 Minuten) …`, `✓ Die API läuft und antwortet (lokal).`
+5. **`✓ Die Datenbank ist auf dem Stand von <datei>.`**
+6. Nur bei age: Frage `Schlüsseldatei … jetzt hier löschen (shred)? … [J/n]` → **Enter**.
+
+**Schritt 4 – Kontrolle:** in der App nachsehen, ob der Fehler behoben ist und die Daten auf dem erwarteten Stand sind.
+
+**Schritt 5 – Nachtragen, was fehlt.** Der Verwaltungsrechner hat seine Daten noch:
+
+- **Vertretungen** seit der Sicherung: im Vertretungseditor die betroffenen Tage noch einmal „Online veröffentlichen“ (bzw.
+  „Zeitraum veröffentlichen…“).
+- **Grundplan** oder **Kalender** nach der Sicherung geändert: „Grundplan veröffentlichen…“ noch einmal.
+- **SchILD-Import** nach der Sicherung: noch einmal importieren (8.7, Schritt 3).
+- Neue **Konten** und geänderte **Passwörter** seit der Sicherung gibt es nicht mehr – die Betroffenen informieren.
+- **Klassenbuch** und **Fehlzeiten** seit der Sicherung tragen die Lehrkräfte neu ein.
+
+**Falsche Sicherung erwischt?** Zurück zum Stand von vor der Rücksicherung – mit der Datei `…_vor-rueckspielen.dump.gpg` aus der
+Liste (Schritt 1), ohne Schlüssel:
+
+```bash
+vertretung zurueckspielen <datei>
+```
 
 ### 9.5 Admin-Zugang verloren
 
-Passwort vergessen oder Handy mit dem zweiten Faktor weg:
+Passwort vergessen, Konto gesperrt oder das Handy mit dem zweiten Faktor verloren?
+
+**Gibt es noch einen zweiten Admin**, der sich anmelden kann, hilft er in der App: Kontomenü → „Konten verwalten“ → das Konto →
+„Passwort zurücksetzen“ bzw. „Zweiten Faktor zurücksetzen“. Sonst über die Server-Konsole – sie funktioniert immer, auch ohne App:
 
 ```bash
 vertretung admin-anlegen admin
 ```
 
-Setzt für das Konto `admin` ein neues Startpasswort, entsperrt es und setzt den zweiten Faktor zurück. Mit einem anderen Namen
-gilt das für dieses Admin-Konto bzw. legt ein neues an (Konten anderer Rollen ändert der Befehl nicht). Danach wie in Teil 4. Hat
-noch ein zweiter Admin Zugang, kann er das Passwort und den zweiten Faktor auch in der App zurücksetzen.
+`admin` ist der Name des Kontos; für ein anderes Admin-Konto dessen Namen einsetzen (die Namen stehen auf dem Notizblatt). Erwartet:
+
+- `Admin-Konto „admin“: Passwort zurückgesetzt, …, alle Anmeldungen beendet.` (je nach Fall mit „Konto entsperrt“ und „zweiter Faktor
+  zurückgesetzt“)
+- `Startpasswort (wird nur jetzt angezeigt): …` → aufschreiben
+- `Bei der ersten Anmeldung muss ein eigenes Passwort festgelegt werden – im Echtbetrieb danach auch der zweite Faktor
+  (Authenticator-App).`
+
+Danach den Bildschirm leeren:
+
+```bash
+clear
+```
+
+Dann wie in Teil 4 anmelden: Startpasswort → eigenes Passwort → zweiten Faktor neu einrichten → **neue Wiederherstellungscodes** an den
+Ort für Geheimnisse. Den alten Eintrag in der Authenticator-App können Sie löschen.
+
+- Gibt es den Namen noch nicht, **legt der Befehl ein neues Admin-Konto an** (`Admin-Konto „…“ angelegt.`) – auf Tippfehler achten.
+- Konten anderer Rollen ändert der Befehl nicht: `Das Konto „…“ ist kein Admin-Konto und wird hier nicht verändert.` – diese setzt
+  ein Admin in der App zurück.
+- Ist „Admin nur aus dem Schulnetz“ eingeschaltet (9.7), hilft ein neues Passwort von außerhalb nicht: im Schulnetz anmelden.
 
 ### 9.6 Andere Adresse
 
-Neue Domain bzw. neuer DNS-Eintrag:
+Zum Beispiel, wenn die Schule vom Namen des Anbieters (`srv….hstgr.cloud`) auf einen eigenen Namen (`klassenbuch.meine-schule.de`)
+wechselt. **Ab der Umstellung funktioniert nur noch die neue Adresse** – Lesezeichen und die auf Handys installierte App müssen
+alle neu anlegen. Deshalb rechtzeitig ankündigen.
+
+**Schritt 1 – DNS-Eintrag anlegen lassen.** Wer die Domain der Schule verwaltet (meist der Schulträger), legt für den neuen Namen einen
+**A-Eintrag** auf die IPv4-Adresse des Servers an (Notizblatt; Teil 1.2). Einen AAAA-Eintrag (IPv6) für diesen Namen gibt es entweder
+nicht, oder er zeigt auf die IPv6-Adresse dieses Servers.
+
+**Schritt 2 – warten, bis der Eintrag wirkt** (Minuten bis Stunden). Prüfen in der PowerShell am PC (`<neuer-name>` ersetzen):
+
+```powershell
+Resolve-DnsName <neuer-name>
+```
+
+In der Spalte „IPAddress“ muss die IPv4-Adresse des Servers stehen. Meldet der Befehl einen Fehler oder eine andere Adresse: später
+noch einmal.
+
+**Schritt 3 – umstellen** (Server-Konsole):
 
 ```bash
 vertretung adresse <neuer-name>
 ```
 
-Prüft den DNS-Eintrag, stellt HTTPS und die erlaubte Adresse um und holt ein Zertifikat. Danach im Desktop die Adresse der
-Verbindung ändern und „Verbindung testen“.
+Erwartet: `== Adresse ändern ==`, `✓ <neuer-name> zeigt auf diesen Server (…).`, `✓ AllowedHosts: <neuer-name>;localhost`, die API
+startet neu, der Server holt das Zertifikat, am Ende **`✓ Fertig: https://<neuer-name>`**. Kommt stattdessen `! … zeigt (noch) nicht
+auf diesen Server` und `Trotzdem nehmen? [j/N]`: **Enter** (= nein) und später noch einmal – sonst bekommt der Server kein
+Zertifikat. Let's Encrypt stellt für denselben Namen höchstens fünf Zertifikate in sieben Tagen aus; deshalb nicht ständig neu versuchen.
+
+**Schritt 4 – prüfen:** im Browser `https://<neuer-name>` öffnen – Schloss-Symbol, Anmeldeseite der App.
+
+**Schritt 5 – Desktop umstellen:** Vertretungseditor → „Server verbinden…“ → links die Verbindung wählen → rechts **„Adresse:“**
+`https://<neuer-name>` → „Verbindung testen“ (vier Zeilen ohne Fehler) → „Diese Verbindung benutzen“ → OK. Der Push-Schlüssel bleibt
+derselbe.
+
+**Schritt 6 – Bescheid geben** (neue Adresse für alle) und das Notizblatt ändern.
 
 ### 9.7 Einstellungsdatei
 
-Was vor dem Start feststehen muss (Datenbank, Schlüssel, Adresse, Schuladressen für die Adressbeschränkung …), steht in
-`/etc/vertretung/appsettings.Production.json`; alles andere (Name der Schule, Fristen …) in der App unter „Einstellungen“. Die Datei
-nur ändern, wenn eine Anleitung es sagt – danach `vertretung neustart` (meldet Tippfehler). Die Betriebsart **nur** mit
-`vertretung echtbetrieb` bzw. `vertretung probebetrieb` umstellen.
+**Was sie ist.** Fast alles stellen Sie in der **App** ein (Kontomenü → „Einstellungen“: Name der Schule, Fristen, Elternzugang …).
+Nur was schon **beim Start** des Programms feststehen muss, steht in einer Datei auf dem Server:
+
+```
+/etc/vertretung/appsettings.Production.json
+```
+
+Sie liegt im Systemordner des Servers `/etc/vertretung` – **nicht** in Ihrem Heimordner `/root`, in dem die Konsole startet (siehe 9.0). Suchen
+müssen Sie sie nicht: Die Befehle unten nennen den vollen Pfad.
+
+**Wie sie entsteht.** Die Datei gibt es nicht zum Herunterladen, und sie steht nicht im Projekt auf GitHub. Das
+Installationsskript schreibt sie **einmal** bei der Installation, im Schritt `9/15 Einstellungen und Schlüssel` (Teil 3.3) – zu
+erkennen an der Zeile `✓ Einstellungsdatei mit neuen Schlüsseln (Jwt:Key 64, Api:PushKey 48 Zeichen), Probebetrieb an`. Dabei erzeugt
+es die Schlüssel und das Datenbankpasswort per Zufall, trägt die Adresse aus Schritt `3/15 Adresse` ein und stellt den Probebetrieb
+ein. Deshalb hat jeder Server eigene Schlüssel. Die Datei gehört root; das Programm darf sie nur lesen (Zugriffsrechte `640`,
+Eigentümer `root:vertretung`). Läuft `bash installieren.sh` ein zweites Mal, bleibt die vorhandene Datei erhalten (`✓
+Einstellungsdatei: vorhanden (…)`) – keine neuen Schlüssel.
+
+**Ob und wie sie sich ändert:**
+
+| Wer bzw. was | ändert | wann |
+|---|---|---|
+| die App, auch Admins | **nichts** – die App kann die Datei nicht schreiben | nie (Schulwerte stehen in der Datenbank, Kontomenü → „Einstellungen“) |
+| `vertretung aktualisieren`, `vertretung zurueck` | **nichts** – Updates lassen die Datei, wie sie ist | – |
+| `vertretung echtbetrieb` bzw. `vertretung probebetrieb` | `Betrieb` → `Probebetrieb` (`false` bzw. `true`) | bei der Umstellung (Teil 8.1) |
+| `vertretung adresse <name>` | `AllowedHosts` | beim Wechsel der Adresse (9.6) |
+| `bash installieren.sh` (zweiter Lauf) | nur Fehlendes, z. B. `Betrieb` → `Sicherungsordner` | selten |
+| **Sie selbst** mit dem Editor `nano` | z. B. den Abschnitt `Zugriff` | nur, wenn eine Anleitung es sagt – Beispiel unten |
+
+Die Befehle ändern nur den einen Wert und lassen alles andere stehen; dabei schreiben sie die Datei neu im üblichen Format (zwei
+Leerzeichen Einzug) – Ihre eigenen Werte bleiben. Jede Änderung wirkt erst nach einem **Neustart** des Programms: Die Befehle starten
+es selbst neu; nach einer Änderung von Hand geben Sie `vertretung neustart` ein (Schritt 7 unten). Ein Fehler in der Datei verhindert
+den Start, deshalb gibt es vor jeder Änderung von Hand eine Sicherheitskopie (Schritt 2) und eine Prüfung der Schreibweise
+(Schritt 6).
+
+**Wann Sie sie überhaupt brauchen.** Im Alltag nie. Eine Schule ändert darin praktisch nur die **Zugriffsbeschränkung auf das
+Schulnetz** (Beispiel unten) – oder etwas, wozu eine Anleitung bzw. die Entwicklung ausdrücklich rät. Was in den Abschnitten der
+Datei steht:
+
+| Abschnitt | Inhalt | ändern? |
+|---|---|---|
+| `Database`, `ConnectionStrings` | Verbindung zur Datenbank mit ihrem Passwort | **nein** |
+| `Api` → `PushKey` | Push-Schlüssel des Desktops (Teil 5.2) | **nein** – der Desktop passte dann nicht mehr |
+| `Jwt` → `Key` | Schlüssel für die Anmeldungen in der App | **nein** |
+| `Betrieb` | u. a. `Probebetrieb`, `Zeitzone`, `HttpsErzwingen`, `Sicherungsordner` | **nein** – die Betriebsart nur mit `vertretung echtbetrieb` bzw. `vertretung probebetrieb` (Teil 8.1) |
+| `Proxy`, `Cors`, `Logging` | Technik (Webserver, Protokoll) | nein |
+| `AllowedHosts` | die Adresse des Servers | nur mit `vertretung adresse` (9.6) |
+| **`Zugriff`** | **Schuladressen** und die Schalter **„Desktop nur aus dem Schulnetz“** und **„Admin nur aus dem Schulnetz“** | **ja** – nach Absprache mit der bzw. dem DSB |
+
+> Die Datei enthält **Geheimnisse** (Push-Schlüssel, Schlüssel der Anmeldung, Datenbankpasswort). Solange sie auf dem Bildschirm
+> steht: kein Foto, kein Screenshot, nichts davon in einen Chat. Die nächtliche Sicherung enthält die Datei **nicht** –
+> Änderungen von Hand deshalb auf dem Notizblatt festhalten.
+
+**Ansehen, ohne die Geheimnisse zu zeigen.** Die Werte des Abschnitts `Zugriff` zeigt die App: Kontomenü → „Einstellungen“ → ganz
+unten die Karte **„Zugriff (Einstellungsdatei des Servers)“** (nur zum Lesen). In der Server-Konsole zeigt dieser Befehl nur diesen
+Abschnitt:
+
+```bash
+grep -A 4 '"Zugriff"' /etc/vertretung/appsettings.Production.json
+```
+
+Nach der Installation steht dort:
+
+```json
+  "Zugriff": {
+    "Schuladressen": [],
+    "DesktopNurSchule": false,
+    "AdminNurSchule": false
+  },
+```
+
+#### Beispiel: Zugriff nur aus dem Schulnetz
+
+Was die drei Einträge bewirken:
+
+- **`Schuladressen`** – die öffentlichen Internetadressen des Schulnetzes. Allein sperren sie niemanden aus; sie kennzeichnen nur
+  Anmeldungen aus der Schule (Anmeldeprotokoll „Schulnetz“) und nehmen die Schule von der Bremse für Anfragen ohne Anmeldung aus.
+- **`DesktopNurSchule`** auf `true` – das Desktop-Programm kann **nur noch aus dem Schulnetz** veröffentlichen und SchILD-Daten senden.
+  Von zu Hause meldet es „Adresse nicht freigegeben“.
+- **`AdminNurSchule`** auf `true` – Admin-Konten lassen sich **nur noch im Schulnetz** benutzen. Von außen meldet die App „Admin-Konten
+  sind nur aus dem Schulnetz nutzbar …“.
+
+> **Nur mit einer festen Adresse des Schulnetzes.** Ändert sie sich (z. B. bei einem neuen Anschluss), kommen Desktop bzw. Admins
+> nicht mehr herein, bis die Datei angepasst ist. Die Server-Konsole betrifft das nie – über sie können Sie die Beschränkung jederzeit
+> wieder ausschalten (Schritt 9).
+
+**Schritt 1 – Adresse der Schule herausfinden.** Fragen Sie den Schulträger bzw. IT-Dienstleister nach der **festen öffentlichen
+IPv4-Adresse** des Schul- bzw. Verwaltungsnetzes und – falls das Netz IPv6 nutzt – nach seinem **IPv6-Netz** (z. B.
+`2001:db8:1234::/48`). Zur Kontrolle: Öffnen Sie die App an einem Rechner **im Schulnetz** → Einstellungen → Karte „Zugriff
+(Einstellungsdatei des Servers)“ → Zeile **„Dieses Gerät“**: Dort steht die Adresse, mit der der Server diesen Rechner sieht. Steht dort
+eine lange Adresse mit Doppelpunkten (IPv6), brauchen Sie das IPv6-Netz zusätzlich.
+
+So schreibt man die Adressen: eine einzelne Adresse wie `203.0.113.10`; ein ganzes Netz mit Schrägstrich wie `203.0.113.0/24` bzw.
+`2001:db8:1234::/48`. (Die Adressen hier sind Beispiele – setzen Sie Ihre ein.)
+
+**Schritt 2 – Sicherheitskopie der Datei** (Server-Konsole). `cp -p` behält die Zugriffsrechte, damit die Kopie so geschützt bleibt wie
+das Original:
+
+```bash
+cp -p /etc/vertretung/appsettings.Production.json /etc/vertretung/appsettings.Production.json.vorher
+```
+
+Keine Ausgabe ist richtig.
+
+**Schritt 3 – Datei im Editor öffnen.** `nano` ist ein einfacher Texteditor in der Konsole; `-l` zeigt Zeilennummern:
+
+```bash
+nano -l /etc/vertretung/appsettings.Production.json
+```
+
+Meldet die Konsole `nano: command not found`, zuerst `apt install nano` eingeben.
+
+**Schritt 4 – ändern.** In nano funktioniert die **Maus nicht** zum Bewegen: Gehen Sie mit den **Pfeiltasten** zur Zeile
+`"Schuladressen": [],`. Mit Entf bzw. Rücktaste löschen, normal tippen; Einfügen geht im Browser-Terminal mit Rechtsklick →
+„Einfügen“, in der PowerShell mit Rechtsklick. Ändern Sie den Abschnitt so, dass er z. B. so aussieht:
+
+```json
+  "Zugriff": {
+    "Schuladressen": [ "203.0.113.10", "2001:db8:1234::/48" ],
+    "DesktopNurSchule": true,
+    "AdminNurSchule": false
+  },
+```
+
+Dabei auf die Schreibweise achten – sonst startet das Programm nicht (Schritt 7 findet den Fehler):
+
+- Jede Adresse in **geraden** Anführungszeichen `"…"` (nicht „…“ aus Word oder E-Mails), zwischen zwei Adressen ein **Komma**.
+- `true` (an) und `false` (aus) klein und **ohne** Anführungszeichen.
+- Die Kommas am Zeilenende so lassen, wie sie waren (nach dem letzten Eintrag vor `}` steht keins).
+- Sonst nichts in der Datei ändern.
+
+**Schritt 5 – speichern und schließen:** **Strg+X** → nano fragt „Save modified buffer?“ (bzw. „Geänderten Puffer speichern?“) →
+**`Y`** (bzw. `J`) → es zeigt den Dateinamen → **Enter**. Sie sind wieder in der Konsole (`root@srv…:~#`). Haben Sie sich verschrieben
+und wollen nichts speichern: Strg+X → `N`.
+
+**Schritt 6 – Schreibweise prüfen:**
+
+```bash
+python3 -m json.tool /etc/vertretung/appsettings.Production.json > /dev/null && echo "JSON in Ordnung"
+```
+
+- `JSON in Ordnung` → weiter mit Schritt 7.
+- Sonst eine Zeile wie `Expecting ',' delimiter: line 27 column 5 (char 812)` – die Datei hat einen Schreibfehler **in oder kurz vor
+  Zeile 27** (ein fehlendes Komma steht meist am Ende der Zeile davor). Mit `nano -l +27 /etc/vertretung/appsettings.Production.json`
+  öffnet nano gleich dort; korrigieren, Schritt 5, dann Schritt 6 noch einmal.
+
+**Schritt 7 – Programm neu starten:**
+
+```bash
+vertretung neustart
+```
+
+Erwartet: `== Neustart ==`, `Warte auf die API (bis zu 2 Minuten) …`, `✓ Die API läuft und antwortet (lokal).` und `✓ Über
+https://… erreichbar.` Passt ein Wert nicht, startet das Programm nicht und nennt den Grund – etwa so:
+
+```
+   ! Die API startet nicht bzw. antwortet nicht. Aus dem Log:
+        VertretungApi startet nicht: Die Einstellungen taugen nicht für den Echtbetrieb.
+        - Zugriff:Schuladressen enthält „203.0.113.300“ – das ist keine IP-Adresse bzw. kein Netz (Beispiele: …).
+   Ganzes Log: vertretung log 100
+
+FEHLER: Die API startet nicht – Meldung oben (oft ein Tippfehler in /etc/vertretung/appsettings.Production.json); danach: vertretung neustart
+```
+
+Dann die genannte Stelle in nano korrigieren (Schritte 3–6) und `vertretung neustart` noch einmal – **oder** die Sicherheitskopie
+zurückholen (Schritt 9). Solange das Programm nicht läuft, ist die App nicht erreichbar.
+
+**Schritt 8 – in der App prüfen:** Einstellungen → Karte „Zugriff (Einstellungsdatei des Servers)“ zeigt die neuen Werte; an einem
+Rechner im Schulnetz steht bei „Dieses Gerät“ **„Schulnetz“**. Mit `AdminNurSchule` zusätzlich von außen testen (z. B. Handy ohne
+WLAN): Die Admin-Anmeldung muss abgelehnt werden. Passt alles, die Sicherheitskopie löschen – sie enthält dieselben Geheimnisse:
+
+```bash
+rm /etc/vertretung/appsettings.Production.json.vorher
+```
+
+Auf dem Notizblatt festhalten: was geändert wurde, wann und von wem.
+
+**Schritt 9 – zurück zum vorigen Stand** (wenn etwas nicht klappt oder Sie sich ausgesperrt haben). Mit der Sicherheitskopie:
+
+```bash
+cp -p /etc/vertretung/appsettings.Production.json.vorher /etc/vertretung/appsettings.Production.json
+```
+
+Ist die Kopie schon gelöscht: wie in den Schritten 3–5 die Schalter wieder auf `false` setzen. In beiden Fällen danach:
+
+```bash
+vertretung neustart
+```
 
 ---
 
@@ -916,10 +1460,11 @@ Alle Befehle in der Server-Konsole als `root`. `vertretung hilfe` zeigt die Übe
 | Befehl | Wirkung |
 |---|---|
 | `vertretung status` | Dienst, Version, Bezug (Paket und Kanal), Betriebsart (im Echtbetrieb mit Stand der Freigabe), Adresse, Zertifikat, Datenbank, Sicherung, Volltest, Platz, Firewall |
-| `vertretung sicherung` | jetzt sichern |
+| `vertretung sicherung` | jetzt sichern (9.1, „Rotes Band“) |
 | `vertretung aktualisieren` | Update auf das neueste Paket (9.2); `vertretung aktualisieren v1.2.0` auf ein bestimmtes |
 | `vertretung log` | die letzten 50 Zeilen des Protokolls der App; `vertretung log 200` mehr; `vertretung log -f` laufend (Ende mit Strg+C); `vertretung log caddy` HTTPS, `… sicherung`, `… pruefung` |
 | `clear` | Bildschirm leeren |
+| `exit` | SSH-Verbindung beenden (9.0) |
 
 **Selten**
 
@@ -930,7 +1475,7 @@ Alle Befehle in der Server-Konsole als `root`. `vertretung hilfe` zeigt die Übe
 | `vertretung zurueck` | eine Version zurück (9.2) |
 | `vertretung admin-anlegen [name]` | Admin-Konto anlegen bzw. neues Startpasswort, zweiter Faktor zurückgesetzt (9.5) |
 | `vertretung schluessel` | Push-Schlüssel und Passphrase noch einmal zeigen (danach `clear`) |
-| `vertretung neustart` | App neu starten und prüfen |
+| `vertretung neustart` | App neu starten und prüfen, z. B. nach einer Änderung der Einstellungsdatei (9.7) |
 | `vertretung adresse <name>` | andere Adresse (9.6) |
 
 **Nur mit dieser Anleitung**
@@ -967,6 +1512,8 @@ Alle Befehle in der Server-Konsole als `root`. `vertretung hilfe` zeigt die Übe
 | „Letzte: … älter als 26 Stunden“ bzw. „FEHLER“ bei der Sicherung | `vertretung log sicherung` ansehen, `vertretung sicherung` von Hand; Platz prüfen |
 | „Neustart: nötig nach Updates“ | geschieht automatisch um 04:30 |
 | Browser-Terminal reagiert nicht mehr (`^M`) | Strg+C, dann `stty sane` |
+| `nano: command not found` | `apt install nano`, dann noch einmal (9.7) |
+| `Expecting ',' delimiter: line …` bzw. „… ist kein gültiges JSON …“ | Schreibfehler in der Einstellungsdatei (9.7, Schritt 6) |
 
 **In der App**
 
@@ -976,6 +1523,7 @@ Alle Befehle in der Server-Konsole als `root`. `vertretung hilfe` zeigt die Übe
 | rotes Band „… die letzte Sicherung fehlt bzw. ist älter als 26 Stunden …“ | wie oben „Letzte: …“ |
 | „Es sind schon echte Daten da …“ bei „Probedaten entfernen“ | richtig – nach dem ersten echten Import wird nichts mehr entfernt |
 | Seite sieht alt aus nach einem Update | zweimal Strg+F5 |
+| „Admin-Konten sind nur aus dem Schulnetz nutzbar (Zugriff:AdminNurSchule) …“ | Anmeldung als Admin nur im Schulnetz; ändern bzw. Adresse prüfen: 9.7 |
 | Eltern: „Benutzername oder Passwort falsch“ mit einem Elterncode | Der Code gehört unter „Elternzugang einrichten“, nicht bei „Anmelden“ (8.7, Schritt 5) |
 
 **Im Desktop**
@@ -986,6 +1534,7 @@ Alle Befehle in der Server-Konsole als `root`. `vertretung hilfe` zeigt die Übe
 | „… zeigt jetzt auf einen Server im ECHTBETRIEB … Weiter senden?“ | nach der Umstellung erwartet (8.2); kam es unerwartet: **Nein** und klären |
 | „Nicht gesendet: Echtbetrieb – die echten Daten sind in der App noch nicht freigegeben …“ | Teil 8.4–8.6, danach „Vorschau berechnen“ |
 | Anzeige orange „Betriebsart noch nicht festgestellt“ | „Server verbinden…“ → „Verbindung testen“ → OK |
+| „Adresse nicht freigegeben – die Desktop-Schnittstellen sind nur aus dem Schulnetz erreichbar …“ | Veröffentlichen nur im Schulnetz („Desktop nur aus dem Schulnetz“, 9.7) |
 
 ---
 
@@ -995,6 +1544,10 @@ Alle Befehle in der Server-Konsole als `root`. `vertretung hilfe` zeigt die Übe
 |---|---|
 | **VPS** | virtueller Server, den die Schule mietet; darauf laufen App und Datenbank |
 | **root** | Verwalter des Servers; alle Befehle dieser Anleitung laufen als root |
+| **Pfad, Heimordner** | Ort einer Datei auf dem Server, z. B. `/etc/vertretung/appsettings.Production.json`; beginnt mit `/`. Heimordner von root ist `/root` (kurz `~`), dort startet die Konsole (9.0) |
+| **Einstellungsdatei** | `/etc/vertretung/appsettings.Production.json` – was beim Start feststehen muss; Schulwerte stehen in der App (9.7) |
+| **JSON** | Schreibweise der Einstellungsdatei: Text in geraden Anführungszeichen, Kommas zwischen Einträgen, `true`/`false` |
+| **nano** | einfacher Texteditor in der Server-Konsole; speichern und schließen mit Strg+X |
 | **Browser-Terminal** | Konsole des Servers im Kundenbereich des Anbieters (Hostinger: „Webkonsole“) |
 | **Server-Konsole** | Fenster, in dem Befehle auf dem Server laufen: das Browser-Terminal des Anbieters oder eine SSH-Verbindung; Zeile endet mit `root@srv…:~#` |
 | **PowerShell** | Befehlsfenster von Windows (Start → „PowerShell“); Zeile beginnt mit `PS C:\…>` |
@@ -1007,7 +1560,7 @@ Alle Befehle in der Server-Konsole als `root`. `vertretung hilfe` zeigt die Übe
 | **IP-Adresse, IPv4** | Nummer eines Rechners im Internet, z. B. `203.0.113.10`; jeder gemietete Server hat eine feste |
 | **IPv6** | neuere, längere Form der IP-Adresse, z. B. `2001:db8::1`; viele Server und Anschlüsse haben beide; Anschlüsse zu Hause bekommen oft täglich eine neue |
 | **Zertifikat, HTTPS** | macht die Verbindung verschlüsselt; der Server holt es selbst bei Let's Encrypt |
-| **Push-Schlüssel** | Geheimnis, mit dem sich der Desktop beim Server ausweist |
+| **Push-Schlüssel** | Geheimnis, mit dem sich der Desktop beim Server ausweist; erzeugt der Server bei der Installation (3.4), anzeigen mit `vertretung schluessel` |
 | **Passphrase der Sicherung** | Geheimnis für die gpg-Sicherungen; liegt auch auf dem Server |
 | **Sicherungsschlüssel (age)** | öffentlicher Schlüssel auf dem Server, privater mit Kennwort offline in der Schule; nur der private öffnet die Sicherungen |
 | **Volltest** | Probe, ob der private Schlüssel eine Sicherung wirklich öffnet |
@@ -1046,6 +1599,7 @@ Hier stehen **Orte, keine Geheimnisse**. Das Blatt selbst ist nicht geheim, aber
 | Kennwort des SchILD-Schlüssels – Ort | |
 | Admin-Konten (Namen) und wer sie hat | |
 | Ordner für Kopien der Sicherung | |
+| Änderungen an der Einstellungsdatei (was, wann, von wem) | |
 | Zuständig: Server-Updates / Programm-Updates / Überwachung / Sicherung | |
 | Umgestellt auf Echtbetrieb am, freigegeben am, von | |
 

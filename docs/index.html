@@ -237,7 +237,7 @@
   .split .shot{max-width:360px;margin:0 auto;}
   .split-text .sub + .sub{margin-top:14px;}
   .shot-wide img{border-radius:8px;}
-  .shot-link{display:block;}
+  .shot-link{display:block;cursor:zoom-in;}
   .chips{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-top:26px;}
   .chip{font-family:var(--mono);font-size:.82rem;color:var(--ink-soft);background:var(--paper-2);
         border:1px solid var(--line);border-radius:20px;padding:7px 14px;}
@@ -562,7 +562,7 @@
     </div>
     <figure class="shot shot-wide">
       <div class="bar"><i></i><i></i><i></i></div>
-      <a class="shot-link" href="plan-editor.png" target="_blank" rel="noopener" title="In voller Größe öffnen">
+      <a class="shot-link" href="plan-editor.png" title="Zum Vergrößern anklicken">
         <img src="plan-editor.png" alt="Der interaktive Plan-Editor mit Lehrer- und Klassenplan, Vergleichsmodus (Vorher/Nachher), Verschiebungspfeilen und einem 3er-Ring-Tauschvorschlag" loading="lazy">
       </a>
       <figcaption>Plan-Editor · Vergleichsmodus mit Tauschvorschlag und Verschiebungspfeilen (zum Vergrößern klicken)</figcaption>
@@ -571,14 +571,14 @@
     <div class="gallery">
       <figure class="shot">
         <div class="bar"><i></i><i></i><i></i></div>
-        <a class="shot-link" href="plan-editor-vergleich.png" target="_blank" rel="noopener" title="In voller Größe öffnen">
+        <a class="shot-link" href="plan-editor-vergleich.png" title="Zum Vergrößern anklicken">
           <img src="plan-editor-vergleich.png" alt="Vergleichsmodus im Plan-Editor: zwei Lösungen für Lehrer und Klasse nebeneinander, gelb markierte Unterschiede und Verschiebungspfeile" loading="lazy">
         </a>
         <figcaption>Vergleichsmodus · Verschiebungspfeile und gelb markierte Unterschiede</figcaption>
       </figure>
       <figure class="shot">
         <div class="bar"><i></i><i></i><i></i></div>
-        <a class="shot-link" href="plan-editor-fachgruppen.png" target="_blank" rel="noopener" title="In voller Größe öffnen">
+        <a class="shot-link" href="plan-editor-fachgruppen.png" title="Zum Vergrößern anklicken">
           <img src="plan-editor-fachgruppen.png" alt="Fachgruppenplan im Plan-Editor: Fachgruppe Bio mit Raum-Auslastung je Zeitslot gegen das Raum-Limit" loading="lazy">
         </a>
         <figcaption>Fachgruppenplan · Raum-Auslastung je Slot (Bio, Limit 4 Räume)</figcaption>
@@ -608,7 +608,7 @@
     </div>
     <figure class="shot shot-wide">
       <div class="bar"><i></i><i></i><i></i></div>
-      <a class="shot-link" href="diagnose-tabelle.png" target="_blank" rel="noopener" title="In voller Größe öffnen">
+      <a class="shot-link" href="diagnose-tabelle.png" title="Zum Vergrößern anklicken">
         <img src="diagnose-tabelle.png" alt="Diagnose-Tabelle des Programms mit Kennzahlen je Lehrkraft: Hohlstunden, Doppel- und Dreifach-Hohlstunden, Stundenfolge, verletzte Zeitwünsche und späte Einheiten, farbig markiert, mit Summen und Qualitätsfaktor" loading="lazy">
       </a>
       <figcaption>Diagnose-Tabelle · Kennzahlen je Lehrkraft mit farbiger Markierung und Qualitätsfaktor</figcaption>
@@ -626,7 +626,7 @@
     </div>
     <figure class="shot shot-wide">
       <div class="bar"><i></i><i></i><i></i></div>
-      <a class="shot-link" href="pm-parameter.png" target="_blank" rel="noopener" title="In voller Größe öffnen">
+      <a class="shot-link" href="pm-parameter.png" title="Zum Vergrößern anklicken">
         <img src="pm-parameter.png" alt="Tabelle PM (Parameter) des Programms mit individuell einstellbaren Gewichtungspunkten und Strafen für die Qualitätsfunktion – je Parameter Wert und Erläuterung" loading="lazy">
       </a>
       <figcaption>Tabelle PM · individuell einstellbare Gewichtungen und Strafen</figcaption>
@@ -644,7 +644,7 @@
     </div>
     <figure class="shot shot-wide">
       <div class="bar"><i></i><i></i><i></i></div>
-      <a class="shot-link" href="stammdaten-std.png" target="_blank" rel="noopener" title="In voller Größe öffnen">
+      <a class="shot-link" href="stammdaten-std.png" title="Zum Vergrößern anklicken">
         <img src="stammdaten-std.png" alt="Stammdaten-Dialog (StD) des Programms: individuelle Vorgaben je Lehrkraft wie Hohlstunden, Stundenfolge, freie Tage und die fünf hart-Spalten – gelbe Spalten stammen aus Untis (GPU004-Import)" loading="lazy">
       </a>
       <figcaption>Stammdaten-Dialog · individuelle Vorgaben je Lehrkraft, gelbe Spalten aus Untis importiert</figcaption>
@@ -657,7 +657,7 @@
   <div class="wrap">
     <figure class="shot">
       <div class="bar"><i></i><i></i><i></i></div>
-      <a class="shot-link" href="minimale-aenderungen.png" target="_blank" rel="noopener" title="In voller Größe öffnen">
+      <a class="shot-link" href="minimale-aenderungen.png" title="Zum Vergrößern anklicken">
         <img src="minimale-aenderungen-dialog.webp" width="438" height="478" alt="Dialog 'Minimale Änderungen – Solver' mit Auswahl des Ausgangsplans, Stabilitätsgewicht, Zeitlimit und Anzahl Lösungen" loading="lazy">
       </a>
       <figcaption>Minimale Änderungen · nah am Ausgangsplan</figcaption>
@@ -979,6 +979,41 @@
         status.textContent = 'Verbindungsfehler – bitte später erneut versuchen.';
       })
       .then(function(){ btn.disabled = false; });
+    });
+  })();
+</script>
+
+<script>
+  // Bildschirmfotos: Klick zeigt das Bild groß auf derselben Seite (statt nur das Bild in einem neuen Tab);
+  // „✕ Schließen“, Klick ins Bild, Esc oder „Zurück“ schließt. Ohne JavaScript öffnet der Link das Bild wie bisher.
+  (function(){
+    var o=document.createElement('div');
+    o.setAttribute('role','dialog'); o.setAttribute('aria-modal','true'); o.setAttribute('aria-label','Bild in voller Größe');
+    o.style.cssText='position:fixed;inset:0;z-index:1000;display:none;background:rgba(20,24,32,.88);'+
+      'overflow:auto;cursor:zoom-out;padding:56px 20px 20px;box-sizing:border-box;text-align:center;';
+    var x=document.createElement('button');
+    x.type='button'; x.textContent='✕ Schließen';
+    x.style.cssText='position:fixed;top:12px;right:16px;font:600 15px/1 Inter,system-ui,sans-serif;padding:10px 14px;'+
+      'border:0;border-radius:8px;background:#fff;color:#1d2433;cursor:pointer;';
+    var b=document.createElement('img');
+    b.style.cssText='max-width:100%;height:auto;border-radius:8px;box-shadow:0 10px 40px rgba(0,0,0,.4);background:#fff;';
+    o.appendChild(x); o.appendChild(b); document.body.appendChild(o);
+    var offen=false, zuletzt=null;
+    function zu(ausVerlauf){ if(!offen) return; offen=false; o.style.display='none'; b.removeAttribute('src');
+      document.body.style.overflow=''; if(zuletzt) zuletzt.focus();
+      if(!ausVerlauf && history.state && history.state.bild) history.back(); }
+    o.addEventListener('click',function(){ zu(false); });
+    document.addEventListener('keydown',function(e){ if(e.key==='Escape') zu(false); });
+    window.addEventListener('popstate',function(){ zu(true); });
+    document.querySelectorAll('a.shot-link').forEach(function(a){
+      a.addEventListener('click',function(e){
+        if(e.ctrlKey||e.metaKey||e.shiftKey||e.button!==0) return; // Strg-Klick usw.: wie gewohnt neuer Tab
+        e.preventDefault();
+        var i=a.querySelector('img');
+        b.src=a.getAttribute('href'); b.alt=i?i.alt:''; o.style.display='block'; offen=true; zuletzt=a;
+        document.body.style.overflow='hidden'; x.focus();
+        try{ history.pushState({bild:1},''); }catch(err){}
+      });
     });
   })();
 </script>

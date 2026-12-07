@@ -140,11 +140,19 @@ diesem Rechner aus erreichbar.
 
 ## 6 Testdaten einspielen
 
-1. **Schülerinnen, Schüler, Klassen und Kurse.** Voraussetzung: Der Grundplan ist veröffentlicht (Abschnitt 5, Schritt 6) – sonst
-   meldet der Import „… gibt es in der API keinen Kalender …“; dann den Grundplan veröffentlichen, im Reiter „Import“ auf **„Status
-   abfragen“** klicken und weitermachen. Im Vertretungseditor **„SchILD-Daten…“** → **„Pseudo-Export erzeugen…“** → Ordner
-   wählen (z. B. `C:\Stundenplan-Test\Pseudo`) → **„Prüflauf“** → Reiter **„Import“** → **„Vorschau berechnen“** →
-   **„Importieren…“**. Dafür ist **kein SchILD** nötig – die Daten sind erfunden.
+1. **Schülerinnen, Schüler, Klassen und Kurse.** Dafür ist **kein SchILD** nötig – die Daten sind erfunden.
+   **Voraussetzung:** Der Grundplan ist veröffentlicht (Abschnitt 5, Schritt 6).
+   1. Im Vertretungseditor **„SchILD-Daten…“** → **„Pseudo-Export erzeugen…“** → Ordner wählen (z. B.
+      `C:\Stundenplan-Test\Pseudo`).
+   2. **„Prüflauf“**.
+   3. Reiter **„Import“** → **„Vorschau berechnen“** → **„Importieren…“**.
+
+   > **Nur, wenn der Grundplan fehlt:** Dann meldet der Reiter „Import“ (spätestens bei „Vorschau berechnen“): „Für das Schuljahr …
+   > gibt es in der API keinen Kalender …“, und der Reiter heißt „Import (gesperrt)“. Meldung mit OK schließen, das Fenster
+   > „SchILD-Daten“ offen lassen, im Vertretungseditor **„Grundplan veröffentlichen…“** (Abschnitt 5, Schritt 6) → zurück im
+   > Reiter „Import“ auf **„Status abfragen“** klicken → noch einmal **„Vorschau berechnen“** → **„Importieren…“**. Export und
+   > Prüflauf müssen Sie nicht wiederholen.
+
 2. **Testkonten:** in der App Kontomenü → **„Konten verwalten“** → Reiter **„Sammelanlage“** → **„Testkonten anlegen“**. Die App
    legt vier Konten an – `test-lehrkraft`, `test-klassenleitung` (Klassenleitung einer Klasse, in der diese Lehrkraft
    unterrichtet), `test-schueler` (ein Kind dieser Klasse) und `test-eltern` (mit diesem Kind verknüpft) – und zeigt **ein

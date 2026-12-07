@@ -60,7 +60,7 @@ solange sein Fenster offen ist, und ist nur von diesem Rechner aus erreichbar.
    | `LIESMICH.txt`, `LICENSE` | in beiden Ordnern: Kurzfassung, Lizenz |
 
 Beim ersten Start warnt Windows möglicherweise („Der Computer wurde durch Windows geschützt“), weil die Programme nicht signiert
-sind: **„Weitere Informationen“ → „Trotzdem ausführen“**.
+sind: **„Weitere Informationen“ → „Trotzdem ausführen“** (Schritt für Schritt in [5](#5-desktop-programm-verbinden), Schritt 1).
 
 ## 3 Testserver starten
 
@@ -93,7 +93,17 @@ diesem Rechner aus erreichbar.
 
 ## 5 Desktop-Programm verbinden
 
-1. **`Desktop\Stundenplan V4.exe`** starten → Knopf **1** → `Testserver\Testdaten\Beispiel-Stundenplan.xlsx` öffnen.
+1. **`Desktop\Stundenplan V4.exe`** doppelklicken. Beim ersten Start zeigt Windows meist ein blaues Fenster **„Der Computer wurde
+   durch Windows geschützt“** mit nur einem Knopf „Nicht ausführen“ – weil das Programm nicht signiert ist. So geht es weiter:
+   1. Im Text des Fensters auf den unterstrichenen Link **„Weitere Informationen“** klicken.
+   2. Das Fenster zeigt jetzt den Namen des Programms und „Herausgeber: Unbekannter Herausgeber“, unten rechts erscheint ein
+      zweiter Knopf **„Trotzdem ausführen“** → anklicken.
+
+   Die Frage kommt nur beim ersten Start. Gibt es keinen Knopf „Trotzdem ausführen“ (z. B. weil die „Intelligente App-Steuerung“
+   von Windows 11 oder eine Vorgabe der Schul-IT unbekannte Programme sperrt), lässt sich das Programm auf diesem Rechner nicht
+   starten – dann die IT fragen oder einen anderen Rechner nehmen.
+
+   Wenn das Hauptfenster offen ist: Knopf **„1. Excel-Datei einlesen“** → `Testserver\Testdaten\Beispiel-Stundenplan.xlsx` öffnen.
 2. **„22. Vertretung: Schuljahreskalender“**: **„Erster Schultag“** und **„Letzter Schultag“** eintragen (z. B. 02.09.2026 und
    16.07.2027), **„Feiertage + NRW-Ferien importieren“** → **„Speichern und schließen“**. Ohne diesen Kalender öffnet sich der
    Vertretungseditor nicht. Die Ferientermine liest der Knopf aus `Desktop\ferien_nrw.json` (NRW bis 2029/30).

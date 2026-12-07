@@ -140,7 +140,9 @@ diesem Rechner aus erreichbar.
 
 ## 6 Testdaten einspielen
 
-1. **Schülerinnen, Schüler, Klassen und Kurse:** im Vertretungseditor **„SchILD-Daten…“** → **„Pseudo-Export erzeugen…“** → Ordner
+1. **Schülerinnen, Schüler, Klassen und Kurse.** Voraussetzung: Der Grundplan ist veröffentlicht (Abschnitt 5, Schritt 6) – sonst
+   meldet der Import „… gibt es in der API keinen Kalender …“; dann den Grundplan veröffentlichen, im Reiter „Import“ auf **„Status
+   abfragen“** klicken und weitermachen. Im Vertretungseditor **„SchILD-Daten…“** → **„Pseudo-Export erzeugen…“** → Ordner
    wählen (z. B. `C:\Stundenplan-Test\Pseudo`) → **„Prüflauf“** → Reiter **„Import“** → **„Vorschau berechnen“** →
    **„Importieren…“**. Dafür ist **kein SchILD** nötig – die Daten sind erfunden.
 2. **Testkonten:** in der App Kontomenü → **„Konten verwalten“** → Reiter **„Sammelanlage“** → **„Testkonten anlegen“**. Die App

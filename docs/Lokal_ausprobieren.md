@@ -109,6 +109,15 @@ diesem Rechner aus erreichbar.
    Vertretungseditor nicht. Die Ferientermine liest der Knopf aus `Desktop\ferien_nrw.json` (NRW bis 2029/30).
 3. **„24. Vertretungseditor“** → **„Server verbinden…“** → **„Neu…“** → Name `Lokal`. Stehen in der Liste schon andere
    Verbindungen (z. B. „Entwicklung“), diese nicht ändern – immer eine eigene anlegen.
+
+   > **Fenster „Schlüssel umziehen“?** Es erscheint nur, wenn im Ordner der Plandatei noch eine `vertretung_online.json` aus
+   > einer älteren Version des Programms liegt, in der der Push-Schlüssel lesbar steht (z. B. aus einer Testphase). Antworten Sie
+   > **„Ja“**: Das Programm verschiebt den Schlüssel in einen geschützten Speicher Ihres Windows-Benutzers (nur auf diesem Rechner
+   > und nur für Sie lesbar) und löscht ihn aus der Datei. Danach meldet es „Umgezogen: …“ → OK, und „Server verbinden…“ öffnet
+   > sich. Die alte Verbindung (z. B. „Testserver“) bleibt in der Liste und funktioniert weiter wie bisher; legen Sie trotzdem wie
+   > beschrieben die eigene Verbindung `Lokal` an. Bei **„Nein“** öffnet sich „Server verbinden…“ nicht – dann kommen Sie hier
+   > nicht weiter. Mit der Plandatei aus `Testserver\Testdaten` erscheint die Frage nicht.
+
 4. **„Adresse:“** `http://localhost:5080` · **„Schlüssel:“** den Push-Schlüssel aus dem Fenster des Testservers bzw. aus
    `push-schluessel.txt` (Feld zuerst anklicken, dann einfügen).
 5. **„Verbindung testen“** → „1. Lebenszeichen: ok“ … „4. Betriebsart: Probebetrieb“ → **zuerst „Diese Verbindung benutzen“,

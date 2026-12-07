@@ -72,6 +72,8 @@ sind: **„Weitere Informationen“ → „Trotzdem ausführen“** (Schritt fü
 
    Der Browser öffnet die Adresse von selbst, sobald der Testserver bereit ist.
 3. Das Fenster **offen lassen**, solange Sie testen. Schließen (oder Strg+C) beendet den Testserver; die Daten bleiben erhalten.
+   In dieses Fenster tippen Sie nichts – es zeigt nur, was der Testserver tut. Den grünen Kasten mit Adresse und Push-Schlüssel
+   zeigt es bei **jedem** Start oben an; die Meldungen darunter schieben ihn bald aus dem Bild (mit dem Mausrad zurückrollen).
 
 Fragt die Windows-Firewall nach, ob der Zugriff erlaubt werden soll: **„Abbrechen“** genügt – der Testserver ist ohnehin nur von
 diesem Rechner aus erreichbar.
@@ -118,10 +120,18 @@ diesem Rechner aus erreichbar.
    > beschrieben die eigene Verbindung `Lokal` an. Bei **„Nein“** öffnet sich „Server verbinden…“ nicht – dann kommen Sie hier
    > nicht weiter. Mit der Plandatei aus `Testserver\Testdaten` erscheint die Frage nicht.
 
-4. **„Adresse:“** `http://localhost:5080` · **„Schlüssel:“** den Push-Schlüssel aus dem Fenster des Testservers bzw. aus
-   `push-schluessel.txt` (Feld zuerst anklicken, dann einfügen).
+4. **„Adresse:“** `http://localhost:5080` · **„Schlüssel:“** den Push-Schlüssel. Am einfachsten aus seiner Datei:
+   1. Im Explorer den Ordner des Testservers öffnen → `Server` → `daten` → **`push-schluessel.txt`** doppelklicken. Die Datei öffnet
+      sich im Editor und enthält nur eine Zeile: den Schlüssel.
+   2. **Strg+A**, dann **Strg+C** (kopiert den Schlüssel) → Editor schließen, ohne zu speichern.
+   3. Im Desktop-Programm das Feld **„Schlüssel:“** zuerst anklicken, dann **Strg+V**.
+
+   Der Schlüssel steht auch im grünen Kasten im Fenster des Testservers (Schritt 3 in Abschnitt 3); dort markieren und kopieren
+   geht ebenfalls, ist aber fehleranfälliger. Der Befehl `vertretung schluessel` aus der Server-Anleitung gilt nur für einen
+   Linux-Server, nicht für den lokalen Testserver.
 5. **„Verbindung testen“** → „1. Lebenszeichen: ok“ … „4. Betriebsart: Probebetrieb“ → **zuerst „Diese Verbindung benutzen“,
-   dann OK**. Die Werkzeugleiste zeigt „veröffentlicht nach: Lokal · http://localhost:5080 (Probebetrieb)“ in Violett.
+   dann OK**. Ist „Diese Verbindung benutzen“ grau, ist die gewählte Verbindung schon die aktive (in der Liste
+   „● aktiv“) – dann nur OK. Die Werkzeugleiste zeigt „veröffentlicht nach: Lokal · http://localhost:5080 (Probebetrieb)“ in Violett.
 
    ![Server verbinden: Verbindung „Lokal“ nach „Verbindung testen“](bilder/lokal-verbindung-testen.png)
 

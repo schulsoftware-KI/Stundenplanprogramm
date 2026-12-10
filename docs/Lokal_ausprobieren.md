@@ -55,9 +55,22 @@ solange sein Fenster offen ist, und ist nur von diesem Rechner aus erreichbar.
    | `Testserver\Testserver starten.cmd` | startet den Testserver |
    | `Testserver\Admin-Passwort neu.cmd` | neues Startpasswort für das Konto `admin` (falls vergessen) |
    | `Testserver\Server\` | Programmdateien des Testservers (nicht ändern); nach dem ersten Start auch `Server\daten\` |
-   | `Testserver\Testdaten\Beispiel-Stundenplan.xlsx` | ein fertiger Stundenplan mit erfundenen Kürzeln |
+   | `Testserver\Testdaten\Beispiel-Stundenplan.xlsx` | ein fertiger Stundenplan eines erfundenen Gymnasiums (Kasten unten) |
    | `Desktop\Stundenplan V4.exe` | das Desktop-Programm (die übrigen Dateien im Ordner gehören dazu) |
    | `LIESMICH.txt`, `LICENSE` | in beiden Ordnern: Kurzfassung, Lizenz |
+
+> **Der Beispiel-Stundenplan** ist ein erfundenes, vierzügiges Gymnasium nach der NRW-Stundentafel (G9):
+>
+> - **Klassen** 05A–10D und die **Oberstufe** EF, Q1, Q2 (Kurse in Schienen, z. B. „D L1“, „M G2“, Spalte „ZeilenText“ = Schiene
+>   LK01, GK01 …), **67 Lehrkräfte** mit den Kürzeln **L1 bis L67**, Räume wie R05a (Klassenraum), RBi1 (Biologie), RSh1 (Sporthalle).
+> - **Gekoppelte Bänder** in der Sek I: je Jahrgang Religion/Praktische Philosophie, ab Klasse 7 die zweite Fremdsprache (F/L), ab
+>   Klasse 9 der Wahlpflichtbereich – jeweils eine U-Nr mit mehreren Zeilen.
+> - Ein **fertiger Plan „oT_1“** (Blatt „Lös“); dasselbe steht als U-Nr-Liste im Blatt **„Plan“**.
+> - Beispiele für **Fixierungen** (Blatt „Fix UNrn“: Leistungskurs-Schienen der Q1/Q2, Sport der EF, Religionsband der 5) und
+>   **Zeitwünsche** (Blatt „ZWL“: z. B. L6 montags frei, L8 donnerstags und freitags frei, L46 nie nachmittags).
+>
+> Sie können die Datei auch als Vorlage für die eigene Schule nehmen: UV, Stammdaten und Zeitwünsche ersetzen, dann den Plan
+> neu berechnen.
 
 Beim ersten Start warnt Windows möglicherweise („Der Computer wurde durch Windows geschützt“), weil die Programme nicht signiert
 sind: **„Weitere Informationen“ → „Trotzdem ausführen“** (Schritt für Schritt in [5](#5-desktop-programm-verbinden), Schritt 1).
@@ -171,7 +184,8 @@ diesem Rechner aus erreichbar.
 
 - **Vertretungen:** im Vertretungseditor eine Woche nach heute wählen, eine Stunde anklicken → **„Vertretung durch …“** → eine
   Lehrkraft wählen (ganze Tage: „Lehrer am Bezugstag abwesend“) → **„Online veröffentlichen“** – danach in der App beim Konto der
-  Klasse, der Lehrkraft oder der Eltern ansehen.
+  Klasse, der Lehrkraft oder der Eltern ansehen. Steht oben ein anderer Plan als **„oT_1“** bzw. **„Plan“** (beide enthalten den
+  Beispielplan), diesen wählen und „Aktualisieren“.
 
   ![Elternansicht: Plan des Kindes mit einer Vertretung am Dienstag](bilder/lokal-elternansicht.png)
 

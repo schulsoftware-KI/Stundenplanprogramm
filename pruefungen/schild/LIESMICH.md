@@ -34,15 +34,18 @@ Fächer, Kürzel und Zahlen. Liegt Quelle oder Ziel in OneDrive, bricht es ab.
 
 ## Ablauf (Testschule Echt, Ordner z64)
 
-1. Vorlage kopieren (Blätter wie Zeitraster „Lös“, Stammdaten, Farben kommen mit):
-   `Copy-Item "C:\Users\ansga\OneDrive\visual studios\Daten_weiterbau\Beispiel-Stundenplan.xlsx" C:\Vertretung\Testschule_Echt\Gymnasium_Plan.xlsx`
+1. Vorlage kopieren (Blätter wie Zeitraster „Lös“, Parameter, Farben kommen mit) – `docs\Beispiel-Stundenplan.xlsx` aus dem
+   Repo bzw. `Testdaten\Beispiel-Stundenplan.xlsx` aus dem Testserver-Paket, z. B. aus dem Repo-Ordner:
+   `Copy-Item .\docs\Beispiel-Stundenplan.xlsx C:\Vertretung\Testschule_Echt\Gymnasium_Plan.xlsx`
 2. UV erzeugen:
    `powershell -ExecutionPolicy Bypass -File .\pruefungen\schild\UV_aus_SchILD.ps1 -Ordner C:\Vertretung\SchILD3-Muster_2026-11-23`
    → Bericht auf dem Bildschirm und in `C:\Vertretung\Testschule_Echt\Bericht_UV_aus_SchILD.txt`.
 3. Desktop (z64): Knopf 1 → `C:\Vertretung\Testschule_Echt\Gymnasium_Plan.xlsx` → Knopf 6 → `GPU002_aus_SchILD.TXT`,
    **Überschreiben** = ja, Zeichensatz automatisch.
-4. In Excel im Blatt **„Fix UNrn“** alles ab Spalte C leeren (die Fixierungen gehören zum alten Plan), Stammdaten (Knopf 21)
-   und Klassengruppen prüfen, dann Solverlauf (Knopf 10; notfalls Teilplan).
+4. In Excel die Beispieldaten entfernen, die zum alten Plan gehören: in **„Fix UNrn“** und **„Plan“** alles ab Spalte C leeren,
+   im Blatt **„ZWL“** die Zeitwünsche der Beispiel-Lehrkräfte (L6, L8, L14, L30, L46, L60) löschen; **„ZWK“** (Zeitfenster der
+   Klassen 05A–10D, EF, Q1, Q2) an die Klassen der Musterschule anpassen. Stammdaten (Knopf 21) und Klassengruppen prüfen, dann
+   Solverlauf (Knopf 10; notfalls Teilplan).
 
 ## Angaben
 

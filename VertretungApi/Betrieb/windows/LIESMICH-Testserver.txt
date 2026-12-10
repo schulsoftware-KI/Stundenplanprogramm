@@ -5,7 +5,7 @@ Mit diesem Paket probieren Sie Vertretungsmodul und digitales Klassenbuch auf di
 ohne Installation, nur mit erfundenen Daten (Probebetrieb). Andere Rechner und Handys erreichen den Testserver nicht.
 
 Sie brauchen zwei Downloads aus demselben Release:
-  1. Stundenplan-Testserver.zip  (dieses Paket: Testserver und Beispiel-Stundenplan)
+  1. Stundenplan-Testserver.zip  (dieses Paket: Testserver und Beispiel-Stundenplan eines erfundenen Gymnasiums)
   2. Stundenplan-Desktop.zip     (Desktop-Programm: Stundenplan, Vertretungen, Pseudo-SchILD-Import)
 
 So geht es los

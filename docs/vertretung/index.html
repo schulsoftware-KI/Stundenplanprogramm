@@ -97,7 +97,18 @@
     font-weight:600;font-size:.92rem;
   }
   .nav-cta:hover{background:var(--primary-dark);text-decoration:none;}
-  @media(max-width:760px){.nav-links{display:none;}}
+  @media(max-width:760px){
+    .nav-links a:not(.zurueck){display:none;}
+    .nav-links a.zurueck{font-size:.85rem;white-space:nowrap;}
+    .nav-inner{gap:12px;}
+    .brand{font-size:1rem;gap:8px;white-space:nowrap;}
+  }
+  @media(max-width:400px){
+    .nav .wrap{padding:0 16px;}
+    .brand{font-size:.92rem;}
+    .nav-links a.zurueck{font-size:.8rem;}
+  }
+  @media(max-width:350px){.brand{white-space:normal;}}
 
   /* ---------- Hero ---------- */
   .hero{padding:72px 0 80px;}
@@ -416,7 +427,7 @@
       Vertretungsmodul
     </div>
     <nav class="nav-links">
-      <a href="https://schulsoftware-ki.github.io/">← Alle Programme</a>
+      <a class="zurueck" href="https://schulsoftware-ki.github.io/">← Alle Programme</a>
       <a href="../">Stundenplan</a>
       <a href="../klassenbuch/">Klassenbuch</a>
       <a href="#funktionen">Funktionen</a>

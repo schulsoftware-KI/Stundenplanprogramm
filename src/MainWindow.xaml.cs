@@ -1223,7 +1223,8 @@ namespace Stundenplan_V2
                             input.StrafeStdFolge,
                             meldeMinus2,
                             input.ExtraFreieTage,
-                            input.LehrerFreiTageMinus2, input.ExtraFreieStunden, input.FreieStundenBereich, input.LehrerFreieStundenMinus2)))
+                            input.LehrerFreiTageMinus2, input.ExtraFreieStunden, input.FreieStundenBereich, input.LehrerFreieStundenMinus2,
+                            input.LehrerFreiTageMinus3, input.VerbotMinus2Verletzungen)))
                     .ToList();
 
                 var zusatzDaten = letzteSolutions
@@ -1529,7 +1530,8 @@ namespace Stundenplan_V2
                                 input.StrafeStdFolge,
                                 meldeMinus2,
                                 input.ExtraFreieTage,
-                                input.LehrerFreiTageMinus2, input.ExtraFreieStunden, input.FreieStundenBereich, input.LehrerFreieStundenMinus2)))
+                                input.LehrerFreiTageMinus2, input.ExtraFreieStunden, input.FreieStundenBereich, input.LehrerFreieStundenMinus2,
+                                input.LehrerFreiTageMinus3, input.VerbotMinus2Verletzungen)))
                         .ToList();
 
                     var zusatzDaten6 = letzteSolutions
@@ -1762,7 +1764,8 @@ namespace Stundenplan_V2
                                 input.StrafeStdFolge,
                                 meldeMinus2,
                                 input.ExtraFreieTage,
-                                input.LehrerFreiTageMinus2, input.ExtraFreieStunden, input.FreieStundenBereich, input.LehrerFreieStundenMinus2)))
+                                input.LehrerFreiTageMinus2, input.ExtraFreieStunden, input.FreieStundenBereich, input.LehrerFreieStundenMinus2,
+                                input.LehrerFreiTageMinus3, input.VerbotMinus2Verletzungen)))
                         .ToList();
 
                     var zusatzDaten9 = letzteSolutions
@@ -2927,7 +2930,8 @@ namespace Stundenplan_V2
                             input.StrafeStdFolge,
                             meldeMinus2,
                             input.ExtraFreieTage,
-                            input.LehrerFreiTageMinus2, input.ExtraFreieStunden, input.FreieStundenBereich, input.LehrerFreieStundenMinus2))
+                            input.LehrerFreiTageMinus2, input.ExtraFreieStunden, input.FreieStundenBereich, input.LehrerFreieStundenMinus2,
+                            input.LehrerFreiTageMinus3, input.VerbotMinus2Verletzungen))
                     };
 
                     var zusatzDatenEditor = new List<(string, int, int)>
@@ -3471,7 +3475,8 @@ namespace Stundenplan_V2
                             input.StrafeStdFolge,
                             meldeMinus2,
                             input.ExtraFreieTage,
-                            input.LehrerFreiTageMinus2, input.ExtraFreieStunden, input.FreieStundenBereich, input.LehrerFreieStundenMinus2)))
+                            input.LehrerFreiTageMinus2, input.ExtraFreieStunden, input.FreieStundenBereich, input.LehrerFreieStundenMinus2,
+                            input.LehrerFreiTageMinus3, input.VerbotMinus2Verletzungen)))
                     .ToList();
 
                 var zusatzDaten = gesicherte
@@ -4039,7 +4044,8 @@ namespace Stundenplan_V2
                                 input.StrafeHohlstunde, input.StrafeDoppelHohlstunde,
                                 input.StrafeDreifachHohlstunde, input.StrafeStdFolge,
                                 meldeMinus2, input.ExtraFreieTage, input.LehrerFreiTageMinus2,
-                                input.ExtraFreieStunden, input.FreieStundenBereich, input.LehrerFreieStundenMinus2)))
+                                input.ExtraFreieStunden, input.FreieStundenBereich, input.LehrerFreieStundenMinus2,
+                                input.LehrerFreiTageMinus3, input.VerbotMinus2Verletzungen)))
                         .ToList();
 
                     var zusatzDaten = letzteSolutions
@@ -5130,7 +5136,8 @@ namespace Stundenplan_V2
                     input.StrafeStdFolge,
                     meldeMinus2,
                     input.ExtraFreieTage,
-                    input.LehrerFreiTageMinus2, input.ExtraFreieStunden, input.FreieStundenBereich, input.LehrerFreieStundenMinus2);
+                    input.LehrerFreiTageMinus2, input.ExtraFreieStunden, input.FreieStundenBereich, input.LehrerFreieStundenMinus2,
+                    input.LehrerFreiTageMinus3, input.VerbotMinus2Verletzungen);
 
                 var zusatzZ = BerechneZusatzDiagWerte(sol.belegung, sol.blocks ?? input.Blocks);
                 var zusatzDaten = new List<(string, int, int)> { (sol.label, zusatzZ.spaetePaed, zusatzZ.qualitaet) };

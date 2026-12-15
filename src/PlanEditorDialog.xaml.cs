@@ -1950,7 +1950,8 @@ namespace Stundenplan_V2
             var p = _bewParam;
             return LehrerDiagnose.Berechne(belegung, blocks, _slots,
                        p.LehrerStammdaten, p.StrafeHohl, p.StrafeDoppelHohl, p.StrafeDreifachHohl,
-                       p.StrafeStdFolge, true, p.ExtraFreieTage, p.LehrerFreiTageMinus2, p.ExtraFreieStunden, p.FreieStundenBereich, p.LehrerFreieStundenMinus2)
+                       p.StrafeStdFolge, true, p.ExtraFreieTage, p.LehrerFreiTageMinus2, p.ExtraFreieStunden, p.FreieStundenBereich, p.LehrerFreieStundenMinus2,
+                       p.LehrerFreiTageMinus3, p.VerbotMinus2)
                    .ToDictionary(d => d.Lehrer, d => d);
         }
 
@@ -6964,14 +6965,16 @@ namespace Stundenplan_V2
                     if (!_bewParam.FreieStundenBereich.TryGetValue(lehrer, out var bereich))
                         continue;
 
+                    // FS (465–467): Band-Tage zusaetzlich zu den harten freien Tagen (wie der Solver).
+                    int harteFt = HarteFreieTageEditor(lehrer);
                     string cacheKey = "FS::" + lehrer;
                     if (!freiVorCache.TryGetValue(cacheKey, out int vor))
                     {
-                        vor = FreieStunden.ZaehleFreieBandTage(lehrer, _belegung, _blocks, _slots, _tage, bereich.von, bereich.bis);
+                        vor = FreieStunden.ZaehleFreieBandTageZusaetzlich(lehrer, _belegung, _blocks, _slots, _tage, bereich.von, bereich.bis, harteFt);
                         freiVorCache[cacheKey] = vor;
                     }
 
-                    int nach = FreieStunden.ZaehleFreieBandTage(lehrer, probe, _blocks, _slots, _tage, bereich.von, bereich.bis);
+                    int nach = FreieStunden.ZaehleFreieBandTageZusaetzlich(lehrer, probe, _blocks, _slots, _tage, bereich.von, bereich.bis, harteFt);
                     if (nach < gefordert && nach < vor) return true;
                 }
             }
@@ -7112,11 +7115,13 @@ namespace Stundenplan_V2
             // --- Lehrer-Diagnose vorher/nachher (meldeMinus2 fuer Editor erzwungen) ---
             var diagVor = LehrerDiagnose.Berechne(_belegung, _blocks, _slots,
                 p.LehrerStammdaten, p.StrafeHohl, p.StrafeDoppelHohl, p.StrafeDreifachHohl,
-                p.StrafeStdFolge, true, p.ExtraFreieTage, p.LehrerFreiTageMinus2, p.ExtraFreieStunden, p.FreieStundenBereich, p.LehrerFreieStundenMinus2)
+                p.StrafeStdFolge, true, p.ExtraFreieTage, p.LehrerFreiTageMinus2, p.ExtraFreieStunden, p.FreieStundenBereich, p.LehrerFreieStundenMinus2,
+                p.LehrerFreiTageMinus3, p.VerbotMinus2)
                 .ToDictionary(d => d.Lehrer, d => d);
             var diagNach = LehrerDiagnose.Berechne(probeBelegung, _blocks, _slots,
                 p.LehrerStammdaten, p.StrafeHohl, p.StrafeDoppelHohl, p.StrafeDreifachHohl,
-                p.StrafeStdFolge, true, p.ExtraFreieTage, p.LehrerFreiTageMinus2, p.ExtraFreieStunden, p.FreieStundenBereich, p.LehrerFreieStundenMinus2)
+                p.StrafeStdFolge, true, p.ExtraFreieTage, p.LehrerFreiTageMinus2, p.ExtraFreieStunden, p.FreieStundenBereich, p.LehrerFreieStundenMinus2,
+                p.LehrerFreiTageMinus3, p.VerbotMinus2)
                 .ToDictionary(d => d.Lehrer, d => d);
 
             Zeile("Lehrer:");
@@ -7212,8 +7217,9 @@ namespace Stundenplan_V2
                     _bewParam.FreieStundenBereich != null &&
                     _bewParam.FreieStundenBereich.TryGetValue(l, out var fsBereich))
                 {
-                    int fsVor = FreieStunden.ZaehleFreieBandTage(l, _belegung, _blocks, _slots, _tage, fsBereich.von, fsBereich.bis);
-                    int fsNach = FreieStunden.ZaehleFreieBandTage(l, probeBelegung, _blocks, _slots, _tage, fsBereich.von, fsBereich.bis);
+                    int fsHarteFt = HarteFreieTageEditor(l);
+                    int fsVor = FreieStunden.ZaehleFreieBandTageZusaetzlich(l, _belegung, _blocks, _slots, _tage, fsBereich.von, fsBereich.bis, fsHarteFt);
+                    int fsNach = FreieStunden.ZaehleFreieBandTageZusaetzlich(l, probeBelegung, _blocks, _slots, _tage, fsBereich.von, fsBereich.bis, fsHarteFt);
                     Feld("FS[" + FreieStunden.FormatBereich(fsBereich.von, fsBereich.bis) + "] " + fsVor + "->" + fsNach,
                          rot: fsNach < fsVor);
                 }
@@ -7282,6 +7288,15 @@ namespace Stundenplan_V2
         private void AddImmer(List<string> liste, string name, int vor, int nach)
         {
             liste.Add(name + " " + vor + "->" + nach);
+        }
+
+        // FS (465–467): harte Forderung "Freie Tage" (-3 oder -2 mit Verbot) fuer die
+        // Zaehlung der Band-Tage zusaetzlich zu den freien Tagen – wie im Solver.
+        private int HarteFreieTageEditor(string lehrer)
+        {
+            if (_bewParam == null) return 0;
+            return FreieStunden.HarteFreieTage(lehrer, _bewParam.ExtraFreieTage,
+                _bewParam.LehrerFreiTageMinus2, _bewParam.LehrerFreiTageMinus3, _bewParam.VerbotMinus2);
         }
 
         // Zaehlt die freien Tage eines Lehrers in einer Belegung (Tage ganz ohne Unterricht).
@@ -8068,8 +8083,9 @@ namespace Stundenplan_V2
                     bool zwingend = minus3 || (minus2 && _bewParam.VerbotMinus2);
                     if (!zwingend) continue;
 
-                    int bandNach = FreieStunden.ZaehleFreieBandTage(
-                        lehrer, probe, _blocks, _slots, _tage, bereich.von, bereich.bis);
+                    int bandNach = FreieStunden.ZaehleFreieBandTageZusaetzlich(
+                        lehrer, probe, _blocks, _slots, _tage, bereich.von, bereich.bis,
+                        HarteFreieTageEditor(lehrer));
                     if (bandNach < gefordert)
                         { Add("Lehrer " + lehrer + " haette nur " + bandNach
                                + " statt " + gefordert + " zwingende(r) freie(s) Band-Tag(e) ["
@@ -8172,11 +8188,40 @@ namespace Stundenplan_V2
                         && (v.Tag == "" || v.Tag == tag)
                         && (v.Stunde == 0 || v.Stunde == stunde);
 
+                // FM (470–473): fehlendes freies Band ("Freie Stunden", UNr = 0, ohne
+                // Tag/Stunde) haengt an der Lehrkraft. Gelb werden ihre Stunden im
+                // Band an Tagen, an denen Verschieben das Band frei machen koennte.
+                if (v.UNr == 0 && (v.Kategorie == "Freie Stunden -3"
+                                   || v.Kategorie == "Freie Stunden -2 (Verbot)"
+                                   || v.Kategorie == "Hinweis: freie Stunden -2 (weich)"))
+                    return StundeLiegtImFehlendenBand(block, v.Lehrer, tag, stunde);
+
                 // An eine konkrete UNr gebundene Verletzungen wie bisher.
                 return v.UNr == block.UNr
                     && (v.Tag == "" || v.Tag == tag)
                     && (v.Stunde == 0 || v.Stunde == stunde);
             }).ToList();
+        }
+
+        // FM (470): Liegt diese Stunde der Lehrkraft in ihrem Band "Freie Stunden",
+        // und kann das Band an diesem Tag ueberhaupt als frei zaehlen? Tage, an
+        // denen eine Band-Stunde per ZWL -3 gesperrt ist, zaehlen nie (wie Solver
+        // und Pruefung, FreieStunden.ZaehleFreieBandTageZusaetzlich) - dort hilft
+        // Verschieben nicht, also bleibt die Stunde ungefaerbt.
+        private bool StundeLiegtImFehlendenBand(UnterrichtsBlock block, string lehrer, string tag, int stunde)
+        {
+            if (string.IsNullOrEmpty(lehrer) || !block.Teile.Any(t => t.Lehrer == lehrer)) return false;
+            if (_bewParam?.FreieStundenBereich == null ||
+                !_bewParam.FreieStundenBereich.TryGetValue(lehrer, out var bereich)) return false;
+            if (stunde < bereich.von || stunde > bereich.bis) return false;
+
+            foreach (var z in _slots)
+            {
+                if (z.WTag != tag || z.Stunde < bereich.von || z.Stunde > bereich.bis) continue;
+                if (z.LehrerWunsch != null && z.LehrerWunsch.TryGetValue(lehrer, out int lw) && lw == -3)
+                    return false;
+            }
+            return true;
         }
 
         // Hat ein Block in einem bestimmten Slot eine (weiche) Warnung?

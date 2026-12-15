@@ -119,5 +119,88 @@ namespace Stundenplan_V2
 
             return frei;
         }
+
+        /// <summary>
+        /// FS (465–467, 15.12.2026): harte Forderung "Freie Tage" einer Lehrkraft –
+        /// Anzahl aus StD, wenn sie -3 ist oder -2 mit aktivem "Verbot -2"; sonst 0
+        /// (weiche Wuensche reservieren keine Tage, wie MaxBand im Solver).
+        /// </summary>
+        public static int HarteFreieTage(
+            string lehrer,
+            Dictionary<string, int> extraFreieTage,
+            HashSet<string> lehrerFreiTageMinus2,
+            HashSet<string> lehrerFreiTageMinus3,
+            bool verbotMinus2)
+        {
+            if (extraFreieTage == null || !extraFreieTage.TryGetValue(lehrer, out int n) || n <= 0) return 0;
+            bool m3 = lehrerFreiTageMinus3 != null && lehrerFreiTageMinus3.Contains(lehrer);
+            bool m2 = lehrerFreiTageMinus2 != null && lehrerFreiTageMinus2.Contains(lehrer);
+            return (m3 || (m2 && verbotMinus2)) ? n : 0;
+        }
+
+        /// <summary>
+        /// FS (465–467): Freie Band-Tage ZUSAETZLICH zu den geforderten freien Tagen –
+        /// so, wie der Solver sie zaehlt (free[l,day] + freeBand[l,day] &lt;= 1: ein Tag ist
+        /// nie zugleich freier Tag und Band-Tag). Gezaehlt wird die beste Aufteilung,
+        /// die der Solver finden kann:
+        ///   B  = Tage mit freiem Band (wie ZaehleFreieBandTage),
+        ///   E  = ganz unterrichtsfreie Tage, die als freier Tag zaehlen duerfen
+        ///        (nicht komplett per ZWL -3 gesperrt – wie bei den freien Tagen),
+        ///   N  = harte Forderung "Freie Tage" (HarteFreieTage).
+        /// Die freien Tage werden zuerst aus E ohne B genommen (dort zaehlt das Band
+        /// ohnehin nicht), erst danach aus E und B:
+        ///   Ergebnis = |B| - min(|E und B|, max(0, N - |E ohne B|)).
+        /// Mit N = 0 ist das Ergebnis gleich ZaehleFreieBandTage.
+        /// </summary>
+        public static int ZaehleFreieBandTageZusaetzlich(
+            string lehrer,
+            int[,] belegung,
+            List<UnterrichtsBlock> blocks,
+            List<ZeitSlot> slots,
+            List<string> tage,
+            int von,
+            int bis,
+            int harteFreieTage)
+        {
+            int B = blocks.Count;
+            int S = slots.Count;
+
+            var lehrerBloecke = new List<int>();
+            for (int b = 0; b < B; b++)
+                if (blocks[b].Teile.Any(t => t.Lehrer == lehrer)) lehrerBloecke.Add(b);
+
+            bool IstZwlMinus3(int s) =>
+                slots[s].LehrerWunsch != null &&
+                slots[s].LehrerWunsch.TryGetValue(lehrer, out int lw) && lw == -3;
+            bool Belegt(int s) => lehrerBloecke.Any(b => belegung[b, s] == 1);
+
+            int bandTage = 0, freiOhneBand = 0, freiMitBand = 0;
+            foreach (var tag in tage)
+            {
+                var tagSlots = new List<int>();
+                for (int s = 0; s < S; s++)
+                    if (slots[s].WTag == tag) tagSlots.Add(s);
+                if (tagSlots.Count == 0) continue;
+
+                var bandSlots = tagSlots.Where(s => slots[s].Stunde >= von && slots[s].Stunde <= bis).ToList();
+
+                // Band-Tag: Band existiert, keine Band-Stunde per ZWL -3 gesperrt,
+                // kein Unterricht im Band (identisch zu ZaehleFreieBandTage).
+                bool bandZaehlt = bandSlots.Count > 0 &&
+                                  !bandSlots.Any(IstZwlMinus3) &&
+                                  !bandSlots.Any(Belegt);
+
+                // Freier Tag: nicht komplett per ZWL -3 gesperrt (istFixFrei) und
+                // den ganzen Tag ohne Unterricht (identisch zur Pruefung der freien Tage).
+                bool tagZaehlt = !tagSlots.All(IstZwlMinus3) && !tagSlots.Any(Belegt);
+
+                if (bandZaehlt) bandTage++;
+                if (tagZaehlt && bandZaehlt) freiMitBand++;
+                else if (tagZaehlt) freiOhneBand++;
+            }
+
+            int reserviert = Math.Min(freiMitBand, Math.Max(0, harteFreieTage - freiOhneBand));
+            return bandTage - reserviert;
+        }
     }
 }

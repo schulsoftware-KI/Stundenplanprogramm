@@ -752,7 +752,8 @@ namespace Stundenplan_V2
             // =====================================================
             // 9b. FREIE STUNDEN (Teilband): harte Prüfung für -3 (und -2 mit
             //     Verbot), -2 ohne Verbot als Hinweis. Zaehlweise identisch zum
-            //     Solver (FreieStunden.ZaehleFreieBandTage).
+            //     Solver: Band-Tage ZUSAETZLICH zu den harten freien Tagen
+            //     (FreieStunden.ZaehleFreieBandTageZusaetzlich, FS 465–467).
             // =====================================================
             if (extraFreieStunden != null && extraFreieStunden.Count > 0 &&
                 freieStundenBereich != null)
@@ -773,23 +774,27 @@ namespace Stundenplan_V2
                     bool hart = istMinus3 || (istMinus2 && verbotMinus2Lehrer);
                     if (!hart && !meldeLeherMinus2) continue;
 
-                    int freieBandTage = FreieStunden.ZaehleFreieBandTage(
-                        lehrer, belegung, blocks, slots, alleTageFs, bereich.von, bereich.bis);
+                    int harteFt = FreieStunden.HarteFreieTage(
+                        lehrer, extraFreieTage, lehrerFreiTageMinus2, lehrerFreiTageMinus3, verbotMinus2Lehrer);
+                    int freieBandTage = FreieStunden.ZaehleFreieBandTageZusaetzlich(
+                        lehrer, belegung, blocks, slots, alleTageFs, bereich.von, bereich.bis, harteFt);
 
                     int fehlend = gewünscht - freieBandTage;
                     if (fehlend <= 0) continue;
 
                     string bandTxt = FreieStunden.FormatBereich(bereich.von, bereich.bis);
+                    // FS (468): nennen, dass das Band zusaetzlich zu den freien Tagen zaehlt.
+                    string zusatzTxt = harteFt > 0 ? $" – zusätzlich zu {harteFt} freien Tag(en)" : "";
                     if (hart)
                         verletzungen.Add(new Verletzung(
                             istMinus3 ? "Freie Stunden -3" : "Freie Stunden -2 (Verbot)",
                             "", 0, 0, lehrer, "",
-                            $"Freie Stunden (Band {bandTxt}): gefordert {gewünscht} Tag(e), vorhanden {freieBandTage} (−{fehlend}); komplett ZWL-gesperrte Bänder zählen nicht."));
+                            $"Freie Stunden (Band {bandTxt}): gefordert {gewünscht} Tag(e), vorhanden {freieBandTage} (−{fehlend}){zusatzTxt}; komplett ZWL-gesperrte Bänder zählen nicht."));
                     else
                         verletzungen.Add(new Verletzung(
                             "Hinweis: freie Stunden -2 (weich)",
                             "", 0, 0, lehrer, "",
-                            $"Wunsch: Band {bandTxt} an {gewünscht} Tag(en) frei, vorhanden {freieBandTage} (−{fehlend}). Im Solver nur weiche Strafe."));
+                            $"Wunsch: Band {bandTxt} an {gewünscht} Tag(en) frei, vorhanden {freieBandTage} (−{fehlend}){zusatzTxt}. Im Solver nur weiche Strafe."));
                 }
             }
 

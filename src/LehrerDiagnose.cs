@@ -89,7 +89,11 @@ namespace Stundenplan_V2
             HashSet<string> lehrerFreiTageMinus2 = null,
             Dictionary<string, int> extraFreieStunden = null,
             Dictionary<string, (int von, int bis)> freieStundenBereich = null,
-            HashSet<string> lehrerFreieStundenMinus2 = null)
+            HashSet<string> lehrerFreieStundenMinus2 = null,
+            // FS (465–467): fuer die Zaehlung der Band-Tage zusaetzlich zu den
+            // HARTEN freien Tagen (-3 bzw. -2 mit Verbot) – wie im Solver.
+            HashSet<string> lehrerFreiTageMinus3 = null,
+            bool verbotMinus2Lehrer = false)
         {
             // Alle Lehrer ermitteln
             var alleLehrern = blocks
@@ -294,8 +298,10 @@ namespace Stundenplan_V2
                         freieStundenBereich.TryGetValue(lehrer, out var fsBereich))
                     {
                         var tageListe = tage is List<string> tl ? tl : tage.ToList();
-                        int freieBandTage = FreieStunden.ZaehleFreieBandTage(
-                            lehrer, belegung, blocks, slots, tageListe, fsBereich.von, fsBereich.bis);
+                        int harteFt = FreieStunden.HarteFreieTage(
+                            lehrer, extraFreieTage, lehrerFreiTageMinus2, lehrerFreiTageMinus3, verbotMinus2Lehrer);
+                        int freieBandTage = FreieStunden.ZaehleFreieBandTageZusaetzlich(
+                            lehrer, belegung, blocks, slots, tageListe, fsBereich.von, fsBereich.bis, harteFt);
                         diag.Minus2FreieStundenVerletzungen = Math.Max(0, fsGewünscht - freieBandTage);
                         // In den rasterfesten "-2-frei"-Wert der Diag-Tabelle einrechnen.
                         diag.Minus2FreiTageVerletzungen += diag.Minus2FreieStundenVerletzungen;

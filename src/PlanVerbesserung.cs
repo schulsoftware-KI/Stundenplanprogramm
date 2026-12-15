@@ -942,8 +942,11 @@ namespace Stundenplan_V2
                     bool hart = hatMinus3 || (hatMinus2 && input.VerbotMinus2Verletzungen);
                     if (!hart) continue;
 
-                    int freieBandTage = FreieStunden.ZaehleFreieBandTage(
-                        name, belegung, blocks, slots, tageListeFs, bereich.von, bereich.bis);
+                    // FS (465–467): Band-Tage zusaetzlich zu den harten freien Tagen (wie das Modell).
+                    int harteFt = FreieStunden.HarteFreieTage(name, input.ExtraFreieTage,
+                        input.LehrerFreiTageMinus2, input.LehrerFreiTageMinus3, input.VerbotMinus2Verletzungen);
+                    int freieBandTage = FreieStunden.ZaehleFreieBandTageZusaetzlich(
+                        name, belegung, blocks, slots, tageListeFs, bereich.von, bereich.bis, harteFt);
                     if (freieBandTage < gefordert) return false;
                 }
             }
@@ -1444,8 +1447,11 @@ namespace Stundenplan_V2
                     if (!input.ExtraFreieStunden.TryGetValue(lehrer, out int gewünscht) || gewünscht <= 0) continue;
                     if (!input.FreieStundenBereich.TryGetValue(lehrer, out var bereich)) continue;
 
-                    int freieBandTage = FreieStunden.ZaehleFreieBandTage(
-                        lehrer, belegung, blocks, slots, alleTageFs, bereich.von, bereich.bis);
+                    // FS (465–467): Band-Tage zusaetzlich zu den harten freien Tagen (wie das Modell).
+                    int harteFt = FreieStunden.HarteFreieTage(lehrer, input.ExtraFreieTage,
+                        input.LehrerFreiTageMinus2, input.LehrerFreiTageMinus3, input.VerbotMinus2Verletzungen);
+                    int freieBandTage = FreieStunden.ZaehleFreieBandTageZusaetzlich(
+                        lehrer, belegung, blocks, slots, alleTageFs, bereich.von, bereich.bis, harteFt);
                     int fehlend = Math.Max(0, gewünscht - freieBandTage);
                     strafe += fehlend * input.StrafeMinus2Verletzungen;
                 }

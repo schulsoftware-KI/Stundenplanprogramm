@@ -33,8 +33,8 @@ namespace Stundenplan_V2.Vertretung
             "„Abrufen“. Die App liefert nur Prüfsummen – Namen, Geburtsdatum und Klasse kommen aus diesem Ordner.\n" +
             "3. Vorschau prüfen, ggf. Probedatei (Klassen/Stufen, kürzerer Zeitraum) → „Datei schreiben…“ → in SchILD von Hand " +
             "importieren.\n\n" +
-            "Übertragen: entschuldigt (J, auch beurlaubt) und unentschuldigt (N). Nicht: offen, Verspätungen, schulische " +
-            "Veranstaltung. Fach und Lehrkraft über die Fächer- und Kürzeltabelle (Reiter „Zuordnung“).\n\n" +
+            "Übertragen: entschuldigt (J) und unentschuldigt (N). Nicht: offen, Verspätungen, beurlaubt und schulische " +
+            "Veranstaltung (beide keine Fehlzeit). Fach und Lehrkraft über die Fächer- und Kürzeltabelle (Reiter „Zuordnung“).\n\n" +
             "Vor der ersten echten Übertragung: SchILD-Datenbank sichern, Probedatei für eine Klasse und wenige Tage importieren, " +
             "mit der Konferenzübersicht der App vergleichen und prüfen, ob ein zweiter Import desselben Zeitraums doppelt zählt. Bis " +
             "dahin bleibt die Fehlzeiten-CSV der App der sichere Weg.";
@@ -360,8 +360,9 @@ namespace Stundenplan_V2.Vertretung
             TxtRwCode.Text = "";
             var z = a.Zahlen;
             TxtRwAbruf.Text = $"Abgeholt: Schuljahr {a.Schuljahr}, {SchildText.DatumText(a.Von)} – {SchildText.DatumText(a.Bis)} " +
-                              $"(Code von {a.Akteur}) · {z.Entschuldigt + z.Unentschuldigt + z.Beurlaubt} Fehlstunden von {z.Schueler} " +
-                              $"Schülern · nicht übertragen: offen {z.Offen}, Verspätungen {z.Verspaetungen}.";
+                              $"(Code von {a.Akteur}) · {z.Entschuldigt + z.Unentschuldigt} Fehlstunden von {z.Schueler} " +
+                              $"Schülern · nicht übertragen: offen {z.Offen}, Verspätungen {z.Verspaetungen}, beurlaubt " +
+                              $"{z.Beurlaubt + z.BeurlaubtNichtUebertragen}.";
             _rwSetzen = true;
             try
             {

@@ -8,9 +8,11 @@ namespace VertretungApi.Services;
 // =====================================================================
 //  Fehlzeiten und Entschuldigungen (Phase 3.2).
 //
-//  Zählung: Fehlstunden = „fehlt" + „beurlaubt" (beurlaubt = entschuldigt);
-//  Verspätungen getrennt (Anzahl + Minuten); „schulische Veranstaltung" ist
-//  keine Fehlzeit. Jede Fehlstunde/Verspätung ist offen, entschuldigt oder
+//  Zählung: Fehlstunden = „fehlt"; Verspätungen getrennt (Anzahl + Minuten);
+//  „beurlaubt" und „schulische Veranstaltung" sind keine Fehlzeit (BU,
+//  Entscheidung 455, 15.12.2026 – vorher zählte „beurlaubt" als entschuldigte
+//  Fehlstunde); beide stehen nur zur Info als eigene Zahl dabei (456). Das Soll
+//  der Fehlquote enthält beide Stunden weiter (457). Jede Fehlstunde/Verspätung ist offen, entschuldigt oder
 //  unentschuldigt (Entscheidungen 13–18, Nutzer 02.11.2026):
 //   - Klassenleitung (Sek I) / Stufenkoordination (Sek II) / Admin: alles –
 //     Zeiträume entschuldigen (decken auch später nachgetragene Stunden ab),
@@ -177,7 +179,7 @@ public static class FehlzeitenService
 
     private static FzSummeDto Summe(IEnumerable<Zeile> zeilen)
     {
-        int fehl = 0, ent = 0, offen = 0, unent = 0, versp = 0, minuten = 0, vOffen = 0, vUnent = 0, veranst = 0;
+        int fehl = 0, ent = 0, offen = 0, unent = 0, versp = 0, minuten = 0, vOffen = 0, vUnent = 0, veranst = 0, beurl = 0;
         foreach (var z in zeilen)
         {
             switch (z.Status)
@@ -188,9 +190,8 @@ public static class FehlzeitenService
                     else if (z.Bewertung == FehlBewertung.Unentschuldigt) unent++;
                     else offen++;
                     break;
-                case AnwesenheitStatus.Beurlaubt:
-                    fehl++;
-                    ent++;
+                case AnwesenheitStatus.Beurlaubt:   // BU (455): keine Fehlzeit, nur zur Info
+                    beurl++;
                     break;
                 case AnwesenheitStatus.Verspaetet:
                     versp++;
@@ -203,7 +204,7 @@ public static class FehlzeitenService
                     break;
             }
         }
-        return new FzSummeDto(fehl, ent, offen, unent, versp, minuten, vOffen, vUnent, veranst);
+        return new FzSummeDto(fehl, ent, offen, unent, versp, minuten, vOffen, vUnent, veranst, beurl);
     }
 
     /// <summary>Phase 4.3 (CSV-Export): dieselbe Zählung für Werte aus einer eigenen Abfrage.</summary>
@@ -577,9 +578,9 @@ public static class FehlzeitenService
     private static FzEintragDto EintragDto(Zeile z, KbNutzer? u, bool leitung)
     {
         bool fehlzeit = z.Status is AnwesenheitStatus.Fehlt or AnwesenheitStatus.Verspaetet;
+        // BU (455): „beurlaubt“ hat wie „schulische Veranstaltung“ keine Bewertung (keine Fehlzeit).
         string? bewertung = z.Status switch
         {
-            AnwesenheitStatus.Beurlaubt => FehlBewertung.Entschuldigt.ToString(),
             AnwesenheitStatus.Fehlt or AnwesenheitStatus.Verspaetet => z.Bewertung.ToString(),
             _ => null
         };

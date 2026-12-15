@@ -684,12 +684,11 @@ public static class KlassenbuchService
     }
 
     /// <summary>
-    /// Bewertung für die Anzeige: Beurlaubt = entschuldigt, schulische Veranstaltung = keine
-    /// Fehlzeit (null); sonst die gespeicherte Bewertung (Offen | Entschuldigt | Unentschuldigt).
+    /// Bewertung für die Anzeige: beurlaubt und schulische Veranstaltung = keine Fehlzeit (null, BU 455);
+    /// sonst die gespeicherte Bewertung (Offen | Entschuldigt | Unentschuldigt).
     /// </summary>
     public static string? BewertungText(Anwesenheit a) => a.Status switch
     {
-        AnwesenheitStatus.Beurlaubt => FehlBewertung.Entschuldigt.ToString(),
         AnwesenheitStatus.Fehlt or AnwesenheitStatus.Verspaetet => a.Bewertung.ToString(),
         _ => null
     };

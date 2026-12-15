@@ -273,7 +273,8 @@ function etFehlzeitenZeigen(d) {
       karte(s.entschuldigt || 0, "entschuldigt"),
       karte(s.offen || 0, "offen"),
       karte(s.unentschuldigt || 0, "unentschuldigt"),
-      karte(s.verspaetungen || 0, "Verspätungen")),
+      karte(s.verspaetungen || 0, "Verspätungen"),
+      s.beurlaubungen > 0 ? karte(s.beurlaubungen, "beurlaubt (keine Fehlzeit)") : null),   // BU (456)
   ];
   if (eintraege.length) {
     teile.push(h("h2", { class: "fz-titel" }, "Einzelne Stunden"),
@@ -283,7 +284,8 @@ function etFehlzeitenZeigen(d) {
           h("span", { class: "k-rechts" }, ET_STATUS[e.status] || e.status)),
         h("span", { class: "k-unten" }, [
           e.minuten ? `${e.minuten} Min.` : null,
-          e.bewertung ? (ET_BEWERTUNG[e.bewertung] || e.bewertung) : null,
+          e.bewertung ? (ET_BEWERTUNG[e.bewertung] || e.bewertung)
+            : e.status === "Beurlaubt" || e.status === "Schulveranstaltung" ? "keine Fehlzeit" : null,   // BU (455)
           e.grund ? (FZ_GRUND[e.grund] || e.grund) : null,
         ].filter(Boolean).join(" · ")))))));
   } else {

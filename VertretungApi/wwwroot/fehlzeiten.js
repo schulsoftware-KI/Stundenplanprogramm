@@ -1256,6 +1256,7 @@ function fzRenderSchueler(d) {
     // Phase 4.1: Fehlquote (nur Anzeige, keine Schwelle)
     d.soll > 0 ? karte(fzProzent(fzQuote(s.fehlstunden, d.soll)), "Fehlquote",
       `${s.fehlstunden} von ${d.soll} ${d.soll === 1 ? "Stunde" : "Stunden"}`) : null,
+    s.beurlaubungen > 0 ? karte(s.beurlaubungen, "beurlaubt", "keine Fehlzeit") : null,   // BU (456)
     s.schulveranstaltungen > 0 ? karte(s.schulveranstaltungen, "schulische Veranst.", "keine Fehlzeit") : null,
   ].filter(Boolean));
 
@@ -1329,15 +1330,16 @@ function fzEintragZeile(e) {
   let bew = null;
   if (e.bewertung) {
     bew = FZ_BEWERTUNG[e.bewertung] || e.bewertung;
-    if (e.status === "Beurlaubt") bew = "entschuldigt";
-    else if (e.bewertung === "Entschuldigt" && e.grund) bew = `entschuldigt · ${FZ_GRUND[e.grund] || e.grund}`;
+    if (e.bewertung === "Entschuldigt" && e.grund) bew = `entschuldigt · ${FZ_GRUND[e.grund] || e.grund}`;
+  } else if (e.status === "Beurlaubt" || e.status === "Schulveranstaltung") {
+    bew = "keine Fehlzeit";   // BU (455): beurlaubt zählt wie schulische Veranstaltung nicht als Fehlzeit
   }
   const art = e.bewertung ? "b-" + e.bewertung.toLowerCase() : "b-keine";
   const wer = e.lehrer && !gleich(e.lehrer, e.grundLehrer) ? `${e.grundLehrer}, Vertretung ${e.lehrer}` : e.grundLehrer;
   const hinweis = [];
   if (e.entschuldigungId) hinweis.push("über Entschuldigung");
   if (e.sperrgrund) hinweis.push(e.sperrgrund);
-  else if (e.bewertetVon && e.bewertung && e.status !== "Beurlaubt" && e.bewertung !== "Offen")
+  else if (e.bewertetVon && e.bewertung && e.bewertung !== "Offen")
     hinweis.push(`von ${e.bewertetVon}`);
 
   const inhalt = [

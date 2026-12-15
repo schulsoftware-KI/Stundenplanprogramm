@@ -9,18 +9,20 @@ namespace VertretungApi.Dtos;
 /// <summary>Wählbarer Zeitraum: „hj1“, „hj2“ bzw. „sj“ (ohne 2. Halbjahr).</summary>
 public sealed record RwZeitraumDto(string Id, string Text, DateOnly Von, DateOnly Bis);
 
-/// <summary>Zahlen eines Zeitraums. Übertragen werden entschuldigt, unentschuldigt und beurlaubt (= entschuldigt).</summary>
+/// <summary>Zahlen eines Zeitraums. Übertragen werden entschuldigt und unentschuldigt; beurlaubte Stunden seit BU (458)
+/// nicht mehr.</summary>
 public sealed record RwZahlenDto(
     int Entschuldigt,
     int Unentschuldigt,
-    int Beurlaubt,
+    int Beurlaubt,              // übertragen als J – seit BU immer 0 (bleibt für Desktops bis v1.1.x)
     int Offen,                  // Fehlstunden ohne Bewertung – nicht übertragen
     int Verspaetungen,          // SchILD kennt keine Minuten – nicht übertragen
     int Schulveranstaltung,     // nicht übertragen
     int Doppelt,                // dieselbe Stunde zweimal erfasst – eine zählt (unentschuldigt vor entschuldigt)
     int OhnePruefsumme,         // Fehlstunden von Schülern ohne Prüfsumme (nicht aus SchILD importiert) – kein Treffer
     int SchuelerOhnePruefsumme,
-    int Schueler);              // Schüler mit übertragbaren Fehlstunden (mit Prüfsumme)
+    int Schueler,               // Schüler mit übertragbaren Fehlstunden (mit Prüfsumme)
+    int BeurlaubtNichtUebertragen);   // BU (458): beurlaubte Stunden – keine Fehlzeit, nicht übertragen
 
 /// <summary>Frühere Bereitstellung laut Download-Protokoll (Abruf, vollständige Datei bzw. Probedatei).</summary>
 public sealed record RwFruehererDto(string Art, DateTime Zeit, string Akteur, DateOnly Von, DateOnly Bis, string Was);

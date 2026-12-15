@@ -9,9 +9,11 @@ namespace VertretungApi.Services;
 // =====================================================================
 //  P4b (5.3a, Entscheidungen 210–213): Rückweg der Fehlstunden nach SchILD (SchuelerFehlstunden.dat).
 //
-//  Übertragen werden Fehlstunden mit Bewertung entschuldigt (J) bzw. unentschuldigt (N); beurlaubte Stunden zählen als
-//  entschuldigt (Frage A). Nicht übertragen: offene Fehlstunden, Verspätungen (SchILD kennt keine Minuten) und
-//  schulische Veranstaltungen – die Zahlen stehen in der Vorschau. Dieselbe Stunde zweimal erfasst (zwei Lektionen
+//  Übertragen werden Fehlstunden mit Bewertung entschuldigt (J) bzw. unentschuldigt (N). Nicht übertragen: offene
+//  Fehlstunden, Verspätungen (SchILD kennt keine Minuten), beurlaubte Stunden und schulische Veranstaltungen (beide
+//  keine Fehlzeit) – die Zahlen stehen in der Vorschau. BU (458, 15.12.2026; ändert 211): bis v1.1.x gingen beurlaubte
+//  Stunden als J mit. Für ältere Desktops bleibt das Feld „Beurlaubt“ (übertragen) und ist jetzt immer 0; die nicht
+//  übertragenen beurlaubten Stunden stehen in „BeurlaubtNichtUebertragen“. Dieselbe Stunde zweimal erfasst (zwei Lektionen
 //  zur selben Zeit) zählt einmal, unentschuldigt vor entschuldigt.
 //
 //  Fach = Fach der Stunde laut Plan des Tages (bei einer Vertretung bleibt das Fach des Schülers, bei „verlegt hin“
@@ -101,7 +103,7 @@ public static class SchildRueckweg
 
     private static (List<RwZeileDto>, RwZahlenDto) Auswerten(List<Roh> roh)
     {
-        int offen = 0, versp = 0, veranst = 0;
+        int offen = 0, versp = 0, veranst = 0, beurlaubt = 0;
         var kandidaten = new Dictionary<(int, DateOnly, int), (Roh R, string Art)>();
         int doppelt = 0;
         foreach (var r in roh)
@@ -111,7 +113,7 @@ public static class SchildRueckweg
             {
                 case AnwesenheitStatus.Verspaetet: versp++; break;
                 case AnwesenheitStatus.Schulveranstaltung: veranst++; break;
-                case AnwesenheitStatus.Beurlaubt: art = Beurlaubt; break;
+                case AnwesenheitStatus.Beurlaubt: beurlaubt++; break;   // BU (458): keine Fehlzeit, nicht übertragen
                 case AnwesenheitStatus.Fehlt:
                     if (r.Bewertung == FehlBewertung.Entschuldigt) art = Entschuldigt;
                     else if (r.Bewertung == FehlBewertung.Unentschuldigt) art = Unentschuldigt;
@@ -148,7 +150,8 @@ public static class SchildRueckweg
             string lehrkraft = (verlegt && !string.IsNullOrWhiteSpace(r.Lehrer) ? r.Lehrer : r.GrundLehrer).Trim().ToUpperInvariant();
             zeilen.Add(new RwZeileDto(r.ExtId!, r.Datum, r.Stunde, (r.Fach ?? "").Trim(), lehrkraft, art));
         }
-        return (zeilen, new RwZahlenDto(ent, unent, beur, offen, versp, veranst, doppelt, ohne, schuelerOhne.Count, schueler.Count));
+        return (zeilen, new RwZahlenDto(ent, unent, beur, offen, versp, veranst, doppelt, ohne, schuelerOhne.Count, schueler.Count,
+            beurlaubt));
     }
 
     /// <summary>Stunden ohne Anwesenheit im Zeitraum (wie Klassenbuch → „Nicht erfasst“, Ansicht „Alle“).</summary>
@@ -175,8 +178,9 @@ public static class SchildRueckweg
 
     public static string AbrufText(RwZahlenDto z, string desktop)
         => $"Fehlstunden für SchILD – abgeholt vom {desktop}: {z.Entschuldigt + z.Unentschuldigt + z.Beurlaubt} Fehlstunden " +
-           $"(entschuldigt {z.Entschuldigt}, unentschuldigt {z.Unentschuldigt}, beurlaubt {z.Beurlaubt}) von {z.Schueler} " +
-           $"Schülern; nicht übertragen: offen {z.Offen}, Verspätungen {z.Verspaetungen}, ohne Prüfsumme {z.OhnePruefsumme}";
+           $"(entschuldigt {z.Entschuldigt}, unentschuldigt {z.Unentschuldigt}) von {z.Schueler} " +
+           $"Schülern; nicht übertragen: offen {z.Offen}, Verspätungen {z.Verspaetungen}, beurlaubt {z.BeurlaubtNichtUebertragen}, " +
+           $"ohne Prüfsumme {z.OhnePruefsumme}";
 
     public static string DateiText(RwDateiMeldungDto m, string desktop)
         => (m.Probe ? "Probedatei" : "Datei") + $" SchuelerFehlstunden.dat geschrieben ({desktop}): Jahr {m.Jahr}, Abschnitt " +

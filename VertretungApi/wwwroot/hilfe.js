@@ -220,6 +220,7 @@ const HI_THEMEN = [
           "Kurslehrkraft kann es dann nicht mehr ändern."],
         ["Fehlquote", "Fehlstunden geteilt durch die erfassten Stunden, in denen die Person dabei sein sollte."],
         ["schulische Veranstaltung", "z. B. Ausflug oder Wettbewerb – zählt nicht als Fehlzeit."],
+        ["beurlaubt", "auf Antrag vom Unterricht freigestellt – zählt nicht als Fehlzeit (steht zur Info im Schülerdetail)."],   // BU
         ["abgemeldet", "Für die Stunde liegt eine Fehlmeldung vor (z. B. telefonisch beim Sekretariat) – noch keine " +
           "Entschuldigung."],   // P7a
         ["Doppelstunde", "zwei direkt aufeinanderfolgende Stunden desselben Unterrichts."],
@@ -634,7 +635,8 @@ const HI_THEMEN = [
     inhalt: [
       "„Fehlzeiten als CSV …“ in der Übersicht deiner Klasse bzw. Stufe speichert die Summen für die Verwaltung " +
         "als Tabelle – für Excel, Semikolon-getrennt.",
-      "Eine Zeile je Schüler; in der Oberstufe zusätzlich je Kurs eine Zeile (Spalte „Kurs“, leer = Summe).",
+      "Eine Zeile je Schüler; in der Oberstufe zusätzlich je Kurs eine Zeile (Spalte „Kurs“, leer = Summe). Die letzte " +
+        "Spalte „beurlaubt“ zählt beurlaubte Stunden – sie sind keine Fehlstunden.",
       "Vorher zeigt der Dialog, wie viele Stunden noch offen oder nicht erfasst sind – die Summen können sich dann " +
         "noch ändern. Speichern ist trotzdem möglich. Es gilt der Zeitraum, den du oben gewählt hast.",
       { nur: "admin", teile: ["Als Admin kannst du auch **alle Klassen und Stufen** in einer Datei speichern."] },
@@ -1028,8 +1030,9 @@ const HI_THEMEN = [
       { liste: [
         "**Zeitraum** wählen – Standard ist das laufende bzw. gerade beendete Halbjahr. Für eine Probedatei geht auch ein " +
           "kurzer Zeitraum.",
-        "Die Zahlen prüfen: **offene** Fehlstunden, **Verspätungen** und **schulische Veranstaltungen** werden nicht " +
-          "übertragen, **beurlaubte** Stunden zählen als entschuldigt. Offene Fehlstunden vorher bewerten.",
+        "Die Zahlen prüfen: **offene** Fehlstunden, **Verspätungen**, **beurlaubte** Stunden und **schulische " +
+          "Veranstaltungen** werden nicht übertragen (beurlaubt und schulische Veranstaltung sind keine Fehlzeit). Offene " +
+          "Fehlstunden vorher bewerten.",
         "**„Abholcode erzeugen“** – der Code gilt 15 Minuten und für einen Abruf. Ein neuer Code ersetzt den alten.",
         "Im **Desktop**: Vertretungseditor → „SchILD-Daten…“ → aktuellen SchILD-Export wählen und prüfen → Reiter **„Rückweg“** → " +
           "Code eingeben → „Abrufen“ → Vorschau prüfen → **„Datei schreiben…“**. Die Datei dann in SchILD von Hand " +

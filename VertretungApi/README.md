@@ -286,8 +286,8 @@ Zugangszettel zum Drucken oder als CSV-Datei (Excel, Semikolon) und nur dieses e
   zusammengestellten Gruppe (`Lerngruppe` Typ `Gruppe`). Ist die Gruppe noch nicht
   zusammengestellt, kann für die Stunde nichts erfasst werden (`offeneGruppen`). Schüler einer
   Klasse mit klassenbezogen freiem Tag (Klassenfahrt) stehen nicht in der Liste.
-- **Status:** `Fehlt`, `Verspaetet` (Minuten 1–240), `Beurlaubt`, `Schulveranstaltung` (zählt
-  später nicht als Fehlzeit). Gespeichert werden nur Abweichungen; „erfasst von/am“ trennt
+- **Status:** `Fehlt`, `Verspaetet` (Minuten 1–240), `Beurlaubt`, `Schulveranstaltung` (die beiden
+  letzten zählen nicht als Fehlzeit). Gespeichert werden nur Abweichungen; „erfasst von/am“ trennt
   „alle anwesend“ von „nicht erfasst“.
 - **Rechte:** lesen und schreiben dürfen die haltende Lehrkraft (auch Vertretung, EVA,
   Verlegung), die ursprüngliche Lehrkraft, Klassenleitung/Stufenkoordination (zuständig für
@@ -336,8 +336,11 @@ Schulverwaltungs-PCs folgt später).
 
 Ohne `von`/`bis` gilt das laufende Schuljahr laut Kalender.
 
-- **Zählung:** Fehlstunden = „fehlt“ + „beurlaubt“ (beurlaubt = entschuldigt); Verspätungen getrennt
-  (Anzahl, Minuten); „schulische Veranstaltung“ ist keine Fehlzeit.
+- **Zählung:** Fehlstunden = „fehlt“; Verspätungen getrennt (Anzahl, Minuten); „beurlaubt“ und
+  „schulische Veranstaltung“ sind keine Fehlzeit und stehen nur zur Info in der Summe (`beurlaubungen`,
+  `schulveranstaltungen`); im Soll der Fehlquote bleiben beide Stunden. **BU (455–460, 15.12.2026):** bis v1.1.x zählte
+  „beurlaubt“ als entschuldigte Fehlstunde – die neue Zählung gilt rückwirkend für alle gespeicherten Stunden (der Status
+  selbst ist unverändert gespeichert, keine Migration). Die Fehlzeiten-CSV hat dafür am Ende die Spalte „beurlaubt“.
 - **Bewertung** je Fehlstunde/Verspätung: `Offen`, `Entschuldigt` (mit Grund `Krankheit`,
   `Arzttermin`, `Familiaer`, `Sonstiges` – kein Freitext) oder `Unentschuldigt`. Unentschuldigt
   wird nur von Hand gesetzt, es gibt keine Frist.
@@ -1378,8 +1381,9 @@ Abholcodes nur im Arbeitsspeicher). API: `Controllers/RueckwegController.cs`, `S
 `Schild\SchildDialog_Rueckweg.cs`, `SchildDialog.xaml(.cs)`, `SchildImportClient.cs`, `SchildProfil.cs`, `SchildZuordnung.cs`.
 
 - **App (nur Admin, JWT):** `GET /api/schild/rueckweg?von=&bis=` – Zeiträume (1./2. Halbjahr; Standard das laufende, in
-  den ersten 6 Wochen des 2. Halbjahres noch das 1.), Zahlen: übertragen (entschuldigt, beurlaubt = J, unentschuldigt) und
-  nicht übertragen (offen, Verspätungen, schulische Veranstaltung, ohne Prüfsumme, doppelt erfasst), nicht erfasste
+  den ersten 6 Wochen des 2. Halbjahres noch das 1.), Zahlen: übertragen (entschuldigt = J, unentschuldigt = N) und
+  nicht übertragen (offen, Verspätungen, beurlaubt – `beurlaubtNichtUebertragen` –, schulische Veranstaltung, ohne
+  Prüfsumme, doppelt erfasst; `beurlaubt` ist seit BU immer 0 und bleibt nur für Desktops bis v1.1.x), nicht erfasste
   Stunden, frühere Bereitstellungen, gültiger Code (ohne den Code). `bis` wird auf heute gekürzt.
   `POST /api/schild/rueckweg/code` `{von, bis}` → Abholcode (8 Zeichen ohne 0/O/1/I/L, 15 Minuten, ein Abruf; ein neuer
   ersetzt den alten; 5 Fehlversuche → verfallen). `DELETE /api/schild/rueckweg/code` macht ihn ungültig. Ein Neustart der
@@ -1388,7 +1392,7 @@ Abholcodes nur im Arbeitsspeicher). API: `Controllers/RueckwegController.cs`, `S
   (Entwicklung = nur Pseudodaten, 83) und Schlüsselkennung des letzten Imports (dann bleibt der Code gültig), danach den
   Code. Antwort: je Fehlstunde nur `extId`, `datum`, `stunde`, `fach` (der Stunde laut Plan; bei Vertretung das Fach des
   Schülers, bei „verlegt hin“ das der verlegten Stunde), `lehrkraft` (laut Grundplan bzw. der verlegten Stunde), `art`
-  (`entschuldigt` | `unentschuldigt` | `beurlaubt`) – **keine Namen** –, dazu Zahlen, Kalender, `halbjahrAb` und ein
+  (`entschuldigt` | `unentschuldigt`; bis v1.1.x auch `beurlaubt`, das der Desktop seit BU überspringt) – **keine Namen** –, dazu Zahlen, Kalender, `halbjahrAb` und ein
   `merkzeichen`. Download-Protokoll: Art `SchildRueckweg` (abgeholt), Akteur = wer den Code erzeugt hat.
   `POST /api/schild/rueckweg/datei` `{merkzeichen, von, bis, jahr, abschnitt, probe, klassen, zeilen, …}` – Meldung „Datei
   geschrieben“ (2 Stunden, höchstens 10 je Abruf) → Art `SchildRueckwegDatei` bzw. `SchildRueckwegProbe`.

@@ -123,7 +123,7 @@ public static class Auskunft
 
     private static string BewertungText(AnwesenheitStatus st, FehlBewertung b) => st switch
     {
-        AnwesenheitStatus.Beurlaubt => "entschuldigt (beurlaubt)",
+        AnwesenheitStatus.Beurlaubt => "keine Fehlzeit",   // BU (455)
         AnwesenheitStatus.Schulveranstaltung => "keine Fehlzeit",
         _ => b switch
         {
@@ -155,7 +155,7 @@ public static class Auskunft
     public sealed record FehlZeile(DateOnly Datum, string Schuljahr, AnwesenheitStatus Status, int? Minuten, FehlBewertung Bewertung);
 
     public sealed record HalbjahrSumme(string Schuljahr, int Halbjahr, int Fehlstunden, int Entschuldigt, int Offen,
-        int Unentschuldigt, int Verspaetungen, int Minuten, int VerspaetungenOffen, int Veranstaltungen);
+        int Unentschuldigt, int Verspaetungen, int Minuten, int VerspaetungenOffen, int Veranstaltungen, int Beurlaubungen);
 
     /// <param name="halbjahrAb">2. Halbjahr ab je Schuljahr (fehlt: alles 1. Halbjahr).</param>
     public static List<HalbjahrSumme> Summen(IEnumerable<FehlZeile> zeilen, IReadOnlyDictionary<string, DateOnly?> halbjahrAb)
@@ -165,7 +165,7 @@ public static class Auskunft
                      .GroupBy(z => (z.Schuljahr, Hj: halbjahrAb.TryGetValue(z.Schuljahr, out var h) && h is DateOnly ab && z.Datum >= ab ? 2 : 1))
                      .OrderBy(g => g.Key.Schuljahr, StringComparer.Ordinal).ThenBy(g => g.Key.Hj))
         {
-            int fehl = 0, ent = 0, offen = 0, unent = 0, versp = 0, min = 0, vOffen = 0, veranst = 0;
+            int fehl = 0, ent = 0, offen = 0, unent = 0, versp = 0, min = 0, vOffen = 0, veranst = 0, beurl = 0;
             foreach (var z in g)
             {
                 switch (z.Status)
@@ -176,9 +176,8 @@ public static class Auskunft
                         else if (z.Bewertung == FehlBewertung.Unentschuldigt) unent++;
                         else offen++;
                         break;
-                    case AnwesenheitStatus.Beurlaubt:
-                        fehl++;
-                        ent++;
+                    case AnwesenheitStatus.Beurlaubt:   // BU (455): keine Fehlzeit
+                        beurl++;
                         break;
                     case AnwesenheitStatus.Verspaetet:
                         versp++;
@@ -190,7 +189,7 @@ public static class Auskunft
                         break;
                 }
             }
-            erg.Add(new HalbjahrSumme(g.Key.Schuljahr, g.Key.Hj, fehl, ent, offen, unent, versp, min, vOffen, veranst));
+            erg.Add(new HalbjahrSumme(g.Key.Schuljahr, g.Key.Hj, fehl, ent, offen, unent, versp, min, vOffen, veranst, beurl));
         }
         return erg;
     }
@@ -414,16 +413,16 @@ public static class Auskunft
             hjAb[kal.Schuljahr] = FehlzeitenService.HalbjahrAb(kal.Start, kal.Ende, kal.Schuljahr == w.Schuljahr ? w.HalbjahrAb : null);
         var summen = Summen(anw.Select(x => new FehlZeile(x.Datum, x.Schuljahr, x.Status, x.Minuten, x.Bewertung)), hjAb);
 
-        a5.Absatz("Gespeichert wird nur, was von „anwesend“ abweicht. Fehlstunden = fehlt + beurlaubt (beurlaubt zählt als " +
-                  "entschuldigt); schulische Veranstaltungen zählen nicht als Fehlzeit.", leise: true);
+        a5.Absatz("Gespeichert wird nur, was von „anwesend“ abweicht. Fehlstunden = fehlt; beurlaubte Stunden und " +
+                  "schulische Veranstaltungen zählen nicht als Fehlzeit.", leise: true);
         a5.Zwischen("Summen je Halbjahr");
-        a5.Tabelle(new[] { "Schuljahr", "Halbjahr", "Fehlst.", "entsch.", "offen", "unent.", "Versp.", "Min.", "Schulveranst." },
-            new[] { 1.4f, 1.1f, 1f, 1f, 1f, 1f, 1f, 1f, 1.4f },
+        a5.Tabelle(new[] { "Schuljahr", "Halbjahr", "Fehlst.", "entsch.", "offen", "unent.", "Versp.", "Min.", "beurl.", "Schulveranst." },
+            new[] { 1.4f, 1.1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f, 1.4f },
             summen.Select(x => new[]
             {
                 x.Schuljahr, $"{x.Halbjahr}.", N(x.Fehlstunden), N(x.Entschuldigt), N(x.Offen), N(x.Unentschuldigt),
                 x.VerspaetungenOffen > 0 ? $"{x.Verspaetungen} ({x.VerspaetungenOffen} offen)" : N(x.Verspaetungen),
-                N(x.Minuten), N(x.Veranstaltungen),
+                N(x.Minuten), N(x.Beurlaubungen), N(x.Veranstaltungen),
             }),
             "Keine Fehlzeiten gespeichert.");
 
@@ -531,7 +530,8 @@ public static class Auskunft
         var a9 = new AuskunftAbschnitt("9. Rückmeldung der Fehlstunden an SchILD-NRW");
         var abrufe = await db.DownloadProtokolle.AsNoTracking().Where(p => p.Art == SchildRueckweg.ArtAbruf)
             .OrderBy(p => p.Zeit).ToListAsync();
-        var fehlTage = anw.Where(x => x.Status is AnwesenheitStatus.Fehlt or AnwesenheitStatus.Beurlaubt).Select(x => x.Datum).ToList();
+        // BU (458): beurlaubte Stunden gehen nicht mehr an SchILD – nur „fehlt“ zählt.
+        var fehlTage = anw.Where(x => x.Status == AnwesenheitStatus.Fehlt).Select(x => x.Datum).ToList();
         bool kennung = !string.IsNullOrWhiteSpace(s.ExtId);
         a9.Tabelle(new[] { "übergeben am", "Zeitraum der Fehlstunden" }, new[] { 2.2f, 4f },
             abrufe.Where(p => kennung && fehlTage.Any(t => t >= p.Von && t <= p.Bis))

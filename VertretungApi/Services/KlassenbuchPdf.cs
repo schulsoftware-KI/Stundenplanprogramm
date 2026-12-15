@@ -143,10 +143,9 @@ public static class KlassenbuchPdf
             else
             {
                 col.Item().Element(x => FehlzeitenTabelle(x, b.Fehlzeiten));
-                col.Item().Text("Fehlstunden = fehlt + beurlaubt (beurlaubt zählt als entschuldigt); entsch./offen/unent. sind " +
-                                "davon. Offene Verspätungen stehen in Klammern. Fehlquote = Fehlstunden ÷ erfasste Stunden, " +
-                                "in denen die Schülerin bzw. der Schüler dabei sein sollte. Schulische Veranstaltungen zählen " +
-                                "nicht als Fehlzeit.")
+                col.Item().Text("Fehlstunden = fehlt; entsch./offen/unent. sind davon. Offene Verspätungen stehen in " +
+                                "Klammern. Fehlquote = Fehlstunden ÷ erfasste Stunden, in denen die Schülerin bzw. der Schüler " +
+                                "dabei sein sollte. Beurlaubte Stunden und schulische Veranstaltungen zählen nicht als Fehlzeit.")
                     .FontSize(Klein).FontColor(Colors.Grey.Darken1);
             }
 

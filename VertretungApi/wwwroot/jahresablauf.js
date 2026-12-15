@@ -662,17 +662,17 @@ function jaRwZeitraumGeaendert() {
 
 function jaRwZeigen(d) {
   const z = d.zahlen;
-  const ueber = z.entschuldigt + z.unentschuldigt + z.beurlaubt;
+  const ueber = z.entschuldigt + z.unentschuldigt + (z.beurlaubt || 0);   // BU: beurlaubt wird nicht mehr übertragen (0)
   const gewaehlt = jaRwZeitraum();
   el("rwInfo").textContent = `Zeitraum ${kurzDatum(d.von)} – ${kurzDatum(d.bis)}` +
     (gewaehlt && gewaehlt.bis > d.bis ? ` (bis heute${d.testdatum ? ", Testdatum" : ""} – spätere Stunden gibt es noch nicht)` : "") +
     (d.pseudo ? " · Pseudodaten (Entwicklung)" : "");
   el("rwZahlen").replaceChildren(
     h("p", { class: "rw-zeile" }, h("strong", null, "Wird übertragen: "),
-      `${ueber} Fehlstunden von ${z.schueler} Schülern – entschuldigt ${z.entschuldigt}, beurlaubt ${z.beurlaubt} ` +
-      `(zählt als entschuldigt), unentschuldigt ${z.unentschuldigt}.`),
+      `${ueber} Fehlstunden von ${z.schueler} Schülern – entschuldigt ${z.entschuldigt}, unentschuldigt ${z.unentschuldigt}.`),
     h("p", { class: "rw-zeile" }, h("strong", null, "Nicht übertragen: "),
-      `offen ${z.offen}, Verspätungen ${z.verspaetungen}, schulische Veranstaltung ${z.schulveranstaltung}` +
+      `offen ${z.offen}, Verspätungen ${z.verspaetungen}, beurlaubt ${z.beurlaubtNichtUebertragen || 0}, ` +
+      `schulische Veranstaltung ${z.schulveranstaltung}` +
       (z.ohnePruefsumme ? `, ohne Prüfsumme ${z.ohnePruefsumme} (${z.schuelerOhnePruefsumme} Schüler, nicht aus SchILD importiert)` : "") +
       (z.doppelt ? `, doppelt erfasst ${z.doppelt} (eine zählt)` : "") + "."),
     h("p", { class: "rw-zeile" }, h("strong", null, "Nicht erfasst: "),

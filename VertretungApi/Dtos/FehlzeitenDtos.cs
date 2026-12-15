@@ -14,8 +14,9 @@ namespace VertretungApi.Dtos;
 // =====================================================================
 
 /// <summary>
-/// Summen für einen Schüler bzw. eine Zeile. Fehlstunden = fehlt + beurlaubt (beurlaubt zählt
-/// als entschuldigt); schulische Veranstaltungen sind keine Fehlzeit und stehen nur zur Info dabei.
+/// Summen für einen Schüler bzw. eine Zeile. Fehlstunden = fehlt; beurlaubte Stunden und schulische
+/// Veranstaltungen sind keine Fehlzeit und stehen nur zur Info dabei (BU, 455/456 – bis v1.1.x zählte
+/// „beurlaubt“ als entschuldigte Fehlstunde).
 /// </summary>
 public record FzSummeDto(
     int Fehlstunden,
@@ -26,7 +27,8 @@ public record FzSummeDto(
     int VerspaetungMinuten,
     int VerspaetungenOffen,
     int VerspaetungenUnentschuldigt,
-    int Schulveranstaltungen);
+    int Schulveranstaltungen,
+    int Beurlaubungen);
 
 /// <summary>Eine Fehlstunde, Verspätung, Beurlaubung oder schulische Veranstaltung.</summary>
 public record FzEintragDto(

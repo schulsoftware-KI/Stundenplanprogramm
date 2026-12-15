@@ -18,7 +18,9 @@ namespace Stundenplan_V2.Vertretung
     //  Schülern des SchILD-Ordners gebildet (gleiche Eingabe wie beim Import, SchildNutzlast.ExtId) und so Nachname (mit
     //  „#Klasse“ wie im Export), Vorname, Geburtsdatum und Klasse des Abschnitts ergänzt.
     //
-    //  Inhalt von SchuelerFehlstunden.dat (211): je Fehlstunde J (entschuldigt, auch beurlaubt) bzw. N (unentschuldigt);
+    //  Inhalt von SchuelerFehlstunden.dat (211): je Fehlstunde J (entschuldigt) bzw. N (unentschuldigt). Beurlaubte
+    //  Stunden sind keine Fehlzeit und werden nicht übertragen (BU, 458, 15.12.2026 – vorher J); liefert eine ältere App
+    //  (bis v1.1.x) noch Zeilen „beurlaubt“, werden sie hier übersprungen und unter „nicht übertragen“ gezählt;
     //  zusammenhängende Stunden eines Tages mit gleichem Fach, gleicher Bewertung und gleicher Lehrkraft → eine Zeile
     //  von_Std.–bis_Std., Fehlstd. = Anzahl. Fach über die Fächertabelle der Zuordnung (Plan → SchILD; mehrdeutig → das
     //  Fach aus den Leistungsdaten des Schülers), Lehrkraft über die Kürzeltabelle (ohne festes Kürzel bleibt die Spalte
@@ -37,7 +39,8 @@ namespace Stundenplan_V2.Vertretung
     {
         public int Entschuldigt { get; set; }
         public int Unentschuldigt { get; set; }
-        public int Beurlaubt { get; set; }
+        public int Beurlaubt { get; set; }                   // App bis v1.1.x: als J übertragbar; seit BU immer 0
+        public int BeurlaubtNichtUebertragen { get; set; }   // BU (458): beurlaubt – keine Fehlzeit, nicht übertragen
         public int Offen { get; set; }
         public int Verspaetungen { get; set; }
         public int Schulveranstaltung { get; set; }
@@ -54,7 +57,7 @@ namespace Stundenplan_V2.Vertretung
         public int Stunde { get; set; }
         public string Fach { get; set; } = "";
         public string Lehrkraft { get; set; } = "";
-        /// <summary>entschuldigt | unentschuldigt | beurlaubt</summary>
+        /// <summary>entschuldigt | unentschuldigt (App bis v1.1.x auch „beurlaubt“ – wird übersprungen)</summary>
         public string Art { get; set; } = "";
     }
 
@@ -118,12 +121,11 @@ namespace Stundenplan_V2.Vertretung
         public int Anzahl { get; set; }
         public bool Entschuldigt { get; set; }
         public string Lehrkraft { get; set; } = "";
-        public int Beurlaubt { get; set; }               // davon beurlaubt (nur Anzeige)
 
         public string Name => $"{Nachname}, {Vorname}";
         public string DatumText => SchildText.DatumText(Datum);
         public string StundenText => VonStd == BisStd ? $"{VonStd}." : $"{VonStd}.–{BisStd}.";
-        public string JN => Entschuldigt ? (Beurlaubt == Anzahl ? "J (beurlaubt)" : "J") : "N";
+        public string JN => Entschuldigt ? "J" : "N";
     }
 
     public sealed class SchildRueckwegErgebnis
@@ -142,8 +144,9 @@ namespace Stundenplan_V2.Vertretung
         public int Fehlstunden { get; set; }
         public int J { get; set; }
         public int N { get; set; }
-        public int Beurlaubt { get; set; }
         // nicht übertragen
+        /// <summary>BU (458): Zeilen „beurlaubt“ einer älteren App (bis v1.1.x) – übersprungen.</summary>
+        public int Beurlaubt { get; set; }
         public int OhneTreffer { get; set; }
         public int SchuelerOhneTreffer { get; set; }
         public int AusserhalbAbschnitt { get; set; }
@@ -251,9 +254,10 @@ namespace Stundenplan_V2.Vertretung
 
             // ---- Fehlstunden zuordnen ----
             var ohneTreffer = new HashSet<string>(StringComparer.Ordinal);
-            var stunden = new List<(SchildSchueler S, DateOnly Datum, int Stunde, string Fach, bool J, bool Beurlaubt, string Lehrkraft)>();
+            var stunden = new List<(SchildSchueler S, DateOnly Datum, int Stunde, string Fach, bool J, string Lehrkraft)>();
             foreach (var z in a.Zeilen)
             {
+                if (z.Art == Beurlaubt) { r.Beurlaubt++; continue; }   // BU (458): keine Fehlzeit (ältere App)
                 if ((abVon is DateOnly av2 && z.Datum < av2) || (abBis is DateOnly ab2 && z.Datum > ab2)) { r.AusserhalbAbschnitt++; continue; }
                 if (z.Datum < von || z.Datum > bis) { r.AusserhalbZeitraum++; continue; }
                 if (doppelt.Contains(z.ExtId)) { r.PruefsummeDoppelt++; continue; }
@@ -295,7 +299,7 @@ namespace Stundenplan_V2.Vertretung
                     else Zaehle(r.OhneKuerzel, krz + (kk != null && kk.Count > 1 ? " (mehrdeutig)" : ""));
                 }
                 bool j = z.Art != Unentschuldigt;
-                stunden.Add((s, z.Datum, z.Stunde, fach, j, z.Art == Beurlaubt, lehrkraft));
+                stunden.Add((s, z.Datum, z.Stunde, fach, j, lehrkraft));
             }
             r.SchuelerOhneTreffer = ohneTreffer.Count;
 
@@ -311,7 +315,6 @@ namespace Stundenplan_V2.Vertretung
                     {
                         offen.BisStd = x.Stunde;
                         offen.Anzahl++;
-                        if (x.Beurlaubt) offen.Beurlaubt++;
                         continue;
                     }
                     if (offen != null) r.Zeilen.Add(offen);
@@ -327,8 +330,7 @@ namespace Stundenplan_V2.Vertretung
                         BisStd = x.Stunde,
                         Anzahl = 1,
                         Entschuldigt = x.J,
-                        Lehrkraft = x.Lehrkraft,
-                        Beurlaubt = x.Beurlaubt ? 1 : 0
+                        Lehrkraft = x.Lehrkraft
                     };
                 }
                 if (offen != null) r.Zeilen.Add(offen);
@@ -346,7 +348,6 @@ namespace Stundenplan_V2.Vertretung
             r.Fehlstunden = r.Zeilen.Sum(x => x.Anzahl);
             r.J = r.Zeilen.Where(x => x.Entschuldigt).Sum(x => x.Anzahl);
             r.N = r.Fehlstunden - r.J;
-            r.Beurlaubt = r.Zeilen.Sum(x => x.Beurlaubt);
             r.Schueler = r.Zeilen.Select(x => (x.Nachname, x.Vorname, x.Geburtsdatum)).Distinct().Count();
 
             // ---- Warnungen (ohne Namen) ----
@@ -446,9 +447,10 @@ namespace Stundenplan_V2.Vertretung
             var sb = new StringBuilder();
             sb.AppendLine($"Rückweg nach SchILD – {(a.Pseudo ? "Pseudodaten" : "echte Daten")}");
             sb.AppendLine($"Abgeholt: Schuljahr {a.Schuljahr}, {D(a.Von)} – {D(a.Bis)} (Code von {a.Akteur})");
-            sb.AppendLine($"  übertragbar laut App: {z.Entschuldigt + z.Unentschuldigt + z.Beurlaubt} Fehlstunden (entschuldigt " +
-                          $"{z.Entschuldigt}, beurlaubt {z.Beurlaubt}, unentschuldigt {z.Unentschuldigt}) von {z.Schueler} Schülern");
-            sb.AppendLine($"  nicht übertragen laut App: offen {z.Offen}, Verspätungen {z.Verspaetungen}, schulische " +
+            sb.AppendLine($"  übertragbar laut App: {z.Entschuldigt + z.Unentschuldigt} Fehlstunden (entschuldigt " +
+                          $"{z.Entschuldigt}, unentschuldigt {z.Unentschuldigt}) von {z.Schueler} Schülern");
+            sb.AppendLine($"  nicht übertragen laut App: offen {z.Offen}, Verspätungen {z.Verspaetungen}, beurlaubt " +
+                          $"{z.Beurlaubt + z.BeurlaubtNichtUebertragen} (keine Fehlzeit), schulische " +
                           $"Veranstaltung {z.Schulveranstaltung}, ohne Prüfsumme {z.OhnePruefsumme} ({z.SchuelerOhnePruefsumme} " +
                           $"Schüler), doppelt erfasst {z.Doppelt}; nicht erfasste Stunden {a.NichtErfasst}");
             sb.AppendLine();
@@ -460,7 +462,7 @@ namespace Stundenplan_V2.Vertretung
             }
             sb.AppendLine($"Datei: Jahr {r.Jahr}, Abschnitt {r.Abschnitt}, {D(r.Von)} – {D(r.Bis)}, {r.KlassenText}" +
                           (r.Probe ? " – PROBEDATEI" : ""));
-            sb.AppendLine($"  {r.Zeilen.Count} Zeilen, {r.Fehlstunden} Fehlstunden (J {r.J}, davon beurlaubt {r.Beurlaubt}; N {r.N}) " +
+            sb.AppendLine($"  {r.Zeilen.Count} Zeilen, {r.Fehlstunden} Fehlstunden (J {r.J}; N {r.N}) " +
                           $"von {r.Schueler} Schülern · Zeichensatz {zeichensatz}");
             sb.AppendLine($"  nicht in der Datei: außerhalb des Abschnitts {r.AusserhalbAbschnitt}, außerhalb des Zeitraums " +
                           $"{r.AusserhalbZeitraum}, andere Klassen {r.AndereKlassen}, ohne Treffer im Export {r.OhneTreffer} " +

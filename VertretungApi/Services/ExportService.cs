@@ -17,8 +17,9 @@ namespace VertretungApi.Services;
 //   - Summen je Schüler im Zeitraum; in der Oberstufe zusätzlich je Kurs eine
 //     Zeile (Spalte „Kurs", leer = Gesamtzeile). Spalten: SchILD-Id, Name,
 //     Vorname, Klasse, Kurs, Fehlstunden, entschuldigt, unentschuldigt, offen,
-//     Verspätungen, Minuten. Zählung wie die Konferenzübersicht (beurlaubt =
-//     entschuldigte Fehlstunde, schulische Veranstaltung zählt nicht).
+//     Verspätungen, Minuten, beurlaubt. Zählung wie die Konferenzübersicht
+//     (beurlaubt und schulische Veranstaltung zählen nicht als Fehlzeit; die
+//     beurlaubten Stunden stehen zur Info in der letzten Spalte – BU, 455/456).
 //   - Format wie die Zugangszettel: Semikolon, UTF-8 mit BOM, Formelschutz.
 //   - Die SchILD-Id bleibt leer: Die API kennt sie nicht (nur eine Prüfsumme, Entscheidungen
 //     72/85); den Rückweg nach SchILD erzeugt der Desktop (5.3).
@@ -125,7 +126,7 @@ public static class ExportService
         // PB-1a (299 e, F11): im Probebetrieb eine erste Zeile mit dem Vermerk (die Spaltenköpfe folgen darunter)
         if (Betrieb.Probebetrieb) CsvZeile(sb, ProbebetriebVermerk);
         CsvZeile(sb, "SchILD-Id", "Name", "Vorname", "Klasse", "Kurs",
-            "Fehlstunden", "entschuldigt", "unentschuldigt", "offen", "Verspätungen", "Minuten");
+            "Fehlstunden", "entschuldigt", "unentschuldigt", "offen", "Verspätungen", "Minuten", "beurlaubt");
 
         var gesehen = new HashSet<int>();   // „alle Klassen": jede Person nur einmal
         int zeilen = 0;
@@ -228,7 +229,8 @@ public static class ExportService
     private static void SummenZeile(StringBuilder sb, string ext, string name, string vorname, string klasse, string kurs, FzSummeDto s)
         => CsvZeile(sb, ext, name, vorname, klasse, kurs,
             s.Fehlstunden.ToString(Inv), s.Entschuldigt.ToString(Inv), s.Unentschuldigt.ToString(Inv),
-            s.Offen.ToString(Inv), s.Verspaetungen.ToString(Inv), s.VerspaetungMinuten.ToString(Inv));
+            s.Offen.ToString(Inv), s.Verspaetungen.ToString(Inv), s.VerspaetungMinuten.ToString(Inv),
+            s.Beurlaubungen.ToString(Inv));
 
     private static void CsvZeile(StringBuilder sb, params string[] werte)
         => sb.Append(string.Join(";", werte.Select(CsvZelle))).Append("\r\n");

@@ -25,8 +25,8 @@ namespace VertretungApi.Model;
 //     (offen/entschuldigt/unentschuldigt) samt Grund-Kategorie.
 //   - Entschuldigung: Zeitraum (von–bis) eines Schülers; deckt alle
 //     Fehlstunden und Verspätungen darin ab – auch später nachgetragene.
-//     „Beurlaubt" gilt immer als entschuldigt, „schulische Veranstaltung"
-//     ist keine Fehlzeit.
+//     „Beurlaubt" und „schulische Veranstaltung" sind keine Fehlzeit (BU,
+//     Entscheidung 455, 15.12.2026 – vorher galt „beurlaubt" als entschuldigt).
 //
 //  Phase 3.3 (Unterrichtsinhalt + Hausaufgaben, Entscheidungen 19–30):
 //   - Lektion trägt Thema und Hausaufgabe (mit Fälligkeit). Gespeichert wird
@@ -211,7 +211,7 @@ public class Anwesenheit
     public string? GeaendertVon { get; set; }
     public DateTime GeaendertAm { get; set; } = DateTime.UtcNow;
 
-    // Phase 3.2: Bewertung (gilt für Fehlt und Verspaetet; Beurlaubt ist immer entschuldigt).
+    // Phase 3.2: Bewertung (gilt nur für Fehlt und Verspaetet; Beurlaubt und Schulveranstaltung sind keine Fehlzeit).
     public FehlBewertung Bewertung { get; set; } = FehlBewertung.Offen;
     public FehlGrund? Grund { get; set; }
     public int? EntschuldigungId { get; set; }         // gesetzt, wenn ein Zeitraum sie abdeckt

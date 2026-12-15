@@ -320,9 +320,9 @@ public static partial class Jahresablauf
         const string text =
             "Fehlstunden einzeln an SchILD übergeben (Datei SchuelerFehlstunden.dat): hier einen Abholcode erzeugen, im Desktop " +
             "abholen (Vertretungseditor → „SchILD-Daten…“ → Reiter „Rückweg“) und die Datei schreiben; in SchILD von Hand importieren. " +
-            "Übertragen werden entschuldigte (auch beurlaubte) und unentschuldigte Fehlstunden – keine offenen, keine " +
-            "Verspätungen. Vor der ersten echten Übertragung die SchILD-Datenbank sichern und eine Probedatei (eine Klasse, " +
-            "wenige Tage) prüfen; bis dahin bleibt die Fehlzeiten-CSV der sichere Weg.";
+            "Übertragen werden entschuldigte und unentschuldigte Fehlstunden – keine offenen, keine Verspätungen und keine " +
+            "beurlaubten Stunden (keine Fehlzeit). Vor der ersten echten Übertragung die SchILD-Datenbank sichern und eine " +
+            "Probedatei (eine Klasse, wenige Tage) prüfen; bis dahin bleibt die Fehlzeiten-CSV der sichere Weg.";
         if (kal == null)
             return new JaKarteDto("rueckweg", titel, Grau, text + " Für das Schuljahr gibt es noch keinen Kalender.", null, null,
                 false, Array.Empty<JaPunktDto>());

@@ -43,8 +43,8 @@
 //  Schülerdetail und Listen; das Kontomenü „Fehlzeiten" heißt jetzt
 //  „Klassenbuch". Einträge landen nie im Browser-Speicher.
 //  Hilfe (Entscheidungen 52–59, Code in hilfe.js): „?" im Kopf, Kontomenü
-//  „Hilfe", Kurzkarten beim ersten Besuch; gespeichert wird nur der Merker
-//  „Kurzkarte gesehen" (bleibt beim Abmelden).
+//  „Hilfe"; „Kurz erklärt" steht seit KE (461–463) nur noch oben im
+//  Hilfe-Fenster (über „?"), ohne Merker im Browser.
 //  Einstellungen (P3, E-1, Code in einstellungen.js): Kontomenü „Einstellungen"
 //  (nur Admin). Name und Kurzname der Schule und die Dauer von „Angemeldet
 //  bleiben" kommen ohne Anmeldung aus /api/auth/optionen (Entscheidung 201):

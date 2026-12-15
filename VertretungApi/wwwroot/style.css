@@ -1653,22 +1653,19 @@ main.hausaufgaben { max-width: 720px; }
   .kopf { gap: 4px; padding-right: 10px; }
 }
 
-/* Kurzkarte „Kurz erklärt" */
-.hi-karte {
+/* „Kurz erklärt“ oben im Hilfe-Fenster (KE, 462; vorher eigene Box im Bereich) */
+.hi-kurz {
   display: grid;
   gap: 4px;
-  margin: 0 0 12px 0;
-  padding: 12px 14px 10px 14px;
+  margin: 0 0 6px 0;
+  padding: 10px 14px;
   border: 1px solid var(--linie);
   border-left: 4px solid var(--akzent);
   border-radius: 0 12px 12px 0;
   background: var(--papier);
 }
-.hi-karte-titel { margin: 0; font-size: 0.82rem; font-weight: 750; letter-spacing: 0.06em; text-transform: uppercase; color: var(--akzent); }
-.hi-karte-text { margin: 0; }
-.hi-karte-knoepfe { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 6px; }
-.hi-karte-knoepfe .hauptknopf, .hi-karte-knoepfe .textknopf { min-height: 44px; }
-main.klassenbuch > .hi-karte, main.fehlzeiten > .hi-karte { margin-top: 2px; }
+.hi-kurz-titel { margin: 0; font-size: 0.82rem; font-weight: 750; letter-spacing: 0.06em; text-transform: uppercase; color: var(--akzent); }
+.hi-kurz-text { margin: 0; }
 
 /* Hilfe-Dialog */
 .hi-dialog { padding-top: 14px; }
@@ -1708,10 +1705,6 @@ main.klassenbuch > .hi-karte, main.fehlzeiten > .hi-karte { margin-top: 2px; }
 
 /* Meine Fehlzeiten (Schüler): was „offen" heißt */
 .fz-ich-hinweis { margin: 4px 2px 0 2px; }
-
-@media print {
-  .hi-karte { display: none !important; }
-}
 
 /* =====================================================================
    Phase 4.3: Fehlzeiten als CSV, Jahresarchiv, Reiter „Downloads"

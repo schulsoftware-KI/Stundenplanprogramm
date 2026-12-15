@@ -5,13 +5,13 @@
 //  - „?"-Knopf oben im Kopf: erklärt den gerade sichtbaren Bereich (Thema +
 //    „Passt dazu"), von dort „Alle Hilfethemen".
 //  - Kontomenü „Hilfe": Themenliste – nur Themen, die zur eigenen Rolle passen.
-//  - Kurzkarte „Kurz erklärt" beim ersten Besuch von Plan, Stundenblatt,
-//    Klassenbuch (Personal) und Hausaufgaben (Schüler); „Verstanden" blendet
-//    sie auf diesem Gerät dauerhaft aus.
-//  - Browser-Speicher: nur der Merker, welche Kurzkarten gesehen wurden
-//    (localStorage, Schlüssel „hilfe:<Prüfsumme des Benutzernamens>"). Er
-//    bleibt beim Abmelden erhalten (Entscheidung 54) – app.js löscht beim
-//    Abmelden nur Schlüssel mit „u:<name>|".
+//  - „Kurz erklärt" (KE, Entscheidungen 461–463, 15.12.2026): Für Plan, Stundenblatt,
+//    Klassenbuch (Personal) und Hausaufgaben (Schüler) gibt es einen Kurztext. Er
+//    erscheint nur noch auf Abruf – oben im Hilfe-Fenster, wenn es über „?" geöffnet
+//    wird –, nie mehr von selbst als Box im Bereich (vorher: beim ersten Besuch,
+//    „Verstanden" mit Merker je Gerät, Entscheidungen 53/54).
+//  - Browser-Speicher: keiner mehr. Alte Merker „hilfe:<Prüfsumme>" (bis v1.2.0)
+//    löscht hilfeInit beim Start einmal.
 //  - Anrede „du" (Entscheidung 55). Alle Texte stehen unten gesammelt
 //    (HI_KARTEN, HI_THEMEN) und lassen sich ohne Neukompilieren ändern.
 //
@@ -45,11 +45,11 @@
 //  Texte
 // ---------------------------------------------------------------------
 
-/** Kurzkarten beim ersten Besuch eines Bereichs (2–3 Sätze). */
+/** Kurztexte „Kurz erklärt“ je Bereich (2–3 Sätze) – oben im Hilfe-Fenster, wenn es über „?“ geöffnet wird (KE, 462). */
 const HI_KARTEN = {
   plan: {
     text: "Hier siehst du deinen Stundenplan mit allen Änderungen. Rot durchgestrichen heißt: fällt weg oder ist " +
-      "geändert – daneben steht, was stattdessen gilt. Über das „?“ oben bekommst du jederzeit Hilfe.",
+      "geändert – daneben steht, was stattdessen gilt.",   // KE: Satz zum „?“ entfällt (steht jetzt im Hilfe-Fenster)
     thema: "plan",
   },
   stundenblatt: {
@@ -176,8 +176,7 @@ const HI_THEMEN = [
         "abgemeldet hast.",
       { nur: "faktor", teile: ["**„Zweiter Faktor…“** im Kontomenü: einrichten, neu einrichten, neue " +
         "Wiederherstellungscodes, ausschalten – siehe „Zweiter Faktor“."] },
-      "Beim Abmelden löscht die App, was sie für dich auf diesem Gerät gespeichert hat – nur der Merker, welche " +
-        "Kurzhinweise du schon gesehen hast, bleibt.",
+      "Beim Abmelden löscht die App, was sie für dich auf diesem Gerät gespeichert hat.",   // KE (463): kein Merker mehr
     ],
   },
   {
@@ -1091,12 +1090,6 @@ const HI_THEMEN = [
 //  Rollen: wer sieht welches Thema?
 // ---------------------------------------------------------------------
 
-const hi = {
-  karte: null,       // Id der gerade gezeigten Kurzkarte
-  karteThema: null,  // Thema hinter „Mehr dazu"
-  geplant: false,    // Neuberechnung angemeldet (MutationObserver)
-};
-
 function hiRollen() {
   const a = state.anmeldung;
   const r = { angemeldet: !!a, schueler: false, personal: false, lehrkraft: false, leitung: false, admin: false,
@@ -1153,7 +1146,7 @@ function hiNur(nur, r) {
 }
 
 // ---------------------------------------------------------------------
-//  Was ist gerade sichtbar? -> Thema, verwandte Themen, Kurzkarte
+//  Was ist gerade sichtbar? -> Thema, verwandte Themen, Kurztext („karte“, HI_KARTEN)
 // ---------------------------------------------------------------------
 
 const hiSichtbar = (id) => { const e = el(id); return !!e && !e.hidden; };
@@ -1263,15 +1256,25 @@ function hiThemaKnopf(t) {
   return h("button", { type: "button", class: "menuepunkt hi-themaknopf", onclick: () => hiZeigeThema(t.id) }, t.titel);
 }
 
-function hiZeigeThema(id, verwandt = null) {
+/** KE (462): Kasten „Kurz erklärt“ oben im Hilfe-Fenster (nur beim Öffnen über „?“ in einem Bereich mit Kurztext). */
+function hiKurzKasten(karteId) {
+  const k = karteId && HI_KARTEN[karteId];
+  if (!k) return null;
+  return h("section", { class: "hi-kurz", "aria-label": "Kurz erklärt" },
+    h("h3", { class: "hi-kurz-titel" }, "Kurz erklärt"),
+    h("p", { class: "hi-kurz-text" }, k.text));
+}
+
+function hiZeigeThema(id, verwandt = null, karteId = null) {
   const r = hiRollen();
   const t = hiThema(id);
-  if (!hiErlaubt(t, r)) { hiZeigeListe(); return; }
+  if (!hiErlaubt(t, r)) { hiZeigeListe(karteId); return; }
   el("hiTitel").textContent = t.titel;
   el("hiListeKnopf").hidden = false;
   const andere = (verwandt || []).filter((v) => v.id !== t.id);
   // Nachtrag 5.2b-1: ohne verwandte Themen kein Text „null" am Ende.
   el("hiInhalt").replaceChildren(
+    ...[hiKurzKasten(karteId)].filter(Boolean),
     ...t.inhalt.map((b) => hiBaustein(b, r)).flat(Infinity).filter(Boolean),
     ...(andere.length ? [h("div", { class: "hi-dazu" },
       h("h3", { class: "hi-zwischen" }, "Passt dazu"),
@@ -1280,11 +1283,11 @@ function hiZeigeThema(id, verwandt = null) {
   hiNachOben();
 }
 
-function hiZeigeListe() {
+function hiZeigeListe(karteId = null) {
   const r = hiRollen();
   el("hiTitel").textContent = "Hilfe";
   el("hiListeKnopf").hidden = true;
-  const teile = [];
+  const teile = [hiKurzKasten(karteId)].filter(Boolean);
   for (const g of HI_GRUPPEN) {
     const themen = HI_THEMEN.filter((t) => t.gruppe === g.id && hiErlaubt(t, r));
     if (!themen.length) continue;
@@ -1300,14 +1303,19 @@ function hiNachOben() {
   try { el("hiTitel").focus({ preventScroll: true }); } catch { /* egal */ }
 }
 
-/** Hilfe öffnen: ohne Thema die Hilfe zum sichtbaren Bereich (bzw. die Liste), mit liste=true die Themenliste. */
+/**
+ * Hilfe öffnen: ohne Thema die Hilfe zum sichtbaren Bereich (bzw. die Liste), mit liste=true die Themenliste.
+ * KE (462): Ohne Thema („?“) steht oben der Kurztext „Kurz erklärt“ des Bereichs, falls es einen gibt.
+ */
 function hilfeOeffnen(themaId = null, liste = false) {
   dialogAuf(el("hiDialog"));
   if (liste) { hiZeigeListe(); return; }
+  const k = themaId || !state.anmeldung ? null : hiKontext();
+  const karteId = k && k.karte && HI_KARTEN[k.karte] ? k.karte : null;
   const kontext = hiKontextThemen();
   const id = themaId || (kontext[0] && kontext[0].id);
-  if (!id) { hiZeigeListe(); return; }
-  hiZeigeThema(id, kontext);
+  if (!id) { hiZeigeListe(karteId); return; }
+  hiZeigeThema(id, kontext, karteId);
 }
 
 function hilfeSchliessen() {
@@ -1315,63 +1323,20 @@ function hilfeSchliessen() {
 }
 
 // ---------------------------------------------------------------------
-//  Kurzkarte beim ersten Besuch (Merker nur auf diesem Gerät)
+//  KE (463): alte Merker der Kurzkarten (bis v1.2.0) einmal löschen
 // ---------------------------------------------------------------------
 
-/** Schlüssel ohne Klarnamen: kurze Prüfsumme (FNV-1a) des Benutzernamens. */
-function hiSchluessel() {
-  const name = state.anmeldung ? state.anmeldung.benutzername.toLowerCase() : "";
-  let x = 2166136261;
-  for (const z of name) { x ^= z.codePointAt(0); x = Math.imul(x, 16777619) >>> 0; }
-  return "hilfe:" + x.toString(36);
-}
-
-function hiGesehen() {
-  const v = lokal.lesen(hiSchluessel(), []);
-  return Array.isArray(v) ? v : [];
-}
-
-function hiAlsGesehen(id) {
-  if (!state.anmeldung || !id) return;
-  const g = hiGesehen();
-  if (!g.includes(id)) { g.push(id); lokal.schreiben(hiSchluessel(), g); }
-}
-
-/** Kurzkarte an den Anfang des sichtbaren Bereichs setzen (nach „Zum Plan"). */
-function hiKarteEinsetzen(karte) {
-  const main = [...document.querySelectorAll("body > main")].find((m) => !m.hidden);
-  if (!main) return;
-  const kopf = main.querySelector(":scope > .verw-kopf");
-  if (kopf) { if (kopf.nextElementSibling !== karte) kopf.after(karte); }
-  else if (main.firstElementChild !== karte) main.prepend(karte);
-}
-
-function hiAktualisieren() {
-  hi.geplant = false;
-  const karte = el("hiKarte");
-  const k = state.anmeldung ? hiKontext() : null;
-  const id = k && k.karte && !hiGesehen().includes(k.karte) ? k.karte : null;
-  if (!id) {
-    hi.karte = null;
-    if (!karte.hidden) karte.hidden = true;
-    return;
-  }
-  const kontext = hiKontextThemen();
-  hi.karteThema = HI_KARTEN[id].thema || (kontext[0] && kontext[0].id) || null;
-  if (hi.karte !== id) {
-    hi.karte = id;
-    el("hiKarteText").textContent = HI_KARTEN[id].text;
-  }
-  // Nur ändern, was sich ändert: jedes Setzen von hidden meldet der Beobachter wieder.
-  if (el("hiKarteMehr").hidden !== !hi.karteThema) el("hiKarteMehr").hidden = !hi.karteThema;
-  hiKarteEinsetzen(karte);
-  if (karte.hidden) karte.hidden = false;
-}
-
-function hiPlanen() {
-  if (hi.geplant) return;
-  hi.geplant = true;
-  setTimeout(hiAktualisieren, 0);
+/** Entfernt alle Schlüssel „hilfe:…“ aus dem localStorage (früher: welche Kurzkarten gesehen wurden). */
+function hiAlteMerkerLoeschen() {
+  try {
+    const ls = window.localStorage;
+    const weg = [];
+    for (let i = 0; i < ls.length; i++) {
+      const key = ls.key(i);
+      if (key && key.startsWith("hilfe:")) weg.push(key);
+    }
+    for (const key of weg) ls.removeItem(key);
+  } catch { /* kein Speicher (privates Fenster o. Ä.): nichts zu löschen */ }
 }
 
 // ---------------------------------------------------------------------
@@ -1385,16 +1350,7 @@ function hilfeInit() {
   el("hiListeKnopf").addEventListener("click", hiZeigeListe);
   hintergrundSchliesst(el("hiDialog"), hilfeSchliessen);
 
-  el("hiKarteOk").addEventListener("click", () => {
-    hiAlsGesehen(hi.karte);
-    hiAktualisieren();
-  });
-  el("hiKarteMehr").addEventListener("click", () => {
-    const thema = hi.karteThema;
-    hiAlsGesehen(hi.karte);
-    hiAktualisieren();
-    hilfeOeffnen(thema);
-  });
+  hiAlteMerkerLoeschen();   // KE (463)
 
   // Anmeldung: „Passwort vergessen?" klappt den Hinweis auf (kein E-Mail-Reset).
   el("pwVergessen").addEventListener("click", () => {
@@ -1402,10 +1358,4 @@ function hilfeInit() {
     p.hidden = !p.hidden;
     el("pwVergessen").setAttribute("aria-expanded", String(!p.hidden));
   });
-
-  // Bereichswechsel erkennt die Hilfe an ein- und ausgeblendeten Elementen.
-  try {
-    new MutationObserver(hiPlanen).observe(document.body, { attributes: true, attributeFilter: ["hidden"], subtree: true });
-  } catch { /* sehr alter Browser: keine Kurzkarten */ }
-  hiPlanen();
 }

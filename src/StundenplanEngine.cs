@@ -640,6 +640,62 @@ namespace Stundenplan_V2
         }
 
         // =====================================================
+        // Dopp.Std.-Minimum je UNr (aus eigenen Stunden), für Fix-Relax auf das
+        // gesenkt, was mit den Fixierungen der UNr noch möglich ist. Ohne
+        // Fix-Relax unverändert die Vorgabe aus DoppelGruppen.EigenMinimum.
+        //   fixPaare = Doppelstunden, die ihre fixierten Stunden schon bilden
+        //   gesenkt  = Minimum wurde durch Fixierungen gesenkt
+        // =====================================================
+        private static (int[] minimum, int[] fixPaare, bool[] gesenkt) BestimmeEigeneMinima(
+            DoppelGruppen doppelG,
+            List<UnterrichtsBlock> blocks, List<ZeitSlot> slots,
+            bool[,] fixSlot, bool fixRelax,
+            List<(int stundeVor, int stundeNach)> grossePausen,
+            bool verbotSpäteDoppel, bool verbotMinus2Lehrer)
+        {
+            var minimum = (int[])doppelG.EigenMinimum.Clone();
+            var fixPaare = new int[blocks.Count];
+            var gesenkt = new bool[blocks.Count];
+            if (!fixRelax) return (minimum, fixPaare, gesenkt);
+
+            // Erlaubte Slots offener Stunden (Sperren, Kollision mit Fixierungen);
+            // nur gerechnet, wenn eine UNr teilweise fixiert ist.
+            Dictionary<UnterrichtsBlock, HashSet<int>> erlaubteSlots = null;
+
+            for (int b = 0; b < blocks.Count; b++)
+            {
+                if (minimum[b] <= 0) continue;
+                int block = b;
+                var fix = new HashSet<int>(
+                    Enumerable.Range(0, slots.Count).Where(s => fixSlot[block, s]));
+                if (fix.Count == 0) continue;
+                fixPaare[b] = DoppelGruppen.ZähleEigene(slots, fix.Contains);
+
+                var erlaubt = new HashSet<int>();
+                if (fix.Count < blocks[b].Wst)
+                {
+                    erlaubteSlots ??= SlotPruefung.Pruefe(blocks, slots, _klassenGruppen, verbotMinus2Lehrer)
+                        .ToDictionary(e => e.Block, e => new HashSet<int>(e.ErlaubteSlots));
+                    if (erlaubteSlots.TryGetValue(blocks[b], out var offen)) erlaubt = offen;
+                }
+
+                bool überPause = doppelG.Gruppen
+                    .Where(g => g.Mitglieder.Contains(block))
+                    .All(g => g.DoppelÜberPauseErlaubt);
+                bool PaarVerboten(int s) =>
+                    (!überPause && grossePausen != null && grossePausen.Any(p =>
+                        p.stundeVor == slots[s].Stunde && p.stundeNach == slots[s + 1].Stunde)) ||
+                    (verbotSpäteDoppel && slots[s].Stunde >= PlanBewertung.ErsteSpaeteStunde);
+
+                int möglich = DoppelGruppen.ErreichbaresMinimum(
+                    minimum[b], blocks[b].Wst, slots, fix, erlaubt, PaarVerboten);
+                gesenkt[b] = möglich < minimum[b];
+                minimum[b] = möglich;
+            }
+            return (minimum, fixPaare, gesenkt);
+        }
+
+        // =====================================================
         // Einheitliche Diagnose-Methode mit Flags für alle harten Constraints.
         // Wird aufgerufen mit unterschiedlichen Flag-Kombinationen,
         // um sequenziell den schuldigen Constraint zu finden.
@@ -857,6 +913,17 @@ namespace Stundenplan_V2
                         model.Add(LinearExpr.Sum(dVars) >= minD);
                         model.Add(LinearExpr.Sum(dVars) <= maxD);
                     }
+                }
+
+                // Minimum je UNr aus eigenen Stunden (wie im echten Solver)
+                for (int b = 0; b < B; b++)
+                {
+                    if (!doppelGDiag.EigenNötig(b)) continue;
+                    if (doppelstundenAusschlussFürUNr != null &&
+                        doppelstundenAusschlussFürUNr.Contains(blocks[b].UNr)) continue;
+                    if (ignoriereMinDoppelFürUNr != null &&
+                        ignoriereMinDoppelFürUNr.Contains(blocks[b].UNr)) continue;
+                    DoppelGruppen.FordereEigene(model, x, slots, b, doppelGDiag.EigenMinimum[b]);
                 }
 
                 // ZUSAMMENHANGS-CONSTRAINT (pro Gruppe): xOcc(Tag) <= 1 + 2*dSum(Tag).
@@ -2006,6 +2073,20 @@ namespace Stundenplan_V2
                         $"aber nur {fixDoppelPaare.Count} der fixierten Slots liegen benachbart (zu wenige mögliche Doppelstunden-Paare).");
             }
 
+            // 4) UNr teilt sich Klasse und Fach mit anderen, ist vollständig
+            //    fixiert und bildet zu wenige EIGENE Doppelstunden.
+            for (int b = 0; b < blocks.Count; b++)
+            {
+                if (!gruppen.EigenNötig(b)) continue;
+                int unr = blocks[b].UNr;
+                if (slots.Count(z => z.FixUNrn.Contains(unr)) < blocks[b].Wst) continue;
+                int eigene = DoppelGruppen.ZähleEigene(slots, s => slots[s].FixUNrn.Contains(unr));
+                if (eigene < gruppen.EigenMinimum[b])
+                    meldungen.Add(
+                        $"UNr {unr} ({BlockText(blocks[b])}): vollständig fixiert, benötigt mind. " +
+                        $"{gruppen.EigenMinimum[b]} Doppelstunde(n) aus eigenen Stunden (Dopp.Std.), die Fixierungen bilden aber nur {eigene}.");
+            }
+
             return meldungen;
         }
 
@@ -2104,8 +2185,46 @@ namespace Stundenplan_V2
                 }
             }
 
+            // Dasselbe je UNr, wenn sie sich Klasse und Fach mit anderen teilt und
+            // ihr Minimum deshalb aus eigenen Stunden erfüllen muss.
+            for (int b = 0; b < blocks.Count; b++)
+            {
+                if (!gruppen.EigenNötig(b)) continue;
+                int block = b;
+                bool überPause = gruppen.Gruppen
+                    .Where(g => g.Mitglieder.Contains(block))
+                    .All(g => g.DoppelÜberPauseErlaubt);
+
+                bool PaarErlaubt(int s)
+                {
+                    if (!überPause && grossePausen != null &&
+                        grossePausen.Any(p => p.stundeVor == slots[s].Stunde && p.stundeNach == slots[s + 1].Stunde))
+                        return false;
+                    return !verbotSpäteDoppel || slots[s].Stunde < PlanBewertung.ErsteSpaeteStunde ||
+                           (slots[s].FixUNrn.Contains(blocks[block].UNr) && slots[s + 1].FixUNrn.Contains(blocks[block].UNr));
+                }
+
+                int möglich = 0;
+                for (int s = 0; s < S - 1; s++)
+                    if (slots[s].WTag == slots[s + 1].WTag &&
+                        slots[s].Stunde + 1 == slots[s + 1].Stunde &&
+                        !SlotGesperrtFürBlock(s, blocks[b]) && !SlotGesperrtFürBlock(s + 1, blocks[b]) &&
+                        PaarErlaubt(s))
+                        möglich++;
+
+                if (möglich < gruppen.EigenMinimum[b])
+                    meldungen.Add(
+                        $"UNr {blocks[b].UNr} ({BlockText(blocks[b])}): benötigt mind. {gruppen.EigenMinimum[b]} Doppelstunde(n) aus " +
+                        $"eigenen Stunden (Dopp.Std.), es gibt aber nach Abzug der Sperren nur {möglich} mögliche(s) Zeitfenster.");
+            }
+
             return meldungen;
         }
+
+        // Fach und Klassen eines Unterrichts für Meldungen, z. B. „SP, 08A“.
+        private static string BlockText(UnterrichtsBlock block) =>
+            string.Join("/", block.Teile.Select(t => t.Fach).Distinct()) + ", " +
+            string.Join(",", block.Teile.SelectMany(t => t.Klassen).Distinct());
 
         // =====================================================
         // Prüft die "Zusammenhangs-Regel" (siehe ZUSAMMENHANGS-CONSTRAINT in
@@ -2246,7 +2365,11 @@ namespace Stundenplan_V2
             // der Ausschluss der einen die andere mit ein — die Bisektion ist dann
             // entsprechend gröber. Für den Diagnose-Hinweis genügt das.
 
-            var problemGruppen = gruppen.Gruppen.Where(g => g.MinDoppel > 0).ToList();
+            // Auch Gruppen mit Minimum 0, wenn eine ihrer UNrn eigene Doppelstunden
+            // braucht (EigenMinimum).
+            var problemGruppen = gruppen.Gruppen
+                .Where(g => g.MinDoppel > 0 || g.Mitglieder.Any(b => gruppen.EigenNötig(b)))
+                .ToList();
             if (problemGruppen.Count == 0)
                 return meldungen;
 
@@ -5386,6 +5509,14 @@ namespace Stundenplan_V2
                     }
                 }
             }
+
+            // Dopp.Std.-Minimum je UNr (aus eigenen Stunden). Fix-Relax senkt es
+            // nur so weit, wie die Fixierungen der UNr es unerreichbar machen.
+            var (eigenMin, eigenFixPaare, eigenGesenkt) = BestimmeEigeneMinima(
+                doppelG, blocks, slots, fixSlot, fixRelax, grossePausen, verbotSpäteDoppel, verbotMinus2Lehrer);
+            for (int b = 0; b < B; b++)
+                if (eigenGesenkt[b]) Gelockert("Doppelstunden-Minimum");
+
             foreach (var g in doppelG.Gruppen)
             {
                 // "Fächer beliebig oft am Tag": auch die Doppelstunden-Min/Max-
@@ -5398,14 +5529,21 @@ namespace Stundenplan_V2
                 if (fixRelax && g.Mitglieder.All(b => fixSlotAnzahl[b] >= blocks[b].Wst))
                     continue;
 
-                // Aggregierte Vorgaben (größter Spielraum): Max = max, Min = min.
+                // Aggregierte Vorgaben: Min = min, Max = max bzw. Summe der
+                // eigenen Minima (siehe DoppelGruppen).
                 int minD = g.MinDoppel;
                 int maxD = g.MaxDoppel;
 
+                // Fix-Relax: verhindern die Fixierungen einer UNr deren eigene
+                // Doppelstunde, kann auch die Gruppe nicht mehr verlangen.
+                if (fixRelax && g.Mitglieder.Any(b => eigenGesenkt[b]))
+                    minD = Math.Min(minD, g.Mitglieder.Sum(b => eigenMin[b]));
+
                 // Fix-Relax: bilden fixierte Stunden allein schon mehr
                 // Doppelstunden als erlaubt, wird das Maximum genau auf diese
-                // Zahl angehoben – weitere (nicht fixierte) Doppelstunden
-                // bleiben verboten.
+                // Zahl angehoben – dazu kommen nur die Doppelstunden, die andere
+                // UNrn der Gruppe für ihr eigenes Minimum noch brauchen. Weitere
+                // (nicht fixierte) Doppelstunden bleiben verboten.
                 if (fixRelax)
                 {
                     int fixPaare = 0;
@@ -5417,9 +5555,11 @@ namespace Stundenplan_V2
                                     g.SpurB.Any(b => fixSlot[b, s]) && g.SpurB.Any(b => fixSlot[b, s + 1]);
                         if (aFix || bFix) fixPaare++;
                     }
-                    if (fixPaare > maxD)
+                    int bedarf = fixPaare +
+                        g.Mitglieder.Sum(b => Math.Max(0, eigenMin[b] - eigenFixPaare[b]));
+                    if (bedarf > maxD)
                     {
-                        maxD = fixPaare;
+                        maxD = bedarf;
                         Gelockert("Doppelstunden-Maximum");
                     }
                 }
@@ -5457,6 +5597,13 @@ namespace Stundenplan_V2
 
                 model.Add(LinearExpr.Sum(dVars) <= maxD);
             }
+
+            // Teilen sich mehrere UNrn Klasse und Fach, muss jede ihr Minimum aus
+            // EIGENEN Stunden erfüllen. Im Teilplan nur, wenn sie verplant ist.
+            for (int b = 0; b < B; b++)
+                if (doppelG.EigenNötig(b))
+                    DoppelGruppen.FordereEigene(model, x, slots, b, eigenMin[b],
+                        teilplanModus ? platziert[blocks[b].UNr] : null);
 
             // =====================================================
             // VERBOT SPÄTE DOPPELSTUNDEN

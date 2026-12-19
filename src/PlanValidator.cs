@@ -267,7 +267,8 @@ namespace Stundenplan_V2
             // Gemeinsame (Klasse, Fach)-Doppelstundengruppen für die Abschnitte
             // 5, 6 und 8b — dieselbe Gruppierung/Erkennung wie der Solver
             // (DoppelGruppen): A/B-Wochen zweispurig, KKK-parallel als eine
-            // Stunde, Min/Max aggregiert (Min=min, Max=max), (E)=OR.
+            // Stunde, Min/Max aggregiert (Min = min, Max = max bzw. Summe der
+            // eigenen Minima), (E) = OR.
             var doppelG = DoppelGruppen.BaueGruppen(blocks);
 
             // =====================================================
@@ -326,6 +327,29 @@ namespace Stundenplan_V2
                         Klasse: g.Klasse,
                         BetroffeneUNrn: betroffene));
                 }
+            }
+
+            // 5b. Teilen sich mehrere UNrn Klasse und Fach, muss jede ihr Minimum aus
+            //     EIGENEN Stunden erfüllen – wie im Solver (DoppelGruppen.EigenNötig).
+            //     Nicht vollständig verplante UNrn sind nicht beurteilbar.
+            for (int b = 0; b < B; b++)
+            {
+                if (!doppelG.EigenNötig(b) || blockSlots[b].Count < blocks[b].Wst) continue;
+                int block = b;
+                int eigene = DoppelGruppen.ZähleEigene(slots, s => belegung[block, s] == 1);
+                if (eigene >= doppelG.EigenMinimum[b]) continue;
+
+                string klassen = string.Join(", ", blocks[b].Teile.SelectMany(t => t.Klassen).Distinct());
+                verletzungen.Add(new Verletzung(
+                    "Doppelstunden",
+                    "", 0, blocks[b].UNr,
+                    string.Join(", ", blocks[b].Teile.Select(t => t.Lehrer)
+                        .Where(x => !string.IsNullOrWhiteSpace(x)).Distinct()) + " | " + klassen,
+                    FachWert(blocks[b]),
+                    $"UNr {blocks[b].UNr}: {eigene} eigene Doppelstunde(n), verlangt mind. {doppelG.EigenMinimum[b]} (Dopp.Std.)",
+                    Klasse: blocks[b].Teile.SelectMany(t => t.Klassen).FirstOrDefault() ?? "",
+                    ZeilenText: blocks[b].Zeilentext,
+                    BetroffeneUNrn: new List<int> { blocks[b].UNr }));
             }
 
             // =====================================================

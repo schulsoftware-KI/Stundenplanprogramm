@@ -12,8 +12,8 @@ namespace Stundenplan_V2
     ///
     /// Vorbild ist StundenplanEngine.PlanenIntern. Abgedeckt sind:
     ///   Tagesregel, Keine 3 in Folge, Fach pro Klasse und Tag, Doppelstunden-
-    ///   Minimum/-Maximum, große Pause, Verbot später Doppelstunden, Fachraum
-    ///   (FGR) und Spät-Früh (-3).
+    ///   Minimum/-Maximum (je Klasse und Fach, Minimum auch je UNr), große Pause,
+    ///   Verbot später Doppelstunden, Fachraum (FGR) und Spät-Früh (-3).
     /// „Fächer beliebig oft am Tag“ (PM) sind wie im Solver ausgenommen: ganze
     /// UNrn von Tagesregel und „Keine 3 in Folge“ (PlanValidator.IstBeliebigOft),
     /// einzelne Fächer von „Fach pro Klasse und Tag“ und Doppelstunden-Min/Max.
@@ -83,6 +83,10 @@ namespace Stundenplan_V2
         private readonly bool[] _frei;                 // Block ganz „beliebig oft am Tag“
         private readonly int[,] _tagLimit;             // Block x Tag (mit Duldung)
         private readonly HashSet<(int b, int s)> _dreiErlaubt = new HashSet<(int b, int s)>();
+
+        // Doppelstunden aus eigenen Stunden je Block (DoppelGruppen.EigenNötig);
+        // 0 = keine Vorgabe. Ggf. auf den Stand des Ausgangsplans gesenkt.
+        private readonly int[] _eigenMin;
 
         private readonly List<GruppenInfo> _gruppen = new List<GruppenInfo>();
         private readonly List<int>[] _gruppenVonBlock;
@@ -159,7 +163,17 @@ namespace Stundenplan_V2
 
             // ---- (Klasse, Fach)-Gruppen ----
             _gruppenVonBlock = Enumerable.Range(0, _B).Select(_ => new List<int>()).ToArray();
-            foreach (var g in DoppelGruppen.BaueGruppen(blocks).Gruppen)
+            var doppelG = DoppelGruppen.BaueGruppen(blocks);
+            _eigenMin = new int[_B];
+            for (int b = 0; b < _B; b++)
+            {
+                if (!doppelG.EigenNötig(b)) continue;
+                int eigene = EigeneDoppel(start, b);
+                _eigenMin[b] = Math.Min(doppelG.EigenMinimum[b], eigene);
+                if (eigene < doppelG.EigenMinimum[b]) Dulde("Doppelstunden-Minimum je UNr");
+            }
+
+            foreach (var g in doppelG.Gruppen)
             {
                 var info = new GruppenInfo(g, StundenplanEngine.BildeKkkGruppen(blocks, g.Mitglieder), _tage.Count)
                 {
@@ -273,6 +287,7 @@ namespace Stundenplan_V2
 
             if (!TagesregelOk(belegung, b1, d2) || !TagesregelOk(belegung, b2, d1)) return false;
             if (!DreierOk(belegung, b1, s2) || !DreierOk(belegung, b2, s1)) return false;
+            if (!EigeneDoppelOk(belegung, b1) || !EigeneDoppelOk(belegung, b2)) return false;
             if (!RaumOk(belegung, b1, b2, s1) || !RaumOk(belegung, b1, b2, s2)) return false;
 
             foreach (int g in _gruppenVonBlock[b1])
@@ -286,6 +301,9 @@ namespace Stundenplan_V2
 
         private bool TagesregelOk(int[,] belegung, int b, int d) =>
             _frei[b] || StundenAmTag(belegung, b, d) <= _tagLimit[b, d];
+
+        private bool EigeneDoppelOk(int[,] belegung, int b) =>
+            _eigenMin[b] == 0 || EigeneDoppel(belegung, b) >= _eigenMin[b];
 
         private bool DreierOk(int[,] belegung, int b, int s)
         {
@@ -349,6 +367,14 @@ namespace Stundenplan_V2
         {
             int n = 0;
             foreach (int s in _tagSlots[d]) n += belegung[b, s];
+            return n;
+        }
+
+        private int EigeneDoppel(int[,] belegung, int b)
+        {
+            int n = 0;
+            for (int s = 0; s < _S - 1; s++)
+                if (_folgt[s] && belegung[b, s] == 1 && belegung[b, s + 1] == 1) n++;
             return n;
         }
 
@@ -431,6 +457,10 @@ namespace Stundenplan_V2
                     if (_folgt[s] && _folgt[s + 1] && !_dreiErlaubt.Contains((b, s)))
                         model.Add(x[b, s] + x[b, s + 1] + x[b, s + 2] <= 2);
             }
+
+            // Doppelstunden aus eigenen Stunden
+            foreach (int b in freigegeben)
+                DoppelGruppen.FordereEigene(model, x, _slots, b, _eigenMin[b]);
 
             // Regeln je (Klasse, Fach)-Gruppe
             for (int gi = 0; gi < _gruppen.Count; gi++)

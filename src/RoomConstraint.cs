@@ -27,7 +27,11 @@ namespace Stundenplan_V2
             // (Rest-Kapazitaet, min. 0). So wird eine von Fixierungen
             // verursachte Raumueberbelegung toleriert, ohne dass ein
             // freier Block zusaetzlich denselben Raum belegt.
-            bool[,] fixSlot = null)
+            bool[,] fixSlot = null,
+            // Abweichendes Limit je (Fachgruppe, Slot, Woche A?) – genutzt von
+            // "14. Loesung verbessern", das eine Ueberbelegung des Ausgangsplans
+            // an genau dieser Stelle duldet. null => fachraumLimit (unveraendert).
+            System.Func<string, int, bool, int> limitFür = null)
         {
             for (int s = 0; s < S; s++)
             {
@@ -56,7 +60,8 @@ namespace Stundenplan_V2
                         .Select(xb => LinearExpr.Term(x[xb.i, s], xb.bedarf))
                         .ToList();
                     if (aTerms.Count > 0)
-                        model.Add(LinearExpr.Sum(aTerms) <= System.Math.Max(0, fg.Value - aFixConst));
+                        model.Add(LinearExpr.Sum(aTerms) <= System.Math.Max(0,
+                            (limitFür != null ? limitFür(fg.Key, s, true) : fg.Value) - aFixConst));
 
                     // B-Woche-Constraint: B-Wochen-Blöcke + Blöcke ohne Wochengruppe
                     var bBlocks = fgBlocks.Where(xb => (xb.b.WochenGruppe ?? "") != "A").ToList();
@@ -66,7 +71,8 @@ namespace Stundenplan_V2
                         .Select(xb => LinearExpr.Term(x[xb.i, s], xb.bedarf))
                         .ToList();
                     if (bTerms.Count > 0)
-                        model.Add(LinearExpr.Sum(bTerms) <= System.Math.Max(0, fg.Value - bFixConst));
+                        model.Add(LinearExpr.Sum(bTerms) <= System.Math.Max(0,
+                            (limitFür != null ? limitFür(fg.Key, s, false) : fg.Value) - bFixConst));
                 }
             }
         }

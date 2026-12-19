@@ -73,5 +73,11 @@ namespace Stundenplan_V2
         /// </summary>
         public bool HatHarteRegel =>
             HohlWocheHart || FolgeHart || StdTagHart || DoppelHohlHart || DreifachHohlHart;
+
+        /// <summary>
+        /// Eigenständige Kopie. Die Ursachensuche schaltet darin testweise
+        /// einzelne harte Regeln ab, ohne die geladenen Stammdaten zu ändern.
+        /// </summary>
+        internal LehrerStammdaten Kopie() => (LehrerStammdaten)MemberwiseClone();
     }
 }

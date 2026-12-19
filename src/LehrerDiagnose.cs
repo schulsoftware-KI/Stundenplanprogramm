@@ -1002,6 +1002,10 @@ namespace Stundenplan_V2
                 {
                     if (blocks[b].Teile == null || blocks[b].Teile.Count == 0) continue;
 
+                    // "Fächer beliebig oft am Tag" (PM): von der Tagesregel
+                    // ausgenommen, wie im Solver und in PlanValidator §7.
+                    if (PlanValidator.IstBeliebigOft(blocks[b])) continue;
+
                     int maxD  = blocks[b].Teile.Max(t => t.MaxDoppel);
                     int limit = maxD > 0 ? 2 : 1;
 

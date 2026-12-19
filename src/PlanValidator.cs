@@ -11,10 +11,21 @@ namespace Stundenplan_V2
         // Ausnahmeliste (analog PlanBewertung.AusgenommeneSpaetFaecher): wird vom
         // ExcelLoader beim Laden gesetzt und sowohl von der Solver-Engine
         // (StundenplanEngine, harte Tagesregel) als auch hier im Validator gelesen.
-        // Fächer aus dieser Liste sind von der "Fach pro Klasse pro Tag"-Regel
-        // ausgenommen (Groß/Klein egal). Leer = bisheriges Verhalten.
+        // Fächer aus dieser Liste sind von der "Fach pro Klasse pro Tag"-Regel,
+        // von der Tagesregel und von "Keine 3 in Folge" ausgenommen (Groß/Klein
+        // egal). Die Regel "keine Doppelstunde über die große Pause" gilt für sie
+        // weiter (Ausnahme je Unterricht: UV-Spalte "(E)"). Leer = keine Ausnahme.
         public static HashSet<string> BeliebigOftFaecher { get; set; }
             = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        // Ist ein ganzer Unterricht (UNr) ausgenommen? Nur, wenn er Teile hat und
+        // ALLE seine Fächer gelistet sind (gemischte/gekoppelte Unterrichte
+        // bleiben regulär). EINZIGE Definition für Solver, Prüfung, Diagnose und
+        // das Blatt TR-F, damit alle dasselbe zählen.
+        internal static bool IstBeliebigOft(UnterrichtsBlock block) =>
+            block != null && block.Teile != null && block.Teile.Count > 0 &&
+            BeliebigOftFaecher != null &&
+            block.Teile.All(t => t.Fach != null && BeliebigOftFaecher.Contains(t.Fach));
 
         public record Verletzung(
             string Kategorie,
@@ -377,9 +388,7 @@ namespace Stundenplan_V2
                 // Blöcke bleiben regulär geprüft). Muss zur Solver-Engine passen,
                 // sonst würde ein bewusst mehrfach verplantes Fach hier fälschlich
                 // als Verstoß gemeldet.
-                if (BeliebigOftFaecher != null && blocks[b].Teile.Count > 0 &&
-                    blocks[b].Teile.All(t => BeliebigOftFaecher.Contains(t.Fach)))
-                    continue;
+                if (IstBeliebigOft(blocks[b])) continue;
 
                 int maxD = blocks[b].Teile.Max(t => t.MaxDoppel);
 
@@ -484,8 +493,11 @@ namespace Stundenplan_V2
 
             // =====================================================
             // 8b. KEINE 3 IN FOLGE: ein Block an 3 aufeinanderfolgenden Stunden desselben Tages
+            // ("Fächer beliebig oft am Tag" sind ausgenommen, wie im Solver)
             // =====================================================
             for (int b = 0; b < B; b++)
+            {
+                if (IstBeliebigOft(blocks[b])) continue;
                 for (int s = 0; s < S - 2; s++)
                     if (slots[s].WTag == slots[s + 1].WTag && slots[s].WTag == slots[s + 2].WTag &&
                         slots[s].Stunde + 1 == slots[s + 1].Stunde && slots[s].Stunde + 2 == slots[s + 2].Stunde &&
@@ -499,6 +511,7 @@ namespace Stundenplan_V2
                             ZeilenText: blocks[b].Zeilentext));
                         break; // eine Meldung pro Block genügt
                     }
+            }
 
             // =====================================================
             // 8c. FACH PRO KLASSE PRO TAG: max 2 Stunden desselben Fachs je Klasse und Tag

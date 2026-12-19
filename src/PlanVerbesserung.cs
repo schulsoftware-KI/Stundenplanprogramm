@@ -72,6 +72,12 @@ namespace Stundenplan_V2
         public int Iterationen { get; set; }
         public int AkzeptierteVerbesserungen { get; set; }
         public List<string> Log { get; set; } = new();
+
+        /// <summary>
+        /// Streng geltende Regeln, die schon der Ausgangsplan verletzt. Nicht
+        /// leer = der Lauf wurde nicht gestartet (jeder Tausch wäre ungültig).
+        /// </summary>
+        public List<string> StartHindernisse { get; } = new();
     }
 
     // =====================================================
@@ -119,6 +125,29 @@ namespace Stundenplan_V2
 
             log($"Erlaubte Blöcke: {erlaubteBlöcke.Count} von {B}");
 
+            // Streng geltende Regeln (Kollisionen, Sperren, Fixierungen, freie
+            // Tage/Stunden, Verbot Bad units): verletzt sie schon der Ausgangsplan,
+            // wäre jeder Tausch ungültig. Dann gar nicht erst rechnen, sondern
+            // sagen, woran es liegt.
+            PrüfeBelegung(belegung, blocks, slots, input, fixSlots, B, S, ergebnis.StartHindernisse);
+            PrüfeWünsche(belegung, blocks, slots, input, B, S, ergebnis.StartHindernisse);
+            if (ergebnis.StartHindernisse.Count > 0)
+            {
+                ergebnis.EndQualität = ergebnis.AusgangsQualität;
+                log($"Ausgangsplan verletzt {ergebnis.StartHindernisse.Count} streng geltende Vorgabe(n) – " +
+                    "so ist keine Verbesserung möglich, der Lauf startet nicht:");
+                foreach (var h in ergebnis.StartHindernisse) log("  ❗ " + h);
+                return ergebnis;
+            }
+
+            // Übrige harte Regeln wie im Solver; Verstöße des Ausgangsplans werden
+            // an ihrer Stelle geduldet, dürfen aber nicht schlimmer werden.
+            var wächter = new RegelWaechter(belegung, blocks, slots, input);
+            log(wächter.Geduldet.Count == 0
+                ? "Harte Regeln wie im Solver: Der Ausgangsplan hält alle ein."
+                : "Harte Regeln wie im Solver; im Ausgangsplan schon verletzt und geduldet (darf nicht schlimmer werden): " +
+                  string.Join(", ", wächter.Geduldet.Select(kv => $"{kv.Key} {kv.Value}×")) + ".");
+
             // Harte StD-Regeln: nur die, die der Ausgangsplan bereits erfüllt.
             // Muss VOR den Strategien laufen und die Ausgangsbelegung sehen.
             var aktiveStdRegeln = ErmittleAktiveStdRegeln(belegung, blocks, slots, input, B, S, log);
@@ -127,17 +156,17 @@ namespace Stundenplan_V2
             {
                 case VerbesserungsAlgorithmus.HillClimbing:
                     HillClimbing(belegung, ergebnis, blocks, slots, input, optionen,
-                        erlaubteBlöcke, fixSlots, aktiveStdRegeln, B, S, log);
+                        erlaubteBlöcke, fixSlots, aktiveStdRegeln, wächter, B, S, log);
                     break;
 
                 case VerbesserungsAlgorithmus.SimulatedAnnealing:
                     SimulatedAnnealing(belegung, ergebnis, blocks, slots, input, optionen,
-                        erlaubteBlöcke, fixSlots, aktiveStdRegeln, B, S, log);
+                        erlaubteBlöcke, fixSlots, aktiveStdRegeln, wächter, B, S, log);
                     break;
 
                 case VerbesserungsAlgorithmus.LargeNeighborhoodSearch:
                     LargeNeighborhoodSearch(belegung, ergebnis, blocks, slots, input, optionen,
-                        erlaubteBlöcke, fixSlots, aktiveStdRegeln, B, S, log);
+                        erlaubteBlöcke, fixSlots, aktiveStdRegeln, wächter, B, S, log);
                     break;
             }
 
@@ -162,6 +191,7 @@ namespace Stundenplan_V2
             List<int> erlaubteBlöcke,
             HashSet<(int, int)> fixSlots,
             Dictionary<string, LehrerStammdaten> aktiveStdRegeln,
+            RegelWaechter wächter,
             int B, int S,
             Action<string> log)
         {
@@ -185,7 +215,8 @@ namespace Stundenplan_V2
                     FühreTauschDurch(belegung, b1, s1, b2, s2);
 
                     // Prüfen ob gültig und besser
-                    if (IstGültig(belegung, blocks, slots, input, fixSlots, aktiveStdRegeln, B, S))
+                    if (IstGültig(belegung, blocks, slots, input, fixSlots, aktiveStdRegeln,
+                            wächter, b1, s1, b2, s2, B, S))
                     {
                         int newQuality = BerechneZiel(belegung, blocks, slots, input, optionen.Ziel);
 
@@ -221,6 +252,7 @@ namespace Stundenplan_V2
             List<int> erlaubteBlöcke,
             HashSet<(int, int)> fixSlots,
             Dictionary<string, LehrerStammdaten> aktiveStdRegeln,
+            RegelWaechter wächter,
             int B, int S,
             Action<string> log)
         {
@@ -241,7 +273,8 @@ namespace Stundenplan_V2
 
                 FühreTauschDurch(belegung, b1, s1, b2, s2);
 
-                if (IstGültig(belegung, blocks, slots, input, fixSlots, aktiveStdRegeln, B, S))
+                if (IstGültig(belegung, blocks, slots, input, fixSlots, aktiveStdRegeln,
+                        wächter, b1, s1, b2, s2, B, S))
                 {
                     int neueQualität = BerechneZiel(belegung, blocks, slots, input, optionen.Ziel);
                     int delta = neueQualität - aktuelleQualität;
@@ -292,6 +325,7 @@ namespace Stundenplan_V2
             List<int> erlaubteBlöcke,
             HashSet<(int, int)> fixSlots,
             Dictionary<string, LehrerStammdaten> aktiveStdRegeln,
+            RegelWaechter wächter,
             int B, int S,
             Action<string> log)
         {
@@ -315,7 +349,7 @@ namespace Stundenplan_V2
                     ergebnis.BesteBelegung,
                     blocks, slots, input,
                     freigegebeneBlöcke, fixSlots,
-                    aktiveStdRegeln,
+                    aktiveStdRegeln, wächter,
                     optionen.LnsZeitlimitSekunden,
                     B, S);
 
@@ -355,6 +389,7 @@ namespace Stundenplan_V2
             HashSet<int> freigegebeneBlöcke,
             HashSet<(int, int)> fixSlots,
             Dictionary<string, LehrerStammdaten> aktiveStdRegeln,
+            RegelWaechter wächter,
             int zeitlimit,
             int B, int S)
         {
@@ -365,10 +400,12 @@ namespace Stundenplan_V2
                 for (int s = 0; s < S; s++)
                     x[b, s] = model.NewBoolVar($"x_{b}_{s}");
 
-            // Wochenstunden
+            // Wochenstunden: so viele wie im Ausgangsplan. Bei einem Vollplan ist
+            // das Wst; bei einem Teilplan bleiben offene Stunden offen (mit "== Wst"
+            // wäre das Teilmodell dort immer unlösbar).
             for (int b = 0; b < B; b++)
                 model.Add(LinearExpr.Sum(
-                    Enumerable.Range(0, S).Select(s => x[b, s])) == blocks[b].Wst);
+                    Enumerable.Range(0, S).Select(s => x[b, s])) == wächter.StundenImStart[b]);
 
             // Nicht freigegebene Blöcke fixieren
             for (int b = 0; b < B; b++)
@@ -414,23 +451,6 @@ namespace Stundenplan_V2
             TimeConstraint.AddBlockedSlots(model, x, blocks, slots, B, S,
                 input.VerbotMinus2Verletzungen);
 
-            // Tagesregel
-            var tage = slots.Select(z => z.WTag).Distinct();
-            foreach (var tag in tage)
-            {
-                var daySlots = slots
-                    .Select((z, i) => new { z, i })
-                    .Where(z => z.z.WTag == tag)
-                    .Select(z => z.i).ToList();
-
-                for (int b = 0; b < B; b++)
-                {
-                    int maxD = blocks[b].Teile.Max(t => t.MaxDoppel);
-                    int limit = (maxD == 0 && blocks[b].Wst >= 2) ? 1 : 2;
-                    model.Add(LinearExpr.Sum(daySlots.Select(s => x[b, s])) <= limit);
-                }
-            }
-
             // Doppelstunden UNr-übergreifend je (Klasse, Fach) — wie im echten
             // Solver (DoppelGruppen): A/B zweispurig, KKK-parallel als eine Stunde.
             // Wird für die große-Pausen-Regel UND die Zielfunktion (frühe/späte
@@ -438,23 +458,11 @@ namespace Stundenplan_V2
             // Doppelstundenbegriff wie der Hauptsolver verwendet.
             var doppelGVerb = DoppelGruppen.Baue(model, x, blocks, slots);
 
-            // Große Pausen: Gruppen-Doppelstunde über große Pause verbieten
-            // (außer (E) = OR über die Mitglieder der Gruppe).
-            if (input.GrossePausen != null && input.GrossePausen.Count > 0)
-            {
-                foreach (var g in doppelGVerb.Gruppen)
-                {
-                    if (g.DoppelÜberPauseErlaubt) continue;
-                    for (int s = 0; s < S - 1; s++)
-                    {
-                        if (g.D[s] == null) continue;
-                        bool istPause = input.GrossePausen.Any(p =>
-                            p.stundeVor == slots[s].Stunde &&
-                            p.stundeNach == slots[s + 1].Stunde);
-                        if (istPause) model.Add(g.D[s] == 0);
-                    }
-                }
-            }
+            // Alle übrigen harten Regeln des Solvers – Tagesregel, Keine 3 in Folge,
+            // Fach pro Klasse und Tag, Doppelstunden-Min/Max, große Pause, späte
+            // Doppelstunden, Fachraum, Spät-Früh (-3) – mit Duldung dessen, was der
+            // Ausgangsplan schon verletzt. Dieselben Regeln prüft IstGültig.
+            wächter.FügeRegelnHinzu(model, x, doppelGVerb, freigegebeneBlöcke, input);
 
             // free/freeBand werden in getrennten if-Bloecken angelegt. Damit der
             // Freie-Stunden-Block unten die Additivitaets-Kopplung
@@ -622,15 +630,6 @@ namespace Stundenplan_V2
             if (aktiveStdRegeln != null && aktiveStdRegeln.Count > 0)
                 StundenplanEngine.AddHarteStdRegeln(model, x, blocks, slots, B, S, aktiveStdRegeln);
 
-            // Harte "Später Tag -> späterer Beginn am Folgetag"-Regel (-3-Lehrer):
-            // dieselbe Formulierung wie im echten Solver, damit die Verbesserung
-            // keine harte -3-Vorgabe verletzt. -2 bleibt weich über die
-            // Zielbewertung (BerechneZiel/BerechneMinus2Strafe).
-            if (input.LehrerSpätFrühMinus3 != null && input.LehrerSpätFrühMinus3.Count > 0)
-                StundenplanEngine.AddHarteSpätFrüh(model, x, blocks, slots, B, S,
-                    input.LehrerSpätFrühMinus3,
-                    input.SpätGrenzeFolgetag, input.FrühGrenzeFolgetag, input.SchwelleStdTagVortag);
-
             var qualExpr = LinearExpr.Sum(earlyVars)
                 - LinearExpr.Sum(lateVars) * input.GewichtSpäteDoppel;
             model.Maximize(qualExpr);
@@ -752,6 +751,12 @@ namespace Stundenplan_V2
             belegung[b2, s1] = tmp2;
         }
 
+        // =====================================================
+        // GÜLTIGKEIT EINES TAUSCHS
+        // Reihenfolge nach Aufwand: Kollisionen und Sperren verwerfen die meisten
+        // Tausche, danach die geduldeten Solver-Regeln (RegelWaechter, nur die
+        // betroffenen Stellen), zuletzt die Regeln über die ganze Woche.
+        // =====================================================
         private static bool IstGültig(
             int[,] belegung,
             List<UnterrichtsBlock> blocks,
@@ -759,8 +764,32 @@ namespace Stundenplan_V2
             StundenplanInput input,
             HashSet<(int, int)> fixSlots,
             Dictionary<string, LehrerStammdaten> aktiveStdRegeln,
+            RegelWaechter wächter,
+            int b1, int s1, int b2, int s2,
             int B, int S)
         {
+            return PrüfeBelegung(belegung, blocks, slots, input, fixSlots, B, S)
+                && wächter.TauschErlaubt(belegung, b1, s1, b2, s2)
+                && PrüfeWünsche(belegung, blocks, slots, input, B, S)
+                // Harte StD-Regeln (Sheet StD): nur fuer die Lehrer, deren
+                // Ausgangsplan sie schon erfuellt hat — siehe ErmittleAktiveStdRegeln.
+                && ErfülltHarteStdRegeln(belegung, blocks, slots, aktiveStdRegeln, B, S);
+        }
+
+        // STRENG geltende Regeln je Slot: Lehrer-/Klassenkollision, Sperren,
+        // Fixierungen. Ohne 'gründe' bricht die Prüfung beim ersten Verstoß ab
+        // (Tauschprüfung); mit 'gründe' werden alle gesammelt (Ausgangsplan).
+        private static bool PrüfeBelegung(
+            int[,] belegung,
+            List<UnterrichtsBlock> blocks,
+            List<ZeitSlot> slots,
+            StundenplanInput input,
+            HashSet<(int, int)> fixSlots,
+            int B, int S,
+            List<string> gründe = null)
+        {
+            bool ok = true;
+
             // Lehrerregel (A/B-Wochen-aware)
             for (int s = 0; s < S; s++)
             {
@@ -783,7 +812,11 @@ namespace Stundenplan_V2
                             var (b1, wg1) = kv.Value[i];
                             var (b2, wg2) = kv.Value[j];
                             bool ab = (wg1 == "A" && wg2 == "B") || (wg1 == "B" && wg2 == "A");
-                            if (!ab) return false;
+                            if (ab) continue;
+                            if (gründe == null) return false;
+                            ok = false;
+                            Vermerke(gründe, $"Lehrkraft {kv.Key} doppelt belegt, {Wann(slots[s])}: " +
+                                             $"UNr {blocks[b1].UNr} und {blocks[b2].UNr}");
                         }
             }
 
@@ -821,7 +854,10 @@ namespace Stundenplan_V2
                             if (!string.IsNullOrEmpty(k1) && k1 == k2) continue;
                             // A↔B-Woche → OK
                             if ((wg1 == "A" && wg2 == "B") || (wg1 == "B" && wg2 == "A")) continue;
-                            return false;
+                            if (gründe == null) return false;
+                            ok = false;
+                            Vermerke(gründe, $"Klasse {kv.Key} doppelt belegt, {Wann(slots[s])}: " +
+                                             $"UNr {blocks[b1].UNr} und {blocks[b2].UNr}");
                         }
                 }
             }
@@ -835,7 +871,11 @@ namespace Stundenplan_V2
                     {
                         if (slots[s].LehrerWunsch.TryGetValue(t.Lehrer, out int lw) &&
                             (lw == -3 || (input.VerbotMinus2Verletzungen && lw == -2)))
-                            return false;
+                        {
+                            if (gründe == null) return false;
+                            ok = false;
+                            Vermerke(gründe, $"UNr {blocks[b].UNr} liegt {Wann(slots[s])}, dort ist {t.Lehrer} laut ZWL gesperrt ({lw})");
+                        }
                         foreach (var k in t.Klassen)
                         {
                             // Ausnahmen ZWK: -3-Sperre dieser Klasse ist für die
@@ -843,48 +883,45 @@ namespace Stundenplan_V2
                             if (AusnahmenZwk.Aktuell.IstIgnoriert(blocks[b], k))
                                 continue;
                             if (slots[s].KlassenWunsch.TryGetValue(k, out int kw) && kw == -3)
-                                return false;
+                            {
+                                if (gründe == null) return false;
+                                ok = false;
+                                Vermerke(gründe, $"UNr {blocks[b].UNr} liegt {Wann(slots[s])}, dort ist Klasse {k} laut ZWK gesperrt");
+                            }
                         }
                     }
                 }
 
             // Fix-Slots
             foreach (var (fb, fs) in fixSlots)
-                if (belegung[fb, fs] != 1) return false;
-
-            // Tagesregel
-            var tage = slots.Select(z => z.WTag).Distinct();
-            foreach (var tag in tage)
-            {
-                var daySlots = Enumerable.Range(0, S)
-                    .Where(s => slots[s].WTag == tag).ToList();
-
-                for (int b = 0; b < B; b++)
+                if (belegung[fb, fs] != 1)
                 {
-                    int maxD = blocks[b].Teile.Max(t => t.MaxDoppel);
-                    int limit = (maxD == 0 && blocks[b].Wst >= 2) ? 1 : 2;
-                    if (daySlots.Sum(s => belegung[b, s]) > limit)
-                        return false;
+                    if (gründe == null) return false;
+                    ok = false;
+                    Vermerke(gründe, $"UNr {blocks[fb].UNr} ist laut „Fix UNrn“ {Wann(slots[fs])} fixiert, liegt dort im Ausgangsplan aber nicht");
                 }
-            }
 
-            // Große Pausen
-            if (input.GrossePausen != null)
-            {
-                for (int b = 0; b < B; b++)
-                {
-                    if (blocks[b].DoppelÜberPauseErlaubt) continue;
-                    for (int s = 0; s < S - 1; s++)
-                    {
-                        if (belegung[b, s] != 1 || belegung[b, s + 1] != 1) continue;
-                        if (slots[s].WTag != slots[s + 1].WTag) continue;
-                        bool istPause = input.GrossePausen.Any(p =>
-                            p.stundeVor == slots[s].Stunde &&
-                            p.stundeNach == slots[s + 1].Stunde);
-                        if (istPause) return false;
-                    }
-                }
-            }
+            return ok;
+        }
+
+        // STRENG geltende Regeln über die ganze Woche: freie Tage, freie Stunden
+        // (Band), Verbot Bad units. 'gründe' wie bei PrüfeBelegung.
+        private static bool PrüfeWünsche(
+            int[,] belegung,
+            List<UnterrichtsBlock> blocks,
+            List<ZeitSlot> slots,
+            StundenplanInput input,
+            int B, int S,
+            List<string> gründe = null)
+        {
+            bool ok = true;
+
+            // Der Solver stellt die Forderungen nur an Lehrkräfte, die im Plan
+            // vorkommen (lehrerListe in PlanenIntern).
+            var lehrerImPlan = new HashSet<string>();
+            foreach (var block in blocks)
+                foreach (var t in block.Teile)
+                    lehrerImPlan.Add(t.Lehrer);
 
             // Freie Tage (FT): geforderte Anzahl ganz freier Tage je Lehrer.
             // HART für -3 sowie -2 mit aktivem Verbot (analog PlanenIntern).
@@ -909,6 +946,7 @@ namespace Stundenplan_V2
                     int gefordert = kv.Value;
                     if (gefordert <= 0) continue;
                     string name = kv.Key;
+                    if (!lehrerImPlan.Contains(name)) continue;   // unterrichtet hier nicht
 
                     bool hatMinus3 = input.LehrerFreiTageMinus3 != null
                                      && input.LehrerFreiTageMinus3.Contains(name);
@@ -917,8 +955,19 @@ namespace Stundenplan_V2
                     bool hart = hatMinus3 || (hatMinus2 && input.VerbotMinus2Verletzungen);
                     if (!hart) continue;
 
-                    int freieTage = tageListeFt.Count(tag => !belegtLehrerTag.Contains((name, tag)));
-                    if (freieTage < gefordert) return false;
+                    // Ein per ZWL (-3) komplett gesperrter Tag zählt wie im Solver
+                    // NICHT als freier Tag (istFixFrei in PlanenIntern).
+                    int freieTage = tageListeFt.Count(tag =>
+                        !belegtLehrerTag.Contains((name, tag)) &&
+                        !slots.Where(z => z.WTag == tag).All(z =>
+                            z.LehrerWunsch.TryGetValue(name, out int lw) && lw == -3));
+                    if (freieTage < gefordert)
+                    {
+                        if (gründe == null) return false;
+                        ok = false;
+                        Vermerke(gründe, $"Freie Tage von {name}: gefordert {gefordert}, vorhanden {freieTage} " +
+                                         "(komplett ZWL-gesperrte Tage zählen nicht)");
+                    }
                 }
             }
 
@@ -934,6 +983,7 @@ namespace Stundenplan_V2
                     if (gefordert <= 0) continue;
                     string name = kv.Key;
                     if (!input.FreieStundenBereich.TryGetValue(name, out var bereich)) continue;
+                    if (!lehrerImPlan.Contains(name)) continue;   // unterrichtet hier nicht
 
                     bool hatMinus3 = input.LehrerFreieStundenMinus3 != null
                                      && input.LehrerFreieStundenMinus3.Contains(name);
@@ -947,7 +997,13 @@ namespace Stundenplan_V2
                         input.LehrerFreiTageMinus2, input.LehrerFreiTageMinus3, input.VerbotMinus2Verletzungen);
                     int freieBandTage = FreieStunden.ZaehleFreieBandTageZusaetzlich(
                         name, belegung, blocks, slots, tageListeFs, bereich.von, bereich.bis, harteFt);
-                    if (freieBandTage < gefordert) return false;
+                    if (freieBandTage < gefordert)
+                    {
+                        if (gründe == null) return false;
+                        ok = false;
+                        Vermerke(gründe, $"Freie Stunden von {name} (Band {FreieStunden.FormatBereich(bereich.von, bereich.bis)}): " +
+                                         $"gefordert {gefordert} Tag(e), vorhanden {freieBandTage}");
+                    }
                 }
             }
 
@@ -964,16 +1020,23 @@ namespace Stundenplan_V2
                     var badJeLehrer = PlanBewertung.SpaetePaedEinheitenJeLehrer(belegung, blocks, slots, nurNichtFixiert: true);
                     foreach (var lehrer in verbotBadLehrer)
                         if (badJeLehrer.TryGetValue(lehrer, out int anzahl) && anzahl > 0)
-                            return false;
+                        {
+                            if (gründe == null) return false;
+                            ok = false;
+                            Vermerke(gründe, $"Verbot Bad units: {lehrer} hat {anzahl} späte päd. Einheit(en)");
+                        }
                 }
             }
 
-            // Harte StD-Regeln (Sheet StD): nur fuer die Lehrer, deren
-            // Ausgangsplan sie schon erfuellt hat — siehe ErmittleAktiveStdRegeln.
-            if (!ErfülltHarteStdRegeln(belegung, blocks, slots, aktiveStdRegeln, B, S))
-                return false;
+            return ok;
+        }
 
-            return true;
+        private static string Wann(ZeitSlot slot) => $"{slot.WTag} {slot.Stunde}. Std.";
+
+        // Jede Meldung nur einmal (ein Block kann mehrere gleiche Teile haben).
+        private static void Vermerke(List<string> gründe, string text)
+        {
+            if (!gründe.Contains(text)) gründe.Add(text);
         }
 
         // =====================================================
@@ -983,11 +1046,11 @@ namespace Stundenplan_V2
         // tauschen und fragen IstGültig. Die Regeln muessen hier also auf der
         // Belegung nachgerechnet werden. Die Muster sind BEWUSST 1:1 aus den
         // Modellformulierungen in StundenplanEngine.PlanenIntern uebernommen —
-        // insbesondere gilt: eine "Hohlstunde" ist dort GENAU ein einzelner
-        // freier Slot zwischen zwei belegten (u[si-1]=1, u[si]=0, u[si+1]=1).
-        // Eine Luecke von zwei Stunden zaehlt deshalb NULL Hohlstunden und
-        // stattdessen eine Doppel-Hohlstunde. Wer hier "Luecken zaehlen" im
-        // Alltagssinn einbaut, bekommt andere Ergebnisse als der Solver.
+        // insbesondere gilt: "Hohlstunde" ist JEDER freie Slot zwischen der
+        // ersten und der letzten Stunde des Tages (vorher/rest im Modell). Eine
+        // Luecke von zwei Stunden zaehlt zwei Hohlstunden und zusaetzlich eine
+        // Doppel-Hohlstunde. (Frueher zaehlte der Solver nur einzelne Luecken;
+        // diese Pruefung war dabei stehen geblieben.)
         // Der LNS-Zweig braucht das nicht: sein Teilmodell bekommt die echten
         // Constraints ueber StundenplanEngine.AddHarteStdRegeln.
         // =====================================================
@@ -1008,26 +1071,46 @@ namespace Stundenplan_V2
             var aktiv = new Dictionary<string, LehrerStammdaten>();
             if (input.LehrerStammdaten == null) return aktiv;
 
+            var flags = new (string name, Func<LehrerStammdaten, bool> ist, Action<LehrerStammdaten, bool> setze)[]
+            {
+                ("Hohlmax Woche hart", x => x.HohlWocheHart,    (x, an) => x.HohlWocheHart = an),
+                ("Folge hart",         x => x.FolgeHart,        (x, an) => x.FolgeHart = an),
+                ("Std./Tag hart",      x => x.StdTagHart,       (x, an) => x.StdTagHart = an),
+                ("DoppelHohl hart",    x => x.DoppelHohlHart,   (x, an) => x.DoppelHohlHart = an),
+                ("DreifachHohl hart",  x => x.DreifachHohlHart, (x, an) => x.DreifachHohlHart = an)
+            };
+
             int uebersprungen = 0;
             foreach (var kv in input.LehrerStammdaten)
             {
                 var sd = kv.Value;
                 if (sd == null || !sd.HatHarteRegel) continue;
 
-                if (ErfülltHarteStdRegeln(belegung, blocks, slots, sd, B, S))
+                // Jede Regel einzeln: nur die verletzte entfällt für diesen Lauf,
+                // die übrigen Regeln derselben Lehrkraft gelten weiter.
+                var gilt = sd.Kopie();
+                var verletzt = new List<string>();
+                foreach (var flag in flags.Where(f => f.ist(sd)))
                 {
-                    aktiv[kv.Key] = sd;
+                    var probe = sd.Kopie();
+                    foreach (var f in flags) f.setze(probe, f.name == flag.name);
+                    if (ErfülltHarteStdRegeln(belegung, blocks, slots, probe, B, S)) continue;
+                    flag.setze(gilt, false);
+                    verletzt.Add(flag.name);
                 }
-                else
+
+                if (verletzt.Count > 0)
                 {
                     uebersprungen++;
-                    log($"Ausgangsplan verletzt bereits {StundenplanEngine.BeschreibeHarteRegeln(sd)} " +
-                        "→ Regel für diesen Lauf ignoriert.");
+                    log($"Ausgangsplan verletzt bei {sd.Name} schon: {string.Join(", ", verletzt)} " +
+                        "→ für diesen Lauf ignoriert.");
                 }
+                if (gilt.HatHarteRegel) aktiv[kv.Key] = gilt;
             }
 
             if (aktiv.Count > 0 || uebersprungen > 0)
-                log($"Harte StD-Regeln: {aktiv.Count} Lehrer werden eingehalten, {uebersprungen} ignoriert.");
+                log($"Harte StD-Regeln: werden für {aktiv.Count} Lehrkräfte eingehalten" +
+                    (uebersprungen > 0 ? $"; bei {uebersprungen} Lehrkräften entfallen einzelne Regeln (s. o.)." : "."));
             return aktiv;
         }
 
@@ -1079,12 +1162,16 @@ namespace Stundenplan_V2
                     u[si] = lehrerBlöcke.Any(b => belegung[b, sIdx] == 1);
                 }
 
+                // Hohlstunden: alle freien Slots zwischen erster und letzter Stunde
+                if (sd.HohlWocheHart)
+                {
+                    int erste = Array.IndexOf(u, true), letzte = Array.LastIndexOf(u, true);
+                    for (int si = erste + 1; erste >= 0 && si < letzte; si++)
+                        if (!u[si]) hohlWoche++;
+                }
+
                 for (int si = 1; si < n - 1; si++)
                 {
-                    // Hohlstunde: genau ein freier Slot zwischen zwei belegten
-                    if (sd.HohlWocheHart && u[si - 1] && !u[si] && u[si + 1])
-                        hohlWoche++;
-
                     // Doppel-Hohlstunde: si-1 und si frei, si-2 und si+1 belegt
                     if (sd.DoppelHohlHart && si >= 2 &&
                         u[si - 2] && !u[si - 1] && !u[si] && u[si + 1])

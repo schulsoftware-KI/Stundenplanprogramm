@@ -1171,7 +1171,10 @@ namespace Stundenplan_V2
                 TxtStatus.Text = "Planung fehlgeschlagen.";
 
                 var fixAnzahl = input.Slots.SelectMany(s => s.FixUNrn).Distinct().Count();
-                if (fixAnzahl > 0)
+                // Hat die Ursachensuche die störenden Unterrichte schon benannt,
+                // entfällt die FixUNr-Suche: sie rechnet ohne Fix-Relax und würde
+                // geduldete Verstöße als Ursache melden.
+                if (fixAnzahl > 0 && !StundenplanEngine.UrsacheGefunden)
                 {
                     var antwortFix = MessageBox.Show(
                         $"Es sind {fixAnzahl} UNr(n) fixiert (Sheet 'Fix UNrn'). Soll geprüft werden, ob und welche " +
@@ -1710,6 +1713,21 @@ namespace Stundenplan_V2
                     optionen,
                     Log);
 
+                if (ergebnis.StartHindernisse.Count > 0)
+                {
+                    const int maxZeilen = 12;
+                    string mehr = ergebnis.StartHindernisse.Count > maxZeilen
+                        ? $"\n… und {ergebnis.StartHindernisse.Count - maxZeilen} weitere (siehe Log)"
+                        : "";
+                    TxtStatus.Text = "Verbesserung nicht gestartet: Ausgangsplan verletzt harte Vorgaben.";
+                    MessageBox.Show(
+                        $"Der Ausgangsplan '{gewählteLösung.label}' verletzt Vorgaben, die beim Verbessern streng gelten. " +
+                        "So ist keine Verbesserung möglich, der Lauf wurde nicht gestartet:\n\n• " +
+                        string.Join("\n• ", ergebnis.StartHindernisse.Take(maxZeilen)) + mehr,
+                        "Lösung verbessern", MessageBoxButton.OK, MessageBoxImage.Information);
+                    return;
+                }
+
                 if (ergebnis.Verbesserung <= 0)
                 {
                     Log($"Keine Verbesserung gefunden (Qualität bleibt {ergebnis.AusgangsQualität}).");
@@ -1718,7 +1736,7 @@ namespace Stundenplan_V2
                 }
 
                 string neuesLabel = alsNeu
-                    ? gewählteLösung.label + "v"
+                    ? FreierVerbesserungsName(gewählteLösung.label, letzteSolutions.Concat(verfügbareLösungen).Select(s => s.label))
                     : gewählteLösung.label;
 
                 var verbesserteLösung = (
@@ -1734,7 +1752,9 @@ namespace Stundenplan_V2
                 }
                 else
                 {
-                    int idx = letzteSolutions.FindIndex(s => s.label == gewählteLösung.label);
+                    // Über die Belegung suchen, nicht über den Namen: ältere Dateien
+                    // können zwei Lösungen mit demselben Namen enthalten.
+                    int idx = letzteSolutions.FindIndex(s => ReferenceEquals(s.belegung, gewählteLösung.belegung));
                     if (idx >= 0)
                         letzteSolutions[idx] = verbesserteLösung;
                     else
@@ -1805,6 +1825,20 @@ namespace Stundenplan_V2
                 MessageBox.Show("Fehler bei der Verbesserung:\n" + ex.Message);
                 Log($"Fehler: {ex.Message}");
             }
+        }
+
+        // Name für eine als neu gespeicherte Verbesserung: "oT_1v", ist der schon
+        // vergeben "oT_1v2", "oT_1v3" … Groß-/Kleinschreibung zählt nicht, weil der
+        // Name auch in Blattnamen steht ("NuHoKP_…") und Excel dort nicht unterscheidet.
+        private static string FreierVerbesserungsName(string ausgangsLabel, IEnumerable<string> vergebeneLabels)
+        {
+            var vergeben = new HashSet<string>(
+                vergebeneLabels.Where(l => l != null), StringComparer.OrdinalIgnoreCase);
+            string basis = ausgangsLabel + "v";
+            string name = basis;
+            for (int n = 2; vergeben.Contains(name); n++)
+                name = basis + n;
+            return name;
         }
 
         private int[,] LadeUnrPlanAusLösungsTabelle()

@@ -1152,6 +1152,12 @@ namespace Stundenplan_V2
             {
                 await System.Threading.Tasks.Task.Run(
                     () => { solutions = svc.Generate(input, logUi, out debug, prog, cts.Token, darfDiagnose); });
+
+                // Die letzten Log-Zeilen des Solvers stehen hier noch in der
+                // Warteschlange des UI-Threads, die Fortsetzung nach dem await
+                // kann sie überholen. Erst abarbeiten lassen (Background liegt
+                // unter deren Priorität), damit das Ergebnis darunter steht.
+                await Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.Background);
             }
             finally
             {
@@ -1174,7 +1180,9 @@ namespace Stundenplan_V2
                 // Hat die Ursachensuche die störenden Unterrichte schon benannt,
                 // entfällt die FixUNr-Suche: sie rechnet ohne Fix-Relax und würde
                 // geduldete Verstöße als Ursache melden.
-                if (fixAnzahl > 0 && !StundenplanEngine.UrsacheGefunden)
+                // Ebenso, wenn Fix-Relax nur ins Zeitlimit lief: Dann ist offen, ob
+                // der Plan überhaupt unlösbar ist.
+                if (fixAnzahl > 0 && !StundenplanEngine.UrsacheGefunden && !StundenplanEngine.FixRelaxZeitlimit)
                 {
                     var antwortFix = MessageBox.Show(
                         $"Es sind {fixAnzahl} UNr(n) fixiert (Sheet 'Fix UNrn'). Soll geprüft werden, ob und welche " +
@@ -1312,6 +1320,9 @@ namespace Stundenplan_V2
                         verbotSpäteDoppel: input.VerbotSpäteDoppel,
                         log: logUi);
                 });
+
+                // Wie beim Solverlauf: erst die wartenden Log-Zeilen ausgeben.
+                await Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.Background);
             }
             catch (Exception ex)
             {

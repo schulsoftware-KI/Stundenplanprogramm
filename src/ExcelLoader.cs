@@ -421,6 +421,10 @@ namespace Stundenplan_V2
             int grenzeSpäteLk = 2;
             bool verbotSpäteDoppel = false;
             bool fixRelaxBeiFixInfeasible = false;
+            // PM "Harte StD-Regeln": false = die fuenf StD-Spalten "... hart"
+            // gelten fuer keine Lehrkraft (wirken dann nur als Strafe).
+            // Zeile fehlt/leer = true (Verhalten wie bisher).
+            bool harteStdRegeln = true;
             bool verbotMinus2 = false;
             int  strafeMinus2 = 0;
             int hauptfachSpätAnteil = 50;
@@ -462,11 +466,30 @@ namespace Stundenplan_V2
                     string label = labelRoh.ToLower();
                     string wert  = row.Cell(2).GetString().Trim();
 
+                    // "Harte StD-Regeln": ja/nein-Schalter für die fünf StD-Spalten
+                    // "... hart" (alle Lehrkräfte zugleich). Als ERSTE Prüfung,
+                    // weil die Beschriftung "std" enthält; "harte" kommt in keiner
+                    // anderen PM-Beschriftung vor. Leer = ja (wie bisher).
+                    if (label.Contains("harte") &&
+                        (label.Contains("std") || label.Contains("regel")))
+                    {
+                        string w = wert.Trim().ToLower();
+                        if (w == "nein" || w == "n")
+                            harteStdRegeln = false;
+                        else if (w == "" || w == "ja" || w == "j")
+                            harteStdRegeln = true;
+                        else
+                        {
+                            harteStdRegeln = true;
+                            pmWarnungen.Add($"PM '{labelRoh}': Wert '{wert}' nicht erkannt (erlaubt: ja/nein) " +
+                                            "-> es gilt 'ja' (harte StD-Regeln wie in StD angekreuzt).");
+                        }
+                    }
                     // Fächer ohne Spätzählung: kommaseparierte Liste exakter
-                    // Fach-Strings. Bewusst als ERSTE Prüfung, damit kein
-                    // anderes PM-Label diese Zeile abfängt (und "fächer" in
-                    // keinem anderen Label vorkommt). Groß/Klein egal.
-                    if (label.Contains("fächer ohne spätzählung") ||
+                    // Fach-Strings. Früh geprüft, damit kein anderes PM-Label
+                    // diese Zeile abfängt (und "fächer" in keinem anderen Label
+                    // vorkommt). Groß/Klein egal.
+                    else if (label.Contains("fächer ohne spätzählung") ||
                         label.Contains("faecher ohne spaetzaehlung") ||
                         label.Contains("ohne spätzählung") ||
                         label.Contains("ohne spaetzaehlung"))
@@ -820,6 +843,8 @@ namespace Stundenplan_V2
                 // und Leerzeilen UEBERSPRINGEN (nicht abbrechen). RowsUsed() kann bei
                 // einer komplett leeren Zwischenzeile vorzeitig enden -> daher per Index.
                 int letzteZeile = sheetSD.LastRowUsed()?.RowNumber() ?? 1;
+                // PM "Harte StD-Regeln" = nein: abgeschaltete Kreuze je Spalte zählen.
+                int ausHohl = 0, ausFolge = 0, ausStdTag = 0, ausDoppel = 0, ausDreifach = 0, ausLehrer = 0;
                 for (int r = 2; r <= letzteZeile; r++)
                 {
                     var row = sheetSD.Row(r);
@@ -906,6 +931,25 @@ namespace Stundenplan_V2
                     sd.VerbotBadUnits = IstGesetzt(row, colVerbotBadUnits);
                     if (sd.VerbotBadUnits)
                         stdDiagnose.Add($"StD: '{name}' HART: Verbot Bad units (keine späten päd. Einheiten).");
+
+                    // PM "Harte StD-Regeln" = nein: alle fünf Hart-Flags aus. Die
+                    // Regeln wirken dann wie ohne Kreuz nur über die PM-Strafen.
+                    // Zentral hier, damit Solver, Fix-Relax, Teilplan, Diagnose,
+                    // Button 14/15, Plan prüfen und Planeditor dasselbe sehen.
+                    if (!harteStdRegeln && sd.HatHarteRegel)
+                    {
+                        ausLehrer++;
+                        if (sd.HohlWocheHart) ausHohl++;
+                        if (sd.FolgeHart) ausFolge++;
+                        if (sd.StdTagHart) ausStdTag++;
+                        if (sd.DoppelHohlHart) ausDoppel++;
+                        if (sd.DreifachHohlHart) ausDreifach++;
+                        sd.HohlWocheHart = false;
+                        sd.FolgeHart = false;
+                        sd.StdTagHart = false;
+                        sd.DoppelHohlHart = false;
+                        sd.DreifachHohlHart = false;
+                    }
 
                     if (sd.HatHarteRegel)
                     {
@@ -1035,6 +1079,11 @@ namespace Stundenplan_V2
                     lehrerStammdaten[name] = sd;
                 }
 
+                if (!harteStdRegeln)
+                    stdDiagnose.Add($"PM 'Harte StD-Regeln' = nein: harte Kreuze bei {ausLehrer} Lehrkräften nicht " +
+                                    $"angewendet (Hohlmax Woche {ausHohl}, Folge {ausFolge}, Std./Tag {ausStdTag}, " +
+                                    $"DoppelHohl {ausDoppel}, DreifachHohl {ausDreifach}) - sie wirken als Strafe.");
+
                 // Ein gesetztes Flag, dessen Spalte gar nicht existiert, kann es
                 // nicht geben — aber eine vorhandene Spalte ohne ein einziges
                 // Kreuz ist einen Hinweis wert, falls jemand die Ueberschrift
@@ -1159,6 +1208,7 @@ namespace Stundenplan_V2
                 GrenzeSpäteLk = grenzeSpäteLk,
                 VerbotSpäteDoppel = verbotSpäteDoppel,
                 FixRelaxBeiFixInfeasible = fixRelaxBeiFixInfeasible,
+                HarteStdRegeln = harteStdRegeln,
                 VerbotMinus2Verletzungen = verbotMinus2,
                 StrafeMinus2Verletzungen = strafeMinus2,
                 HauptfachSpätAnteilProzent = hauptfachSpätAnteil,

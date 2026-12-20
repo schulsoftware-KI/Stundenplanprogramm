@@ -31,6 +31,10 @@ public class StundenplanInput
     // bleiben hart, nur die von ihnen verursachten harten Verstöße werden
     // geduldet; alle übrigen Regeln bleiben hart). false = altes Verhalten.
     public bool FixRelaxBeiFixInfeasible { get; set; } = false;
+    // PM "Harte StD-Regeln": false = die fünf StD-Spalten "... hart" wurden
+    // beim Einlesen für alle Lehrkräfte abgeschaltet (wirken nur als Strafe).
+    // Nur zur Information (Log/Hinweise); die Flags selbst sind dann schon aus.
+    public bool HarteStdRegeln { get; set; } = true;
 
     // Teilplan-Modus (bewusst gewählter Sonderlauf, nur normaler Solver):
     // verplant möglichst viele Unterrichte (nach Wochenstunden gewichtet)

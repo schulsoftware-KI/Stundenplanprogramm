@@ -4170,6 +4170,19 @@ namespace Stundenplan_V2
                 return namen;
             }
 
+            // Zusatz zum Gegenprobe-Hinweis: Liegen die nötigen Vorgaben in den
+            // fünf StD-Spalten "... hart", hilft auch der PM-Schalter "Harte
+            // StD-Regeln" = nein (schaltet sie für alle Lehrkräfte ab).
+            // alleNötig = false: eine der Vorgaben genügt allein; true: alle zugleich.
+            string ZusatzHarteStdRegeln(List<string> namen, bool alleNötig)
+            {
+                var fünf = new[] { "Hohlmax Woche hart", "Folge hart", "Std./Tag hart",
+                                   "DoppelHohl hart", "DreifachHohl hart" };
+                bool passt = namen.Count > 0 &&
+                             (alleNötig ? namen.All(v => fünf.Contains(v)) : namen.Any(v => fünf.Contains(v)));
+                return passt ? " (oder in PM „Harte StD-Regeln“ = nein für alle Lehrkräfte)" : "";
+            }
+
             // Passt alles zusammen, wenn bei 'lehrer' die Vorgaben 'ohne' entfallen?
             // null = im Zeitlimit nicht entschieden.
             bool? LösbarOhneVorgaben(
@@ -4360,9 +4373,10 @@ namespace Stundenplan_V2
                                 }
 
                             Melde(einzeln.Count > 0
-                                ? $"   → verplanbar, wenn bei {lehrer} im Blatt StD „{string.Join("“ oder „", einzeln)}“ entfällt."
+                                ? $"   → verplanbar, wenn bei {lehrer} im Blatt StD „{string.Join("“ oder „", einzeln)}“ entfällt" +
+                                  ZusatzHarteStdRegeln(einzeln, alleNötig: false) + "."
                                 : $"   → verplanbar, wenn bei {lehrer} im Blatt StD mehrere harte Vorgaben zugleich entfallen " +
-                                  $"({string.Join(", ", vorgaben)}).");
+                                  $"({string.Join(", ", vorgaben)})" + ZusatzHarteStdRegeln(vorgaben, alleNötig: true) + ".");
                         }
                         if (!lehrkraftGefunden)
                             Melde(vollständig

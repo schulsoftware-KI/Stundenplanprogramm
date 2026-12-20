@@ -290,6 +290,10 @@ namespace Stundenplan_V2
 
             public FortschrittReporter(Action<SolverFortschritt> sink) { _sink = sink; }
 
+            // Aktuelle Phasenzeile – damit ein Zwischenschritt sie danach
+            // wiederherstellen kann.
+            public string Phase { get { lock (_lock) return _phase; } }
+
             // Neue Phase: Zielwert der letzten Phase verwerfen.
             public void SetzePhase(string phase)
             {
@@ -475,6 +479,29 @@ namespace Stundenplan_V2
                 _timer?.Dispose();
                 _sw.Stop();
             }
+        }
+
+        // =====================================================
+        // Setzt die Lösung eines Solverlaufs als vollständigen Warmstart für den
+        // nächsten Lauf desselben Modells. Vorher ALLE Hints löschen: CP-SAT
+        // lehnt doppelte Hint-Variablen als ungültiges Modell ab.
+        // Rückgabe false = keine Lösung vorhanden, kein Hint gesetzt.
+        // =====================================================
+        private static bool SetzeLösungAlsHint(CpModel model, CpSolver solver)
+        {
+            var lösung = solver.Response?.Solution;
+            model.ClearHints();
+            if (lösung == null || lösung.Count == 0) return false;
+
+            int anzVars = Math.Min(lösung.Count, model.Model.Variables.Count);
+            var hint = new PartialVariableAssignment();
+            for (int vIdx = 0; vIdx < anzVars; vIdx++)
+            {
+                hint.Vars.Add(vIdx);
+                hint.Values.Add(lösung[vIdx]);
+            }
+            model.Model.SolutionHint = hint;
+            return true;
         }
 
         private static void DiagLog(Action<string> log, string text)
@@ -4633,8 +4660,16 @@ namespace Stundenplan_V2
             }
             else
             {
-                log("Keine Tauschpaare vorhanden – überspringe Phase 2.");
-                mitTauschDiagnose.Add("Keine Tauschpaare vorhanden.");
+                // Den wirklichen Grund nennen: Gefundene Tauschpaare allein genügen
+                // nicht, die Phase kann auch ausgeschaltet oder zwecklos sein.
+                string grund =
+                    alleEinzelPaare.Count == 0
+                        ? "Keine Tauschpaare vorhanden"
+                    : anzahlLösungenMit <= 0
+                        ? "Tausch-Phase ausgeschaltet („Anzahl der Lösungen mit Tausch“ ist 0)"
+                        : "Ein Lehrertausch kann die Ursache der Unlösbarkeit nicht beheben";
+                log($"{grund} – überspringe Phase 2.");
+                mitTauschDiagnose.Add($"{grund}.");
             }
 
             // --------------------------------------------------
@@ -5021,8 +5056,11 @@ namespace Stundenplan_V2
             // beteiligt, bleibt die Regel hart. Ausnahme Doppel-/Dreifachhohl und
             // Hohlmax Woche: Eine Lücke zwischen zwei fixierten Stunden des Tages
             // wird auch dann geduldet, wenn nicht fixierte Stunden sie verkleinern.
-            // Vermeidbare geduldete Verstöße (Lücken, zu kurze Tage) kosten im
-            // Ziel Strafpunkte. false = unverändertes Verhalten.
+            // Ob eine solche Lücke oder ein zu kurzer Tag wirklich nötig ist,
+            // zeigt erst die Rechnung. Deshalb sucht Fix-Relax in zwei Schritten:
+            // erst die kleinstmögliche Zahl dieser Verstöße, dann – mit dieser
+            // Zahl als harter Grenze – dieselbe Optimierung wie ohne Fix-Relax.
+            // false = unverändertes Verhalten.
             bool fixRelax = false,
             // Ursachensuche vorerst zurückstellen: bei Infeasible NUR die Basis-
             // und die erweiterte FixUNr-Prüfung ausgeben und dann sofort
@@ -5928,10 +5966,10 @@ namespace Stundenplan_V2
             var stdFolgeVars = new List<BoolVar>();
             var einzelVars = new List<BoolVar>();
 
-            // Fix-Relax: geduldete Verstöße, die sich durch geschicktes Legen der
-            // nicht fixierten Stunden vermeiden lassen. Sie sind erlaubt, kosten
-            // aber Strafpunkte (siehe Zielfunktion) – sonst hätte der Solver
-            // keinen Grund, eine geduldete Lücke zu füllen.
+            // Fix-Relax: geduldete Verstöße, die sich vielleicht durch geschicktes
+            // Legen der nicht fixierten Stunden vermeiden lassen. Sie werden hier
+            // gesammelt; Schritt 1 vor der eigentlichen Suche bestimmt, wie viele
+            // davon mindestens nötig sind, mehr sind danach verboten.
             var duldDoppelHohlVars = new List<BoolVar>();
             var duldDreifachHohlVars = new List<BoolVar>();
             var duldStdTagVars = new List<BoolVar>();
@@ -6127,9 +6165,9 @@ namespace Stundenplan_V2
                                 // ohnehin immer 0, also gar nicht erst ins
                                 // Objective haengen.
                                 // Fix-Relax: Die Lücke liegt zwischen zwei fixierten
-                                // Stunden des Tages -> dulden, aber bestrafen. Die
-                                // Ränder dürfen auch nicht fixierte Stunden sein: Sie
-                                // können die fixierte Lücke nur verkleinern.
+                                // Stunden des Tages -> dulden, soweit nötig (Schritt 1).
+                                // Die Ränder dürfen auch nicht fixierte Stunden sein:
+                                // Sie können die fixierte Lücke nur verkleinern.
                                 if (doppelHart && !fu[si - 1] && !fu[si] && FixVor(si - 1) && FixAb(si + 1))
                                 {
                                     Gelockert("Doppelhohlstunde hart");
@@ -6178,7 +6216,7 @@ namespace Stundenplan_V2
                                 // Formulierung faengt auch 4er, 5er ... ab).
                                 // Fix-Relax: Die Lücke liegt zwischen zwei fixierten
                                 // Stunden des Tages (fixiert irgendwo davor UND
-                                // irgendwo danach) -> dulden, aber bestrafen. Vorher
+                                // irgendwo danach) -> dulden, soweit nötig. Vorher
                                 // musste die Stunde DIREKT davor fixiert sein; eine
                                 // freie Stunde, die die Lücke vorn verkürzt, war
                                 // dadurch verboten (hinten war sie erlaubt).
@@ -6243,9 +6281,9 @@ namespace Stundenplan_V2
                                 if (stdTagHart && fixRelax && fixAnzahlTag > 0 && fixAnzahlTag < mn)
                                 {
                                     // Fix-Relax: ein Tag, an dem der Lehrer NUR fixierte
-                                    // Stunden hat (zu wenige), wird geduldet, aber
-                                    // bestraft. Kommt eine nicht fixierte Stunde dazu,
-                                    // gilt das Minimum wieder.
+                                    // Stunden hat (zu wenige), wird geduldet, soweit
+                                    // nötig (Schritt 1). Kommt eine nicht fixierte
+                                    // Stunde dazu, gilt das Minimum wieder.
                                     duldStdTagVars.Add(unter);
                                     var nfLits = lehrerBlöcke
                                         .SelectMany(b => tagesSlots.Where(s => !fixSlot[b, s]).Select(s => x[b, s]))
@@ -6339,7 +6377,7 @@ namespace Stundenplan_V2
                             model.Add(fb <= hohlFreibetrag).OnlyEnforceIf(fbUeber.Not());
                             model.Add(LinearExpr.Sum(hohlVarsLehrer) <= hohlFreibetrag).OnlyEnforceIf(fbUeber.Not());
                             model.Add(LinearExpr.Sum(hohlVarsLehrer) <= fb).OnlyEnforceIf(fbUeber);
-                            // Jede geduldete Hohlstunde über dem Maximum kostet.
+                            // Jede geduldete Hohlstunde über dem Maximum zählt.
                             var hohlÜberschuss = model.NewIntVar(0, hohlVarsLehrer.Count, $"hohlFixMehr_{l}");
                             model.Add(hohlÜberschuss >= LinearExpr.Sum(hohlVarsLehrer) - hohlFreibetrag);
                             duldHohlWocheVars.Add(hohlÜberschuss);
@@ -6728,19 +6766,19 @@ namespace Stundenplan_V2
                 spätFrühVars: spätFrühVars,
                 strafeSpätFrüh: strafeSpätFrüh);
 
-            // Fix-Relax: vermeidbare geduldete Verstöße mit der vorhandenen Strafe
-            // aus PM belegen, mindestens 1 Punkt (auch wenn die Strafe dort 0 ist).
-            // Ohne Fix-Relax sind alle vier Listen leer.
-            if (duldDoppelHohlVars.Count > 0)
-                qualityExpr = qualityExpr - LinearExpr.Sum(duldDoppelHohlVars) * Math.Max(1, strafeDoppelHohl);
-            if (duldDreifachHohlVars.Count > 0)
-                qualityExpr = qualityExpr - LinearExpr.Sum(duldDreifachHohlVars) * Math.Max(1, strafeDreifachHohl);
-            if (duldStdTagVars.Count > 0)
-                qualityExpr = qualityExpr - LinearExpr.Sum(duldStdTagVars) * Math.Max(1, strafeEinzel);
-            if (duldHohlWocheVars.Count > 0)
-                qualityExpr = qualityExpr - LinearExpr.Sum(duldHohlWocheVars) * Math.Max(1, strafeHohl);
-            bool duldungMitStrafe = duldDoppelHohlVars.Count + duldDreifachHohlVars.Count +
-                                    duldStdTagVars.Count + duldHohlWocheVars.Count > 0;
+            // Fix-Relax: Summe der geduldeten Verstöße, die sich vielleicht
+            // vermeiden lassen (für Schritt 1, siehe SOLVER). Die Zielfunktion
+            // selbst bleibt dieselbe wie ohne Fix-Relax. null = nichts dergleichen
+            // im Modell (ohne Fix-Relax sind alle vier Listen leer).
+            LinearExpr duldSumme = null;
+            {
+                var duldAlle = new List<IntVar>();
+                duldAlle.AddRange(duldDoppelHohlVars);
+                duldAlle.AddRange(duldDreifachHohlVars);
+                duldAlle.AddRange(duldStdTagVars);
+                duldAlle.AddRange(duldHohlWocheVars);
+                if (duldAlle.Count > 0) duldSumme = LinearExpr.Sum(duldAlle);
+            }
 
             // =====================================================
             // SCHNELLER SOLVER – Hebel 3: HARTE KAPPUNGEN
@@ -6780,9 +6818,9 @@ namespace Stundenplan_V2
                     ? "  Fix-Relax: außer Kollisionen/Sperren/Pausen waren keine weiteren Lockerungen nötig."
                     : "  Fix-Relax: zusätzlich gelockert (nur rein fixierungsbedingte Fälle): " +
                       string.Join(", ", fixRelaxLockerungen.Select(kv => $"{kv.Key} {kv.Value}×")) + ".");
-            if (duldungMitStrafe)
-                log?.Invoke("  Fix-Relax: geduldete Hohlstunden und zu kurze Tage kosten Punkte (Strafen aus PM, " +
-                            "mindestens 1), damit der Solver sie möglichst vermeidet.");
+            if (duldSumme is not null)
+                log?.Invoke("  Fix-Relax: Harte Hohlstunden-Regeln und das Std./Tag-Minimum werden zwischen fixierten " +
+                            "Stunden nur so weit gelockert, wie es nötig ist (wird zuerst berechnet).");
 
             // Stabilitätsmodus: Für jeden Block, der im Ausgangsplan einen
             // bekannten Slot hat, wird das Beibehalten dieses Slots belohnt
@@ -7063,27 +7101,14 @@ namespace Stundenplan_V2
                     // Mit Ausgangsplan: Phase B (Qualität + Stabilität) startet mit
                     // der Phase-A-Lösung als vollständigem, zulässigem Warmstart –
                     // so liefert sie auch bei knappem Zeitlimit sicher eine Lösung.
-                    // Vorher ALLE Hints löschen (CP-SAT lehnt doppelte Hint-
-                    // Variablen als ungültiges Modell ab). Ohne Ausgangsplan
-                    // (Knopf 10) bleibt es beim Greedy-Hint wie bisher.
+                    // Ohne Ausgangsplan (Knopf 10) bleibt es beim Greedy-Hint
+                    // wie bisher.
                     if (teilplanMitStartplan)
                     {
                         try
                         {
-                            var lösungA = solverA.Response?.Solution;
-                            model.ClearHints();
-                            if (lösungA != null && lösungA.Count > 0)
-                            {
-                                int anzVars = Math.Min(lösungA.Count, model.Model.Variables.Count);
-                                var hintB = new PartialVariableAssignment();
-                                for (int vIdx = 0; vIdx < anzVars; vIdx++)
-                                {
-                                    hintB.Vars.Add(vIdx);
-                                    hintB.Values.Add(lösungA[vIdx]);
-                                }
-                                model.Model.SolutionHint = hintB;
+                            if (SetzeLösungAlsHint(model, solverA))
                                 log?.Invoke("  Teilplan: Phase B startet mit der Phase-A-Lösung (vollständiger Warmstart).");
-                            }
                         }
                         catch (Exception ex)
                         {
@@ -7406,9 +7431,94 @@ namespace Stundenplan_V2
                 return lösungen;
             }
 
+            // =====================================================
+            // FIX-RELAX, SCHRITT 1: Wie viele geduldete Verstöße sind nötig?
+            // Ob eine Lücke zwischen fixierten Stunden (oder ein zu kurzer Tag)
+            // gefüllt werden kann, hängt am ganzen Plan. Deshalb wird zuerst nur
+            // die Zahl dieser Verstöße minimiert und danach als harte Grenze
+            // gesetzt. Schritt 2 ist die normale Suche mit derselben Zielfunktion
+            // wie ohne Fix-Relax; sie startet mit der Lösung aus Schritt 1 und
+            // hat deshalb von Anfang an einen gültigen Plan.
+            // Schritt 1 läuft ohne Gap-Limit: Die Grenze soll genau sein.
+            // Findet er keinen Plan, gilt sein Status (unlösbar bzw. Zeitlimit)
+            // für den ganzen Lauf – Schritt 2 hat dasselbe Modell.
+            // =====================================================
+            var status = CpSolverStatus.Unknown;
+            bool planAusSchritt1 = false;
+            bool schritt2 = true;
+            var solverDuld = new CpSolver();
+            using var abbruchRegDuld = HängeAbbruchAn(solverDuld, abbruch);
+
+            if (duldSumme is not null)
+            {
+                string phaseVorher = reporter?.Phase;
+                reporter?.SetzePhase($"{phaseVorher} – Schritt 1 von 2: geduldete Verstöße minimieren");
+
+                solverDuld.StringParameters =
+                    $"max_time_in_seconds:{zeitlimitSekunden} num_search_workers:{workerHaupt} random_seed:{randomSeed} log_search_progress:true";
+                model.Minimize(duldSumme);
+                status = solverDuld.Solve(model);
+                model.Maximize(qualityExpr);
+
+                planAusSchritt1 = status == CpSolverStatus.Optimal || status == CpSolverStatus.Feasible;
+                if (planAusSchritt1)
+                {
+                    long nötig = solverDuld.Value(duldSumme);
+                    model.Add(duldSumme <= nötig);
+
+                    int Anzahl(List<BoolVar> vars) => vars.Count(v => solverDuld.Value(v) == 1);
+                    string aufteilung = nötig == 0 ? "" :
+                        $" (DoppelHohl {Anzahl(duldDoppelHohlVars)}, DreifachHohl {Anzahl(duldDreifachHohlVars)}, " +
+                        $"Hohlstunden über dem Wochenmaximum {duldHohlWocheVars.Sum(v => solverDuld.Value(v))}, " +
+                        $"zu kurze Tage {Anzahl(duldStdTagVars)})";
+                    log?.Invoke($"[Solver] {labelPrefix} Fix-Relax Schritt 1: {status} nach {solverDuld.WallTime():F1}s " +
+                                $"von max. {zeitlimitSekunden}s — " +
+                                (status == CpSolverStatus.Optimal
+                                    ? (nötig == 0
+                                        ? "alle harten Hohlstunden-Regeln und das Std./Tag-Minimum sind einhaltbar."
+                                        : $"unvermeidbare Verstöße: {nötig}{aufteilung}; mehr werden nicht geduldet.")
+                                    : $"nötige Verstöße: höchstens {nötig}{aufteilung}, mindestens " +
+                                      $"{Math.Max(0, solverDuld.BestObjectiveBound):F0}. Das Minimum ist nicht bewiesen – mit höherem " +
+                                      "Zeitlimit (Tabelle PM) ginge es vielleicht mit weniger."));
+
+                    try
+                    {
+                        SetzeLösungAlsHint(model, solverDuld);
+                    }
+                    catch (Exception ex)
+                    {
+                        // Ohne Warmstart geht es auch, nur langsamer.
+                        model.ClearHints();
+                        log?.Invoke($"  Fix-Relax: Warmstart für Schritt 2 übersprungen ({ex.Message}).");
+                    }
+                    schritt2 = !abbruch.IsCancellationRequested;
+                }
+                else
+                {
+                    LogSolveErgebnis(log, labelPrefix + " Fix-Relax Schritt 1", solverDuld, status, zeitlimitSekunden);
+                    schritt2 = false;
+                }
+
+                if (phaseVorher != null) reporter?.SetzePhase(phaseVorher);
+            }
+
             // Phase 1: Beste Lösung
-            var status = progressCb != null ? solver.Solve(model, progressCb) : solver.Solve(model);
-            LogSolveErgebnis(log, labelPrefix + "_1", solver, status, zeitlimitSekunden);
+            if (schritt2)
+            {
+                status = progressCb != null ? solver.Solve(model, progressCb) : solver.Solve(model);
+                LogSolveErgebnis(log, labelPrefix + "_1", solver, status, zeitlimitSekunden);
+            }
+
+            // Schritt 2 entfiel (Abbruch) oder brachte trotz Warmstart nichts:
+            // Der Plan aus Schritt 1 hält alle Regeln ein und bleibt erhalten.
+            if (planAusSchritt1 &&
+                (!schritt2 || (status != CpSolverStatus.Optimal && status != CpSolverStatus.Feasible)))
+            {
+                log?.Invoke($"  {labelPrefix}: Es bleibt beim Plan aus Schritt 1 " +
+                            "(alle Regeln eingehalten, Qualität nicht optimiert).");
+                solver = solverDuld;
+                status = CpSolverStatus.Feasible;
+            }
 
             if (status != CpSolverStatus.Optimal && status != CpSolverStatus.Feasible)
             {

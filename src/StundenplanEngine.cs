@@ -25,7 +25,8 @@ namespace Stundenplan_V2
 
         /// <summary>
         /// True, wenn der letzte Planen()-Lauf ohne Lösung blieb, weil der
-        /// Fix-Relax-Lauf ins Zeitlimit lief: Die Lösbarkeit ist dann offen.
+        /// Fix-Relax-Lauf ins Zeitlimit lief: Die Lösbarkeit mit Fix-Relax ist
+        /// dann offen (auch die strenge, falls schon der Grundlauf ins Zeitlimit lief).
         /// Das Hauptfenster fragt in diesem Fall nicht nach Fixierungen, die
         /// „die Unlösbarkeit verursachen“.
         /// </summary>
@@ -503,6 +504,20 @@ namespace Stundenplan_V2
             model.Model.SolutionHint = hint;
             return true;
         }
+
+        // =====================================================
+        // Warum ein Teilplan-Lauf ohne Ergebnis blieb (Log und Meldung, Button 10
+        // und 15). Ein Teilplan darf Unterrichte weglassen; ohne Ergebnis bleibt er
+        // daher fast immer nur, weil die Zeit nicht reichte. Ein Phase-A-Gap hilft
+        // dann nicht: Er verkürzt den Beweis, nicht die Suche nach dem ersten Plan.
+        // =====================================================
+        private static string TeilplanZeitlimitText(int zeitlimitSekunden) =>
+            $"Im Zeitlimit ({zeitlimitSekunden} s je Rechenschritt) wurde kein Teilplan gefunden. Das heißt nicht, " +
+            "dass der Plan unlösbar ist – bitte das Zeitlimit erhöhen.";
+
+        private const string TeilplanUnlösbarText =
+            "Bewiesen unlösbar, auch wenn Unterrichte wegfallen dürfen. Die Ursache liegt dann nicht an einzelnen " +
+            "Unterrichten, sondern an den harten Vorgaben (z. B. freie Tage oder freie Stunden im Blatt StD).";
 
         private static void DiagLog(Action<string> log, string text)
         {
@@ -3849,7 +3864,7 @@ namespace Stundenplan_V2
                 var teilLösungen = PlanenIntern(
                     excelPfad, blocks, slots, fachraumLimit, extraFreieTage,
                     log, maxLösungen: anzahlLösungenOhne, tauschKey: null,
-                    bewiesenInfeasible: out _,
+                    bewiesenInfeasible: out bool teilplanUnlösbar,
                     zeitlimitSekunden: zeitlimitSekunden,
                     nichtFreieTage: nichtFreieTage,
                     mindestAbstandBloecke: mindestAbstandBloecke,
@@ -3901,7 +3916,11 @@ namespace Stundenplan_V2
 
                 debug = teilErgebnis.Count > 0
                     ? $"Teilplan-Modus: {teilErgebnis.Count} Teillösung(en) erzeugt."
-                    : "Teilplan-Modus: keine Teillösung (abgebrochen oder Grundmodell unlösbar).";
+                    : abbruch.IsCancellationRequested
+                        ? "Der Lauf wurde abgebrochen, bevor ein Teilplan gefunden war."
+                    : teilplanUnlösbar
+                        ? TeilplanUnlösbarText
+                        : TeilplanZeitlimitText(zeitlimitSekunden);
 
                 _laufAbbruch = System.Threading.CancellationToken.None;
                 _schnell = null;
@@ -4040,8 +4059,9 @@ namespace Stundenplan_V2
 
             // --------------------------------------------------
             // FIX-RELAX: FixUNrn allein infeasible?
-            // Ist der Grundlauf BEWIESEN unlösbar, existieren Fixierungen und
-            // ist die Option gesetzt, wird EINMAL erneut gelöst — die
+            // Bringt der Grundlauf keine Lösung (bewiesen unlösbar ODER nur
+            // Zeitlimit), existieren Fixierungen und ist die Option gesetzt,
+            // wird EINMAL erneut gelöst — die
             // Fixierungen bleiben hart, aber JEDER harte Verstoß, der
             // ausschließlich von fixierten Stunden gebildet wird, wird
             // toleriert (Details: Kopf von PlanenIntern, Parameter fixRelax).
@@ -4050,9 +4070,14 @@ namespace Stundenplan_V2
             // zustande, wird sie verwendet und die Einzel-Diagnose entfällt (da
             // ohneLösungen dann nicht mehr leer ist). Phase 2 (Tausch) rechnet
             // danach in jedem Fall mit Fix-Relax weiter.
+            // Nach einem bloßen Zeitlimit ist offen, ob der Plan auch streng
+            // ginge. Fix-Relax schadet dann nicht: Hält ein Plan alle harten
+            // Regeln ein, entstehen aus den Fixierungen keine Verstöße, und die
+            // übrigen (Hohlstunden, zu kurze Tage) werden zuerst minimiert.
             // --------------------------------------------------
             bool fixRelaxVerwendet = false;   // Grundplan stammt aus Fix-Relax
             bool fixRelaxVersucht = false;    // Fix-Relax-Lauf hat stattgefunden
+            bool grundlaufOffen = false;      // ... nach Zeitlimit im Grundlauf (nicht bewiesen unlösbar)
             bool fixierungenVorhanden =
                 slots.Any(s => s.FixUNrn != null && s.FixUNrn.Count > 0);
 
@@ -4360,10 +4385,14 @@ namespace Stundenplan_V2
                 }
             }
 
-            if (_fixRelaxErlaubt && ohneLösungen.Count == 0 && phase1Infeasible
+            if (_fixRelaxErlaubt && ohneLösungen.Count == 0
                 && fixierungenVorhanden && !abbruch.IsCancellationRequested)
             {
-                log("Fix-Relax: Grundlauf bewiesen unlösbar und Fixierungen vorhanden – " +
+                grundlaufOffen = !phase1Infeasible;
+                log((grundlaufOffen
+                        ? "Fix-Relax: Der Grundlauf ist ins Zeitlimit gelaufen, ohne einen Plan zu finden; ob der Plan " +
+                          "streng lösbar ist, bleibt offen. Fixierungen sind vorhanden – "
+                        : "Fix-Relax: Grundlauf bewiesen unlösbar und Fixierungen vorhanden – ") +
                     "wiederhole EINMAL mit toleranten Fixierungs-Konflikten " +
                     "(alle übrigen Regeln bleiben hart).");
                 reporter?.SetzePhase("Phase 1: ohne Tausch (Fix-Relax)");
@@ -4413,7 +4442,10 @@ namespace Stundenplan_V2
 
                     // Welche harten Verstöße stehen wirklich im Plan? Geprüft wird
                     // die fertige Lösung, nicht nur die Fixierungen.
-                    log("Fix-Relax: Lösung gefunden.");
+                    log("Fix-Relax: Lösung gefunden." + (grundlaufOffen
+                        ? " Ob es auch ganz ohne geduldete Verstöße ginge, ist nicht geklärt (Zeitlimit im Grundlauf); " +
+                          "genauer mit höherem „Zeitlimit Sekunden“ (Tabelle PM)."
+                        : ""));
                     MeldeGeduldeteVerstöße("die beste Lösung", ohneLösungen[0].belegung, blocks, slots, log,
                         grossePausen, fachraumLimit, lehrerStammdaten, verbotMinus2Lehrer,
                         extraFreieTage, lehrerFreiTageMinus2, lehrerFreiTageMinus3,
@@ -4431,18 +4463,24 @@ namespace Stundenplan_V2
                 else if (!fixRelaxUnlösbar)
                 {
                     // Nur das Zeitlimit: Die Lösbarkeit MIT Fix-Relax ist offen.
-                    // phase1Infeasible gilt nur für den strengen Grundlauf und
-                    // würde sonst eine Unlösbar-Diagnose auslösen.
+                    // phase1Infeasible gilt höchstens für den strengen Grundlauf
+                    // und würde sonst eine Unlösbar-Diagnose auslösen.
                     FixRelaxZeitlimit = true;
                     phase1Infeasible = false;
                     log("Fix-Relax: Das Zeitlimit ist abgelaufen, bevor eine Lösung gefunden oder die Unlösbarkeit " +
-                        "bewiesen war. Streng gerechnet ist der Plan unlösbar, mit Fix-Relax ist das offen. " +
+                        "bewiesen war. " +
+                        (grundlaufOffen
+                            ? "Auch der strenge Grundlauf lief ins Zeitlimit; ob der Plan lösbar ist, ist offen. "
+                            : "Streng gerechnet ist der Plan unlösbar, mit Fix-Relax ist das offen. ") +
                         "Bitte „Zeitlimit Sekunden“ (Tabelle PM) erhöhen.");
                 }
                 else
                 {
-                    // Kein Erfolg: ohneLösungen bleibt leer, phase1Infeasible
-                    // bleibt true -> die normale Diagnose unten läuft weiter.
+                    // Kein Erfolg: ohneLösungen bleibt leer -> die normale
+                    // Diagnose unten läuft weiter. Ist der Plan schon mit
+                    // Duldungen bewiesen unlösbar, ist er es streng erst recht –
+                    // auch wenn der Grundlauf nur ins Zeitlimit lief.
+                    phase1Infeasible = true;
                     log("Fix-Relax: auch mit toleranten Fixierungs-Konflikten keine Lösung – " +
                         "die Ursache liegt (auch) außerhalb der Fixierungen. " +
                         (UrsacheGefunden ? "Störende Unterrichte: siehe oben („Lösbar ohne …“)."
@@ -4793,8 +4831,11 @@ namespace Stundenplan_V2
             {
                 // Nicht die Zeilen des strengen Grundlaufs zeigen: Sie nennen
                 // Konflikte, die Fix-Relax duldet.
-                debug = "Ohne Fix-Relax ist der Plan bewiesen unlösbar. Der Lauf mit Fix-Relax ist nur ins " +
-                        "Zeitlimit gelaufen; ob es damit eine Lösung gibt, ist offen.\n\n" +
+                debug = (grundlaufOffen
+                            ? "Der Lauf ohne Fix-Relax und der Lauf mit Fix-Relax sind beide ins Zeitlimit gelaufen; " +
+                              "ob es eine Lösung gibt, ist offen.\n\n"
+                            : "Ohne Fix-Relax ist der Plan bewiesen unlösbar. Der Lauf mit Fix-Relax ist nur ins " +
+                              "Zeitlimit gelaufen; ob es damit eine Lösung gibt, ist offen.\n\n") +
                         "Bitte „Zeitlimit Sekunden“ in der Tabelle PM erhöhen und neu starten.";
             }
             else if (ergebnis.Count == 0 && UrsacheGefunden)
@@ -5422,7 +5463,8 @@ namespace Stundenplan_V2
                     {
                         if (teilplanModus)
                             // Fix bleibt gesetzt, WENN die UNr platziert wird;
-                            // nur bei nachweisbarer Unlösbarkeit fällt sie (=> 0).
+                            // sonst fällt sie ganz weg (=> 0). Phase A bringt
+                            // deshalb zuerst die fixierten UNr unter.
                             model.Add(x[b, s] == platziert[blocks[b].UNr]);
                         else if (startplanPrüfung != null)
                             fixAnnahmen.Add((b, s));
@@ -5478,7 +5520,8 @@ namespace Stundenplan_V2
             // =====================================================
             // FACHRAUMLIMIT
             // =====================================================
-            RoomConstraint.Add(model, x, blocks, fachraumLimit, S, fixSlotRelax);
+            RoomConstraint.Add(model, x, blocks, fachraumLimit, S, fixSlotRelax,
+                fixKannWegfallen: teilplanModus);
 
             // =====================================================
             // SPERRSLOTS (-3)
@@ -6852,17 +6895,18 @@ namespace Stundenplan_V2
             }
             // =====================================================
             // TEILPLAN-MODUS – PHASE A: maximiere platzierte Wochenstunden.
-            // Fix-UNr lexikografisch bevorzugt (nur fallengelassen, wenn ohne
-            // sie kein fehlerfreier Teilplan existiert), danach zählen die
-            // übrigen UNr nach Wochenstunden. Ergebnis wird fixiert; Phase B
-            // (der reguläre Qualitäts-Solve unten) ordnet nur die platzierten
-            // UNr an.
+            // Zwei Schritte: Schritt 1 bringt NUR die Fix-UNr unter (ohne Gap) und
+            // hält das Ergebnis fest; eine Fix-UNr fällt also nur weg, wenn es
+            // nicht anders geht – oder wenn das Zeitlimit den Beweis verhindert,
+            // und das steht dann im Log. Schritt 2 ergänzt die übrigen UNr nach
+            // Wochenstunden. Ergebnis wird fixiert; Phase B (der reguläre
+            // Qualitäts-Solve unten) ordnet nur die platzierten UNr an.
             //
             // Mit Ausgangsplan (Button 11 "Minimale Änderungen" mit Teilplan):
             // Phase A startet vom Ausgangsplan (statt Greedy) und behält bei
             // gleicher Stundenzahl lieber die UNr, die im Ausgangsplan verplant
             // sind. Phase B startet mit der Phase-A-Lösung und optimiert
-            // Qualität + Stabilität. Ohne Ausgangsplan (Knopf 10) unverändert.
+            // Qualität + Stabilität.
             // =====================================================
             if (teilplanModus)
             {
@@ -7015,17 +7059,100 @@ namespace Stundenplan_V2
                     }
                 }
 
-                var solverA = new CpSolver();
                 int workerTeil = SolverWorkerAnzahl();
+                LogSolverKerne(log, workerTeil);
+
+                // -------------------------------------------------
+                // SCHRITT 1: NUR DIE FIXIERTEN UNr
+                // Das Gewicht oben gibt ihnen zwar Vorrang, das gilt aber nur bei
+                // bewiesenem Optimum: Im Zeitlimit oder mit Phase-A-Gap könnte
+                // sonst eine Fix-UNr fehlen, die noch hineingepasst hätte. Die
+                // Teilfrage ist klein und meist schnell entschieden. Das Ergebnis
+                // wird als Untergrenze gesetzt (nicht je UNr): Muss etwas
+                // wegfallen, darf Schritt 2 unter gleich guten Auswahlen wählen.
+                // Der reine Diagnose-Teilplan (teilplanUrsache) rechnet wie bisher
+                // in einem Schritt, damit seine angezeigten Zeiten stimmen.
+                // -------------------------------------------------
+                var fixUNrn = platziert.Keys.Where(u => teilplanFixUNr.Contains(u)).ToList();
+                bool fixZuerst = fixUNrn.Count > 0 && teilplanUrsache == null;
+                bool fixBewiesen = false;   // mehr fixierte Stunden sind nachweislich nicht unterzubringen
+                bool nurFixierte = false;   // es gibt keine anderen UNr -> Schritt 2 entfällt
+                var solverFix = new CpSolver();
+                var statusFix = CpSolverStatus.Unknown;
+                if (fixZuerst)
+                {
+                    string phaseVorher = reporter?.Phase;
+                    reporter?.SetzePhase($"{phaseVorher} – zuerst die fixierten");
+
+                    var fixZiel = LinearExpr.Sum(fixUNrn.Select(u => platziert[u] * TeilplanKoeffizient(u)));
+                    model.Maximize(fixZiel);
+                    solverFix.StringParameters =
+                        $"max_time_in_seconds:{zeitlimitSekunden} num_search_workers:{workerTeil} random_seed:{randomSeed} log_search_progress:true";
+                    using (var regFix = HängeAbbruchAn(solverFix, abbruch))
+                        statusFix = solverFix.Solve(model);
+                    LogSolveErgebnis(log, "Teilplan-A Schritt 1 (nur fixierte Unterrichte)", solverFix, statusFix, zeitlimitSekunden);
+                    if (phaseVorher != null) reporter?.SetzePhase(phaseVorher);
+
+                    if (abbruch.IsCancellationRequested)
+                    {
+                        log?.Invoke("  Teilplan: Lauf abgebrochen – kein Teilplan.");
+                        return new List<(int quality, int badUnits, int[,] belegung, string label)>();
+                    }
+
+                    bool fixGefunden = statusFix == CpSolverStatus.Optimal || statusFix == CpSolverStatus.Feasible;
+                    fixBewiesen = statusFix == CpSolverStatus.Optimal;
+                    if (fixGefunden)
+                    {
+                        var gehalten = fixUNrn.Where(u => solverFix.Value(platziert[u]) == 1).ToList();
+                        long fixErreicht = gehalten.Sum(u => TeilplanKoeffizient(u));
+                        model.Add(fixZiel >= fixErreicht);
+                        log?.Invoke(gehalten.Count == fixUNrn.Count
+                            ? $"  Teilplan: Alle {fixUNrn.Count} fixierten UNr passen zusammen – keine davon fällt weg."
+                            : $"  Teilplan: {gehalten.Count} von {fixUNrn.Count} fixierten UNr untergebracht " +
+                              $"({gehalten.Sum(u => wstProUNr[u])} von {fixUNrn.Sum(u => wstProUNr[u])} Wochenstunden) – " +
+                              (fixBewiesen ? "mehr geht nachweislich nicht." : "ob mehr geht, ist offen (Zeitlimit)."));
+
+                        // Vollständiger, zulässiger Warmstart für Schritt 2.
+                        try
+                        {
+                            SetzeLösungAlsHint(model, solverFix);
+                        }
+                        catch (Exception ex)
+                        {
+                            model.ClearHints();
+                            log?.Invoke($"  Teilplan: Warmstart für Schritt 2 übersprungen ({ex.Message}).");
+                        }
+                    }
+
+                    // Schritt 2: Steht der Anteil der Fix-UNr fest, zählen nur noch
+                    // die übrigen. Sonst weiter mit dem gemeinsamen Ziel, damit
+                    // noch Fix-UNr dazukommen können.
+                    var freieTerme = platziert.Keys
+                        .Where(u => !teilplanFixUNr.Contains(u))
+                        .Select(u => platziert[u] * TeilplanKoeffizient(u))
+                        .ToList();
+                    if (!fixBewiesen)
+                        model.Maximize(LinearExpr.Sum(platzTerme));
+                    else if (freieTerme.Count > 0)
+                        model.Maximize(LinearExpr.Sum(freieTerme));
+                    else
+                        nurFixierte = true;
+                }
+
+                var solverA = new CpSolver();
                 string paramsA =
                     $"max_time_in_seconds:{zeitlimitSekunden} num_search_workers:{workerTeil} random_seed:{randomSeed} log_search_progress:true";
-                if (teilplanGapWst > 0)
+                if (nurFixierte)
+                {
+                    log?.Invoke("  Teilplan: Alle UNr sind fixiert – Schritt 2 (übrige Unterrichte) entfällt.");
+                }
+                else if (teilplanGapWst > 0)
                 {
                     // Absoluter Gap auf die (in Wochenstunden gemessene)
                     // Platzierungs-Zielfunktion: der Solver hört auf, sobald die
                     // aktuelle Platzierung höchstens teilplanGapWst Wochenstunden
-                    // unter dem Optimum liegt. Fix-UNr sind mit fixGewicht
-                    // skaliert (>> Gap) und damit nie betroffen. Mit Ausgangsplan
+                    // unter dem Optimum liegt. Fix-UNr sind nicht betroffen: Schritt 1
+                    // rechnet ohne Gap, sein Ergebnis ist Untergrenze. Mit Ausgangsplan
                     // sind die Wochenstunden mit tieMult skaliert (Gleichstands-
                     // regel), daher den Gap ebenso skalieren.
                     paramsA += $" absolute_gap_limit:{teilplanGapWst * tieMult}";
@@ -7037,23 +7164,53 @@ namespace Stundenplan_V2
                     log?.Invoke("  Teilplan: Phase-A-Gap = 0 (exakt, voller Optimalitätsbeweis).");
                 }
                 solverA.StringParameters = paramsA;
-                LogSolverKerne(log, workerTeil);
                 using (var regA = HängeAbbruchAn(solverA, abbruch))
                 {
-                    var statusA = solverA.Solve(model);
-                    LogSolveErgebnis(log, "Teilplan-A", solverA, statusA, zeitlimitSekunden);
+                    var statusA = statusFix;
+                    if (!nurFixierte)
+                    {
+                        statusA = solverA.Solve(model);
+                        LogSolveErgebnis(log, !fixZuerst ? "Teilplan-A"
+                                : fixBewiesen ? "Teilplan-A Schritt 2 (übrige Unterrichte)"
+                                : "Teilplan-A Schritt 2 (alle Unterrichte)",
+                            solverA, statusA, zeitlimitSekunden);
+
+                        // Das gemeinsame Ziel exakt gelöst: Dann ist auch der Anteil
+                        // der Fix-UNr bewiesen, selbst wenn Schritt 1 ins Zeitlimit lief.
+                        if (statusA == CpSolverStatus.Optimal && teilplanGapWst <= 0)
+                            fixBewiesen = true;
+                    }
+
+                    // Aus welchem Lauf stammt die Entscheidung? Bringt Schritt 2 trotz
+                    // Warmstart nichts, gilt das Ergebnis von Schritt 1.
+                    var solverErgebnis = nurFixierte ? solverFix : solverA;
+                    if (!nurFixierte && !abbruch.IsCancellationRequested &&
+                        statusA != CpSolverStatus.Optimal && statusA != CpSolverStatus.Feasible &&
+                        (statusFix == CpSolverStatus.Optimal || statusFix == CpSolverStatus.Feasible))
+                    {
+                        log?.Invoke("  Teilplan: Schritt 2 brachte kein Ergebnis – es bleibt bei der Auswahl aus Schritt 1.");
+                        solverErgebnis = solverFix;
+                        statusA = CpSolverStatus.Feasible;
+                    }
 
                     if (abbruch.IsCancellationRequested ||
                         (statusA != CpSolverStatus.Optimal && statusA != CpSolverStatus.Feasible))
                     {
-                        log?.Invoke("  Teilplan: Phase A ohne Platzierungsentscheidung – Abbruch.");
+                        // Grund festhalten: Nur „bewiesen unlösbar“ ist eine Aussage über
+                        // den Plan; sonst lag es am Abbruch oder am Zeitlimit.
+                        bewiesenInfeasible = !abbruch.IsCancellationRequested &&
+                                             statusA == CpSolverStatus.Infeasible;
+                        log?.Invoke("  Teilplan: " +
+                            (abbruch.IsCancellationRequested ? "Lauf abgebrochen – kein Teilplan."
+                             : bewiesenInfeasible ? TeilplanUnlösbarText
+                             : TeilplanZeitlimitText(zeitlimitSekunden)));
                         return new List<(int quality, int badUnits, int[,] belegung, string label)>();
                     }
 
                     var gedroppt = new List<int>();
                     foreach (var kv in platziert)
                     {
-                        int wert = (int)solverA.Value(kv.Value);
+                        int wert = (int)solverErgebnis.Value(kv.Value);
                         model.Add(kv.Value == wert);   // Entscheidung für Phase B fixieren
                         if (wert == 0) gedroppt.Add(kv.Key);
                     }
@@ -7086,10 +7243,21 @@ namespace Stundenplan_V2
                             if (warImStart > 0)
                                 log?.Invoke($"  Teilplan: davon {warImStart} im Ausgangsplan verplant (fallen jetzt neu weg).");
                         }
+                        var fixGedroppt = gedroppt.Where(u => teilplanFixUNr.Contains(u)).ToList();
+                        if (fixGedroppt.Count > 0)
+                            log?.Invoke($"  Teilplan: ⚠ davon {fixGedroppt.Count} fixiert " +
+                                        $"({fixGedroppt.Sum(u => wstProUNr[u])} Std). " +
+                                        (fixBewiesen
+                                            ? "Das ist nachweislich nötig: Mit weniger weggelassenen fixierten Stunden gibt es keinen Teilplan."
+                                            : "NICHT bewiesen (Zeitlimit): Vielleicht hätten sie noch hineingepasst – " +
+                                              "„Zeitlimit Sekunden“ (Tabelle PM) erhöhen."));
                         foreach (var unr in gedroppt.OrderBy(u => u))
                         {
-                            var bl2 = blocks.First(bb => bb.UNr == unr);
-                            string fix = teilplanFixUNr.Contains(unr) ? " [FIX – nur wegen Unlösbarkeit gedroppt]" : "";
+                            int bIdx2 = blocks.FindIndex(bb => bb.UNr == unr);
+                            var bl2 = blocks[bIdx2];
+                            string fix = !teilplanFixUNr.Contains(unr) ? ""
+                                : fixSlotAnzahl[bIdx2] >= bl2.Wst ? " [FIXIERT]"
+                                : $" [FIXIERT: {fixSlotAnzahl[bIdx2]} von {bl2.Wst} Std]";
                             string warVerplant = teilplanMitStartplan && teilplanUNrImStart.Contains(unr)
                                 ? " [war im Ausgangsplan verplant]" : "";
                             string fach = string.Join("/", bl2.Teile.Select(t => t.Fach).Distinct());
@@ -7098,16 +7266,15 @@ namespace Stundenplan_V2
                         }
                     }
 
-                    // Mit Ausgangsplan: Phase B (Qualität + Stabilität) startet mit
-                    // der Phase-A-Lösung als vollständigem, zulässigem Warmstart –
-                    // so liefert sie auch bei knappem Zeitlimit sicher eine Lösung.
-                    // Ohne Ausgangsplan (Knopf 10) bleibt es beim Greedy-Hint
-                    // wie bisher.
-                    if (teilplanMitStartplan)
+                    // Mit Ausgangsplan oder nach Schritt 1: Phase B (Qualität, ggf.
+                    // Stabilität) startet mit der Phase-A-Lösung als vollständigem,
+                    // zulässigem Warmstart – so liefert sie auch bei knappem
+                    // Zeitlimit sicher eine Lösung. Sonst bleibt es beim Greedy-Hint.
+                    if (teilplanMitStartplan || fixZuerst)
                     {
                         try
                         {
-                            if (SetzeLösungAlsHint(model, solverA))
+                            if (SetzeLösungAlsHint(model, solverErgebnis))
                                 log?.Invoke("  Teilplan: Phase B startet mit der Phase-A-Lösung (vollständiger Warmstart).");
                         }
                         catch (Exception ex)
@@ -9765,8 +9932,7 @@ namespace Stundenplan_V2
             if (ergebnisse.Count == 0)
             {
                 if (teilplanModus)
-                    debug = "Teilplan: Im Zeitlimit wurde keine Teillösung gefunden. " +
-                            "Zeitlimit erhöhen oder einen Phase-A-Gap K > 0 setzen.";
+                    debug = nachweislichUnlösbar ? TeilplanUnlösbarText : TeilplanZeitlimitText(zeitlimitSekunden);
                 else if (nachweislichUnlösbar && unverplantUNr.Count > 0)
                     debug = "Mit den aktuellen Vorgaben unlösbar – ein höheres Zeitlimit hilft hier nicht.\n\n" +
                             $"Der Ausgangsplan enthält {unverplantUNr.Count} Unterricht(e) mit unverplanten Stunden " +

@@ -1172,8 +1172,10 @@ namespace Stundenplan_V2
 
             if (solutions == null || solutions.Count == 0)
             {
-                MessageBox.Show("Keine Lösung gefunden – weder mit noch ohne Tausch.\n\n" +
-                    "Falls der Plan nicht bewiesen unlösbar ist, evtl. das Zeitlimit erhöhen (Tabelle PM).\n\n" + debug);
+                MessageBox.Show(teilplan
+                    ? "Kein Teilplan gefunden.\n\n" + debug
+                    : "Keine Lösung gefunden – weder mit noch ohne Tausch.\n\n" +
+                      "Falls der Plan nicht bewiesen unlösbar ist, evtl. das Zeitlimit erhöhen (Tabelle PM).\n\n" + debug);
                 TxtStatus.Text = "Planung fehlgeschlagen.";
 
                 var fixAnzahl = input.Slots.SelectMany(s => s.FixUNrn).Distinct().Count();
@@ -1182,7 +1184,9 @@ namespace Stundenplan_V2
                 // geduldete Verstöße als Ursache melden.
                 // Ebenso, wenn Fix-Relax nur ins Zeitlimit lief: Dann ist offen, ob
                 // der Plan überhaupt unlösbar ist.
-                if (fixAnzahl > 0 && !StundenplanEngine.UrsacheGefunden && !StundenplanEngine.FixRelaxZeitlimit)
+                // Im Teilplan ebenfalls nicht: Er darf auch fixierte Unterrichte
+                // weglassen, an ihnen kann es also nicht liegen.
+                if (fixAnzahl > 0 && !teilplan && !StundenplanEngine.UrsacheGefunden && !StundenplanEngine.FixRelaxZeitlimit)
                 {
                     var antwortFix = MessageBox.Show(
                         $"Es sind {fixAnzahl} UNr(n) fixiert (Sheet 'Fix UNrn'). Soll geprüft werden, ob und welche " +

@@ -28,6 +28,10 @@ namespace Stundenplan_V2
             // verursachte Raumueberbelegung toleriert, ohne dass ein
             // freier Block zusaetzlich denselben Raum belegt.
             bool[,] fixSlot = null,
+            // Teilplan mit Fix-Relax: true => eine fixierte UNr kann wegfallen.
+            // Dann zählt ihr Raumbedarf nur, wenn sie wirklich verplant ist;
+            // fällt sie weg, dürfen andere Blöcke den Raum benutzen.
+            bool fixKannWegfallen = false,
             // Abweichendes Limit je (Fachgruppe, Slot, Woche A?) – genutzt von
             // "14. Loesung verbessern", das eine Ueberbelegung des Ausgangsplans
             // an genau dieser Stelle duldet. null => fachraumLimit (unveraendert).
@@ -52,6 +56,28 @@ namespace Stundenplan_V2
                     // frueher.
                     bool IstFix(int i) => fixSlot != null && fixSlot[i, s];
 
+                    // Nur mit fixKannWegfallen: Fixierte und freie Blöcke teilen
+                    // sich das Limit nach ihrer tatsächlichen Belegung. Passen
+                    // schon die Fixierungen allein nicht hinein, gilt: Entweder
+                    // bleibt alles im Limit (weil genug Fixierungen wegfallen),
+                    // oder es kommt kein freier Block dazu.
+                    void BindeMitWegfall(List<(int i, int bedarf)> gruppe, int limit, int fixBedarf, string woche)
+                    {
+                        var frei = gruppe.Where(g => !IstFix(g.i))
+                            .Select(g => LinearExpr.Term(x[g.i, s], g.bedarf)).ToList();
+                        if (frei.Count == 0) return;
+                        var alle = gruppe.Select(g => LinearExpr.Term(x[g.i, s], g.bedarf)).ToList();
+
+                        if (fixBedarf <= limit)
+                        {
+                            model.Add(LinearExpr.Sum(alle) <= limit);
+                            return;
+                        }
+                        var ueberbelegt = model.NewBoolVar($"raum_ueber_{fg.Key}_{s}_{woche}");
+                        model.Add(LinearExpr.Sum(alle) <= limit).OnlyEnforceIf(ueberbelegt.Not());
+                        model.Add(LinearExpr.Sum(frei) == 0).OnlyEnforceIf(ueberbelegt);
+                    }
+
                     // A-Woche-Constraint: A-Wochen-Blöcke + Blöcke ohne Wochengruppe
                     var aBlocks = fgBlocks.Where(xb => (xb.b.WochenGruppe ?? "") != "B").ToList();
                     int aFixConst = aBlocks.Where(xb => IstFix(xb.i)).Sum(xb => xb.bedarf);
@@ -59,9 +85,11 @@ namespace Stundenplan_V2
                         .Where(xb => !IstFix(xb.i))
                         .Select(xb => LinearExpr.Term(x[xb.i, s], xb.bedarf))
                         .ToList();
-                    if (aTerms.Count > 0)
-                        model.Add(LinearExpr.Sum(aTerms) <= System.Math.Max(0,
-                            (limitFür != null ? limitFür(fg.Key, s, true) : fg.Value) - aFixConst));
+                    int aLimit = limitFür != null ? limitFür(fg.Key, s, true) : fg.Value;
+                    if (fixKannWegfallen && aFixConst > 0)
+                        BindeMitWegfall(aBlocks.Select(xb => (xb.i, xb.bedarf)).ToList(), aLimit, aFixConst, "A");
+                    else if (aTerms.Count > 0)
+                        model.Add(LinearExpr.Sum(aTerms) <= System.Math.Max(0, aLimit - aFixConst));
 
                     // B-Woche-Constraint: B-Wochen-Blöcke + Blöcke ohne Wochengruppe
                     var bBlocks = fgBlocks.Where(xb => (xb.b.WochenGruppe ?? "") != "A").ToList();
@@ -70,9 +98,11 @@ namespace Stundenplan_V2
                         .Where(xb => !IstFix(xb.i))
                         .Select(xb => LinearExpr.Term(x[xb.i, s], xb.bedarf))
                         .ToList();
-                    if (bTerms.Count > 0)
-                        model.Add(LinearExpr.Sum(bTerms) <= System.Math.Max(0,
-                            (limitFür != null ? limitFür(fg.Key, s, false) : fg.Value) - bFixConst));
+                    int bLimit = limitFür != null ? limitFür(fg.Key, s, false) : fg.Value;
+                    if (fixKannWegfallen && bFixConst > 0)
+                        BindeMitWegfall(bBlocks.Select(xb => (xb.i, xb.bedarf)).ToList(), bLimit, bFixConst, "B");
+                    else if (bTerms.Count > 0)
+                        model.Add(LinearExpr.Sum(bTerms) <= System.Math.Max(0, bLimit - bFixConst));
                 }
             }
         }

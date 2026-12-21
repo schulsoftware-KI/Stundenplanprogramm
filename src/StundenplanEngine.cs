@@ -60,6 +60,35 @@ namespace Stundenplan_V2
             public bool FixierteUnvereinbar;
         }
 
+        /// <summary>
+        /// True, wenn der letzte Planen()-Lauf (Button 10, Vollplan) ohne Lösung
+        /// blieb, der Grundlauf nur ins Zeitlimit lief und der Fix-Relax-Lauf
+        /// übersprungen wurde, weil der Checkup FixUNrn keine Duldungen fand (FR-3,
+        /// 516). Die Lösbarkeit ist offen; das Hauptfenster fragt dann nicht nach
+        /// Fixierungen, die „die Unlösbarkeit verursachen“.
+        /// </summary>
+        public static bool FixRelaxÜbersprungenZeitlimit { get; private set; }
+
+        // Checkup FixUNrn (FR-3, 517): Was ein Fix-Relax-Lauf dulden würde. Wird
+        // von PlanenIntern gefüllt (fixRelax = true und dieses Objekt): Das Modell
+        // wird bis vor die Rechnung gebaut, dabei zählt jede Stelle, an der das
+        // Fix-Relax-Modell vom strengen abweicht. Summe 0 heißt: Beide Modelle sind
+        // gleich (außer den Kappungen des schnellen Solvers), ein Fix-Relax-Lauf
+        // rechnete dasselbe wie der Grundlauf.
+        private sealed class FixRelaxDuldungen
+        {
+            /// <summary>Anzahl je Regel (wie im Log des Fix-Relax-Laufs).</summary>
+            public readonly Dictionary<string, int> JeRegel = new Dictionary<string, int>();
+
+            /// <summary>Einzelstellen: Regel und Ort (Lehrkraft, Klasse, UNr, Slot).</summary>
+            public readonly List<(string regel, string wo)> Stellen = new List<(string regel, string wo)>();
+
+            /// <summary>Das Modell wurde vollständig gebaut (sonst keine Aussage).</summary>
+            public bool Ermittelt;
+
+            public int Summe => JeRegel.Values.Sum();
+        }
+
         // =====================================================
         // Abbruch-Token des laufenden Planen()-Aufrufs.
         //
@@ -3764,6 +3793,7 @@ namespace Stundenplan_V2
             _infeasibleDetails.Clear();
             UrsacheGefunden = false;
             FixRelaxZeitlimit = false;
+            FixRelaxÜbersprungenZeitlimit = false;
             TeilplanFixierteUnvereinbar = false;
             _doppelKappungGeloggt = false;
 
@@ -3826,14 +3856,93 @@ namespace Stundenplan_V2
             // Phasen hinweg fortläuft.
             var liveState = new LiveExportState(excelPfad, log);
 
+            // Fix-Relax kommt in Frage, wenn die Option an ist UND es überhaupt
+            // Fixierungen gibt.
+            bool fixRelaxKandidat = _fixRelaxErlaubt &&
+                slots.Any(s => s.FixUNrn != null && s.FixUNrn.Count > 0);
+
             // --------------------------------------------------
             // Checkup FixUNrn: vorab alle Konflikte in den
-            // FixUNrn prüfen und in Excel-Sheet schreiben
+            // FixUNrn prüfen und in Excel-Sheet schreiben.
+            // FR-3 (517): mit allen Vorgaben wie „5. Plan prüfen“ (StD-Regeln,
+            // freie Tage/Stunden, Fachräume). Dazu bei „Fix-Relax = ja“, was der
+            // Fix-Relax-Lauf dulden würde – ermittelt mit demselben Modell
+            // (PlanenIntern bis vor die Rechnung). Diese Zählung entscheidet, ob ein
+            // Fix-Relax-Lauf etwas ändern kann (516).
             // --------------------------------------------------
+            FixRelaxDuldungen? fixDuldungen = null;
+            if (fixRelaxKandidat && !abbruch.IsCancellationRequested)
+            {
+                try
+                {
+                    var duldErg = new FixRelaxDuldungen();
+                    PlanenIntern(
+                        excelPfad, blocks, slots, fachraumLimit, extraFreieTage,
+                        zeile => { }, maxLösungen: 1, tauschKey: null,
+                        bewiesenInfeasible: out _,
+                        zeitlimitSekunden: zeitlimitSekunden,
+                        nichtFreieTage: nichtFreieTage,
+                        mindestAbstandBloecke: mindestAbstandBloecke,
+                        gewichtFrüh: gewichtFrüh, gewichtSpät: gewichtSpät,
+                        gewichtPäd: gewichtPäd, gewichtFrei: gewichtFrei,
+                        strafeHohl: strafeHohl, strafeDoppelHohl: strafeDoppelHohl,
+                        strafeDreifachHohl: strafeDreifachHohl, strafeStdFolge: strafeStdFolge,
+                        strafeEinzel: strafeEinzel, strafeSpäteLk: strafeSpäteLk, grenzeSpäteLk: grenzeSpäteLk,
+                        lehrerStammdaten: lehrerStammdaten,
+                        grossePausen: grossePausen,
+                        verbotSpäteDoppel: verbotSpäteDoppel,
+                        hauptfachSpätAnteilProzent: hauptfachSpätAnteilProzent,
+                        strafeHauptfachSpät: strafeHauptfachSpät,
+                        verbotMinus2Lehrer: verbotMinus2Lehrer,
+                        strafeMinus2Lehrer: strafeMinus2Lehrer,
+                        lehrerFreiTageMinus2: lehrerFreiTageMinus2,
+                        lehrerFreiTageMinus3: lehrerFreiTageMinus3,
+                        extraFreieStunden: extraFreieStunden,
+                        freieStundenBereich: freieStundenBereich,
+                        lehrerFreieStundenMinus2: lehrerFreieStundenMinus2,
+                        lehrerFreieStundenMinus3: lehrerFreieStundenMinus3,
+                        doppelSelberTagFaecher: doppelSelberTagFaecher,
+                        strafeDoppelSelberTag: strafeDoppelSelberTag,
+                        spätGrenzeFolgetag: spätGrenzeFolgetag,
+                        frühGrenzeFolgetag: frühGrenzeFolgetag,
+                        strafeSpätFrüh: strafeSpätFrüh,
+                        schwelleStdTagVortag: schwelleStdTagVortag,
+                        lehrerSpätFrühMinus2: lehrerSpätFrühMinus2,
+                        lehrerSpätFrühMinus3: lehrerSpätFrühMinus3,
+                        abbruch: abbruch,
+                        fixRelax: true,
+                        duldungenZählen: duldErg);
+                    if (duldErg.Ermittelt) fixDuldungen = duldErg;
+                    else log("Checkup FixUNrn: Duldungen des Fix-Relax-Laufs nicht ermittelt – Fix-Relax läuft bei Bedarf wie bisher.");
+                }
+                catch (Exception ex)
+                {
+                    log($"Checkup FixUNrn: Duldungen des Fix-Relax-Laufs nicht ermittelt ({ex.Message}) – " +
+                        "Fix-Relax läuft bei Bedarf wie bisher.");
+                }
+            }
+
             try
             {
-                var fixVerletzungen = PlanValidator.PrüfeFixUNrn(blocks, slots, grossePausen);
-                PlanValidator.SchreibeTabelle(excelPfad, fixVerletzungen, "ChkFix");
+                var fixVerletzungen = PlanValidator.PrüfeFixUNrn(blocks, slots, grossePausen,
+                    extraFreieTage: extraFreieTage,
+                    lehrerFreiTageMinus2: lehrerFreiTageMinus2,
+                    lehrerFreiTageMinus3: lehrerFreiTageMinus3,
+                    fachraumLimit: fachraumLimit,
+                    verbotMinus2Lehrer: verbotMinus2Lehrer,
+                    extraFreieStunden: extraFreieStunden,
+                    freieStundenBereich: freieStundenBereich,
+                    lehrerFreieStundenMinus2: lehrerFreieStundenMinus2,
+                    lehrerFreieStundenMinus3: lehrerFreieStundenMinus3,
+                    lehrerStammdaten: lehrerStammdaten,
+                    gruppen: _klassenGruppen);
+                var blattZeilen = new List<PlanValidator.Verletzung>(fixVerletzungen);
+                if (fixDuldungen != null)
+                    foreach (var (regel, wo) in fixDuldungen.Stellen)
+                        blattZeilen.Add(new PlanValidator.Verletzung(
+                            "Fix-Relax-Duldung", "", 0, 0, "", "",
+                            $"Fix-Relax würde dulden: {regel}" + (string.IsNullOrEmpty(wo) ? "" : $" – {wo}")));
+                PlanValidator.SchreibeTabelle(excelPfad, blattZeilen, "ChkFix");
                 log($"Checkup FixUNrn: {fixVerletzungen.Count} Verletzungen → Sheet 'Checkup FixUNrn'");
                 if (fixVerletzungen.Count > 0)
                 {
@@ -3850,6 +3959,34 @@ namespace Stundenplan_V2
                 log($"Checkup FixUNrn fehlgeschlagen: {ex.Message}");
             }
 
+            if (fixDuldungen != null)
+            {
+                if (fixDuldungen.Summe == 0)
+                    log("Checkup FixUNrn (Fix-Relax): keine Duldungen – die Fixierungen erzwingen keinen Regelverstoß." +
+                        (teilplanModus
+                            ? ""
+                            : " Ein Lauf mit toleranten Fixierungen rechnete dasselbe wie der Grundlauf und entfällt." +
+                              (_schnell != null && _schnell.HatCaps && !_schnellCapsAus
+                                  ? " (Ausnahme schneller Solver mit Kappungen: Nach einem Zeitlimit läuft er weiter, " +
+                                    "weil er ohne Kappungen rechnet.)"
+                                  : "")));
+                else
+                {
+                    log($"Checkup FixUNrn (Fix-Relax): {fixDuldungen.Summe} Duldung(en) möglich – " +
+                        string.Join(", ", fixDuldungen.JeRegel.Select(kv => $"{kv.Key} {kv.Value}×")) +
+                        " → Sheet 'Checkup FixUNrn'.");
+                    const int maxStellen = 8;
+                    foreach (var (regel, wo) in fixDuldungen.Stellen.Take(maxStellen))
+                        log($"  ⚠ {regel}" + (string.IsNullOrEmpty(wo) ? "" : $": {wo}"));
+                    if (fixDuldungen.Stellen.Count > maxStellen)
+                        log($"  … und {fixDuldungen.Stellen.Count - maxStellen} weitere (Sheet 'Checkup FixUNrn').");
+                }
+            }
+
+            // Fix-Relax-Lauf nach gescheitertem Grundlauf (Button 10, Vollplan)
+            // überflüssig? Nur, wenn der Checkup sicher keine Duldung fand.
+            bool fixRelaxOhneWirkung = fixRelaxKandidat && fixDuldungen != null && fixDuldungen.Summe == 0;
+
             // --------------------------------------------------
             // Prüfung je UNr: gibt es für jeden Unterricht überhaupt genügend
             // erlaubte Slots (ZWK, ZWL, fixierte Stunden)? Nur eine Meldung,
@@ -3864,11 +4001,6 @@ namespace Stundenplan_V2
             {
                 log($"Prüfung der erlaubten Slots je UNr fehlgeschlagen: {ex.Message}");
             }
-
-            // Fix-Relax kommt in Frage, wenn die Option an ist UND es überhaupt
-            // Fixierungen gibt.
-            bool fixRelaxKandidat = _fixRelaxErlaubt &&
-                slots.Any(s => s.FixUNrn != null && s.FixUNrn.Count > 0);
 
             // --------------------------------------------------
             // TEILPLAN-MODUS (bewusst gestarteter Sonderlauf):
@@ -4053,7 +4185,11 @@ namespace Stundenplan_V2
                 lehrerSpätFrühMinus3: lehrerSpätFrühMinus3,
                 reporter: reporter, abbruch: abbruch, liveState: liveState,
                 darfDiagnose: diagnoseGate,
-                ursachensucheUnterdruecken: fixRelaxKandidat || kappungenAktiv);
+                // Fix-Relax-Lauf entfällt (Checkup ohne Duldungen, 516): Dann gleich
+                // hier die Ursachensuche mit Teilplan wie nach einem gescheiterten
+                // Fix-Relax-Lauf – die Modelle sind gleich.
+                ursachensucheUnterdruecken: (fixRelaxKandidat && !fixRelaxOhneWirkung) || kappungenAktiv,
+                ursacheVorab: fixRelaxOhneWirkung ? SucheUrsacheMitTeilplan : null);
             if (reporter != null)
                 foreach (var l in ohneLösungen)
                     reporter.MeldeGefundeneLösung(l.label, l.quality, l.badUnits);
@@ -4111,7 +4247,8 @@ namespace Stundenplan_V2
                     lehrerSpätFrühMinus3: lehrerSpätFrühMinus3,
                     reporter: reporter, abbruch: abbruch, liveState: liveState,
                     darfDiagnose: diagnoseGate,
-                    ursachensucheUnterdruecken: fixRelaxKandidat);
+                    ursachensucheUnterdruecken: fixRelaxKandidat && !fixRelaxOhneWirkung,
+                    ursacheVorab: fixRelaxOhneWirkung ? SucheUrsacheMitTeilplan : null);
                 if (reporter != null)
                     foreach (var l in ohneLösungen)
                         reporter.MeldeGefundeneLösung(l.label, l.quality, l.badUnits);
@@ -4136,6 +4273,11 @@ namespace Stundenplan_V2
             // ginge. Fix-Relax schadet dann nicht: Hält ein Plan alle harten
             // Regeln ein, entstehen aus den Fixierungen keine Verstöße, und die
             // übrigen (Hohlstunden, zu kurze Tage) werden zuerst minimiert.
+            // FR-3 (516): Fand der Checkup FixUNrn keine Duldung, ist das
+            // Fix-Relax-Modell gleich dem strengen – der Lauf entfällt, nach einem
+            // Zeitlimit ebenso wie nach bewiesener Unlösbarkeit. Ausnahme: Der
+            // Grundlauf rechnete noch mit Kappungen des schnellen Solvers (der
+            // Fix-Relax-Lauf rechnet ohne sie).
             // --------------------------------------------------
             bool fixRelaxVerwendet = false;   // Grundplan stammt aus Fix-Relax
             bool fixRelaxVersucht = false;    // Fix-Relax-Lauf hat stattgefunden
@@ -4607,7 +4749,26 @@ namespace Stundenplan_V2
                 }
             }
 
-            if (_fixRelaxErlaubt && ohneLösungen.Count == 0
+            bool kappungenImGrundlauf = _schnell != null && _schnell.HatCaps && !_schnellCapsAus;
+            if (fixRelaxOhneWirkung && !kappungenImGrundlauf && ohneLösungen.Count == 0
+                && !abbruch.IsCancellationRequested)
+            {
+                grundlaufOffen = !phase1Infeasible;
+                if (grundlaufOffen)
+                {
+                    FixRelaxÜbersprungenZeitlimit = true;
+                    log("Fix-Relax übersprungen: Der Grundlauf ist ins Zeitlimit gelaufen, ohne einen Plan zu finden; ob der " +
+                        "Plan lösbar ist, bleibt offen. Der Checkup FixUNrn fand keine Duldungen – ein Lauf mit toleranten " +
+                        "Fixierungen rechnete dasselbe. Bitte „Zeitlimit Sekunden“ (Tabelle PM) erhöhen.");
+                }
+                else
+                    log("Fix-Relax übersprungen: Der Grundlauf ist bewiesen unlösbar, und der Checkup FixUNrn fand keine " +
+                        "Duldungen – mit toleranten Fixierungen wäre der Plan genauso unlösbar. Die Fixierungen verletzen " +
+                        "selbst keine Regel, können aber zusammen mit den übrigen Vorgaben zu eng sein. " +
+                        (UrsacheGefunden ? "Störende Unterrichte: siehe oben („Lösbar ohne …“)."
+                                         : "Weiter mit der Diagnose."));
+            }
+            else if (_fixRelaxErlaubt && ohneLösungen.Count == 0
                 && fixierungenVorhanden && !abbruch.IsCancellationRequested)
             {
                 grundlaufOffen = !phase1Infeasible;
@@ -4718,7 +4879,7 @@ namespace Stundenplan_V2
             // Keine Lösung, aber NICHT bewiesen unlösbar (Zeitlimit/Unknown):
             // dann KEINE Infeasibilitäts-Diagnose und kein "unlösbar"-Dialog –
             // der Plan könnte mit mehr Zeit lösbar sein.
-            if (ohneLösungen.Count == 0 && !phase1Infeasible && !FixRelaxZeitlimit)
+            if (ohneLösungen.Count == 0 && !phase1Infeasible && !FixRelaxZeitlimit && !FixRelaxÜbersprungenZeitlimit)
                 log("Phase 1 ohne Lösung, aber nicht bewiesen unlösbar (Zeitlimit?) – " +
                     "überspringe Infeasibilitäts-Diagnose; ggf. Zeitlimit (Tabelle PM) erhöhen.");
 
@@ -4746,7 +4907,9 @@ namespace Stundenplan_V2
                         log(ursacheLautZwk
                             ? "→ Mindestens ein Unterricht hat schon laut ZWK zu wenige Slots, ein Lehrertausch hilft dort nicht. " +
                               "Tauschversuche werden übersprungen."
-                            : "→ Phase 2 (Tausch) läuft im Fix-Relax-Modus weiter, weil ein Lehrertausch helfen kann.");
+                            : fixRelaxVersucht
+                                ? "→ Phase 2 (Tausch) läuft im Fix-Relax-Modus weiter, weil ein Lehrertausch helfen kann."
+                                : "→ Phase 2 (Tausch) läuft weiter, weil ein Lehrertausch helfen kann.");
                 }
                 else
                 {
@@ -5058,6 +5221,13 @@ namespace Stundenplan_V2
                               "ob es eine Lösung gibt, ist offen.\n\n"
                             : "Ohne Fix-Relax ist der Plan bewiesen unlösbar. Der Lauf mit Fix-Relax ist nur ins " +
                               "Zeitlimit gelaufen; ob es damit eine Lösung gibt, ist offen.\n\n") +
+                        "Bitte „Zeitlimit Sekunden“ in der Tabelle PM erhöhen und neu starten.";
+            }
+            else if (ergebnis.Count == 0 && FixRelaxÜbersprungenZeitlimit)
+            {
+                debug = "Der Lauf ist ins Zeitlimit gelaufen, ohne einen Plan zu finden; ob es eine Lösung gibt, ist offen.\n\n" +
+                        "Ein Lauf mit Fix-Relax wurde übersprungen: Der Checkup FixUNrn fand keine Duldungen, er hätte " +
+                        "dasselbe gerechnet.\n\n" +
                         "Bitte „Zeitlimit Sekunden“ in der Tabelle PM erhöhen und neu starten.";
             }
             else if (ergebnis.Count == 0 && UrsacheGefunden)
@@ -5393,7 +5563,12 @@ namespace Stundenplan_V2
             // Vorabprüfung (Button 11): gesetzt => KEIN Optimierungslauf, sondern
             // nur prüfen, ob der Ausgangsplan im fertigen Modell zulässig ist;
             // das Ergebnis landet in diesem Objekt. null = normales Verhalten.
-            StartplanPruefErgebnis startplanPrüfung = null)
+            StartplanPruefErgebnis startplanPrüfung = null,
+            // Checkup FixUNrn (FR-3, 517): gesetzt (mit fixRelax = true) => KEIN
+            // Lauf. Das Modell wird bis vor die Rechnung gebaut; jede Stelle, an der
+            // das Fix-Relax-Modell vom strengen abweicht, landet in diesem Objekt.
+            // null = normales Verhalten.
+            FixRelaxDuldungen? duldungenZählen = null)
         {
             // Standard: nicht bewiesen unlösbar. Wird nur im Infeasible-Zweig auf
             // true gesetzt (Timeout/Unknown bleibt false).
@@ -5445,11 +5620,19 @@ namespace Stundenplan_V2
             bool LehrerFix(string lName, int s) =>
                 fixRelax && lehrerFixSlots.TryGetValue(lName, out var lfSet) && lfSet.Contains(s);
 
-            // Zählt die zusätzlichen Fix-Relax-Lockerungen je Regel (Log-Zeile am Ende).
+            // Zählt die Fix-Relax-Lockerungen je Regel (Log-Zeile am Ende) und merkt
+            // sich die Stelle für den Checkup FixUNrn (FR-3). Seit FR-3 zählen auch
+            // Kollisionen, Sperren, Fachräume, Pausen, Wochenstunden, 3 in Folge und
+            // vollständig fixierte Doppelstunden-Gruppen mit.
             var fixRelaxLockerungen = new Dictionary<string, int>();
-            void Gelockert(string regel) =>
+            var fixRelaxStellen = new List<(string regel, string wo)>();
+            void Gelockert(string regel, string wo = "")
+            {
                 fixRelaxLockerungen[regel] =
                     (fixRelaxLockerungen.TryGetValue(regel, out int glAnz) ? glAnz : 0) + 1;
+                fixRelaxStellen.Add((regel, wo));
+            }
+            string SlotText(int s) => $"{slots[s].WTag} {slots[s].Stunde}";
 
             // Senkt einen harten Mindestwert nur um den Teil, den die
             // Fixierungen unerreichbar machen:
@@ -5525,7 +5708,7 @@ namespace Stundenplan_V2
                         ziel = RelaxZiel(gewünschteFreieTage, ohneFix, mitFix);
                         if (ziel < gewünschteFreieTage)
                         {
-                            Gelockert("freie Tage");
+                            Gelockert("freie Tage", $"{name}: {gewünschteFreieTage} → {ziel}");
                             log?.Invoke($"  Fix-Relax: {name} – freie Tage {gewünschteFreieTage} → {ziel} " +
                                         "(fixierte Stunden belegen die übrigen Tage).");
                         }
@@ -5617,7 +5800,7 @@ namespace Stundenplan_V2
                             ziel = RelaxZiel(gewünschteBandTage, ohneFix, mitFix);
                             if (ziel < gewünschteBandTage)
                             {
-                                Gelockert("freie Stunden (Band)");
+                                Gelockert("freie Stunden (Band)", $"{name}: {gewünschteBandTage} → {ziel} Tag(e)");
                                 log?.Invoke($"  Fix-Relax: {name} – freie Band-Tage {gewünschteBandTage} → {ziel} " +
                                             "(fixierte Stunden liegen im Band).");
                             }
@@ -5714,7 +5897,11 @@ namespace Stundenplan_V2
             for (int b = 0; b < B; b++)
             {
                 int target = blocks[b].Wst;
-                if (fixRelax && fixSlotAnzahl[b] > target) target = fixSlotAnzahl[b];
+                if (fixRelax && fixSlotAnzahl[b] > target)
+                {
+                    target = fixSlotAnzahl[b];
+                    Gelockert("Wochenstunden", $"UNr {blocks[b].UNr}: {fixSlotAnzahl[b]} fixiert, {blocks[b].Wst} Wst");
+                }
                 var summe = LinearExpr.Sum(Enumerable.Range(0, S).Select(s => x[b, s]));
                 if (teilplanModus)
                     // Ganze UNr platziert (== Wst) ODER komplett fallengelassen (== 0).
@@ -5779,7 +5966,11 @@ namespace Stundenplan_V2
                             // fixiert, ist die Lehrer-Kollision fixierungsbedingt
                             // -> tolerieren.
                             if (fixRelax && fixSlot[b1, s] && fixSlot[b2, s])
+                            {
+                                Gelockert("Lehrer-Kollision",
+                                    $"{kv.Key}, {SlotText(s)}: UNr {blocks[b1].UNr}/{blocks[b2].UNr}");
                                 continue;
+                            }
                             model.Add(x[b1, s] + x[b2, s] <= 1);
                         }
                 }
@@ -5801,6 +5992,78 @@ namespace Stundenplan_V2
             // =====================================================
             TimeConstraint.AddBlockedSlots(model, x, blocks, slots, B, S, verbotMinus2Lehrer, fixSlotRelax);
 
+            // Fix-Relax (FR-3): Was die drei Helfer oben dulden, nur zählen – mit
+            // denselben Bedingungen wie dort. Ohne Fixierungskonflikt bleibt alles 0.
+            if (fixRelax)
+                ZähleHelferDuldungen();
+
+            void ZähleHelferDuldungen()
+            {
+                for (int s = 0; s < S; s++)
+                {
+                    var fixInSlot = Enumerable.Range(0, B).Where(b => fixSlot[b, s]).ToList();
+                    if (fixInSlot.Count == 0) continue;
+
+                    // Klassenkollision zwischen zwei Fixierungen (ClassConstraint, Ausnahme c)
+                    for (int i = 0; i < fixInSlot.Count; i++)
+                        for (int j = i + 1; j < fixInSlot.Count; j++)
+                        {
+                            int b1 = fixInSlot[i], b2 = fixInSlot[j];
+                            string kkk1 = (blocks[b1].KKK ?? "").Trim(), kkk2 = (blocks[b2].KKK ?? "").Trim();
+                            if (!string.IsNullOrEmpty(kkk1) && kkk1 == kkk2) continue;
+                            string wg1 = (blocks[b1].WochenGruppe ?? "").Trim(), wg2 = (blocks[b2].WochenGruppe ?? "").Trim();
+                            if ((wg1 == "A" && wg2 == "B") || (wg1 == "B" && wg2 == "A")) continue;
+                            var gemeinsam = _klassenGruppen.AtomeDesBlocks(blocks[b1])
+                                .Intersect(_klassenGruppen.AtomeDesBlocks(blocks[b2])).ToList();
+                            if (gemeinsam.Count == 0) continue;
+                            Gelockert("Klassen-Kollision",
+                                $"{string.Join("/", gemeinsam)}, {SlotText(s)}: UNr {blocks[b1].UNr}/{blocks[b2].UNr}");
+                        }
+
+                    // Sperre (TimeConstraint): fixierte Stunde in einem gesperrten Slot
+                    foreach (int b in fixInSlot)
+                    {
+                        var gesperrt = new List<string>();
+                        foreach (var t in blocks[b].Teile)
+                        {
+                            if (slots[s].LehrerWunsch.TryGetValue(t.Lehrer, out int lw) &&
+                                (lw == -3 || (verbotMinus2Lehrer && lw == -2)))
+                                gesperrt.Add($"{t.Lehrer} ({lw})");
+                            foreach (var k in t.Klassen)
+                            {
+                                if (AusnahmenZwk.Aktuell.IstIgnoriert(blocks[b], k)) continue;
+                                if (slots[s].KlassenWunsch.TryGetValue(k, out int kw) && kw == -3)
+                                    gesperrt.Add($"{k} (-3)");
+                            }
+                        }
+                        if (gesperrt.Count > 0)
+                            Gelockert("Sperre ZWL/ZWK",
+                                $"UNr {blocks[b].UNr}, {SlotText(s)}: {string.Join(", ", gesperrt.Distinct())}");
+                    }
+
+                    // Fachraum (RoomConstraint): fixierter Bedarf allein über dem Limit,
+                    // je Wochenzweig wie dort (A = alle außer B-Woche, B = alle außer
+                    // A-Woche). Ohne A/B-Unterricht sind beide Zweige gleich: einmal zählen.
+                    if (fachraumLimit != null)
+                        foreach (var fg in fachraumLimit)
+                        {
+                            var mitBedarf = fixInSlot.Where(b => blocks[b].FachraumBedarf(fg.Key) > 0).ToList();
+                            if (mitBedarf.Count == 0) continue;
+                            bool mitAB = mitBedarf.Any(b => (blocks[b].WochenGruppe ?? "") is "A" or "B");
+                            foreach (var (woche, ohne) in mitAB ? new[] { ("A", "B"), ("B", "A") } : new[] { ("", "") })
+                            {
+                                int fixBedarf = mitBedarf
+                                    .Where(b => ohne == "" || (blocks[b].WochenGruppe ?? "") != ohne)
+                                    .Sum(b => blocks[b].FachraumBedarf(fg.Key));
+                                if (fixBedarf > fg.Value)
+                                    Gelockert("Fachraum",
+                                        $"{fg.Key}, {SlotText(s)}" + (woche == "" ? "" : $" (Woche {woche})") +
+                                        $": {fixBedarf} fixiert, Limit {fg.Value}");
+                            }
+                        }
+                }
+            }
+
             // =====================================================
             // FREIE TAGE CONSTRAINT
             // =====================================================
@@ -5821,7 +6084,7 @@ namespace Stundenplan_V2
             // DoppelGruppen auf 0 gekappt (Einzelstunde / KKK-paralleles Band).
             // Einmal pro Lauf und nur im echten Grundmodell (tauschKey == null)
             // ausgeben, damit der Nutzer eine solche Datenlage bemerkt.
-            if (tauschKey == null && !_doppelKappungGeloggt && doppelG.Warnungen.Count > 0)
+            if (tauschKey == null && duldungenZählen == null && !_doppelKappungGeloggt && doppelG.Warnungen.Count > 0)
             {
                 _doppelKappungGeloggt = true;
                 foreach (var w in doppelG.Warnungen)
@@ -5857,7 +6120,11 @@ namespace Stundenplan_V2
                             ((g.SpurA.Any(b => fixSlot[b, s]) && g.SpurA.Any(b => fixSlot[b, s + 1])) ||
                              (g.HatABTrennung &&
                               g.SpurB.Any(b => fixSlot[b, s]) && g.SpurB.Any(b => fixSlot[b, s + 1]))))
+                        {
+                            Gelockert("Doppelstunde über große Pause",
+                                $"{g.Klasse} {g.Fach}, {SlotText(s)}/{slots[s + 1].Stunde}");
                             continue;
+                        }
 
                         model.Add(g.D[s] == 0);
                     }
@@ -5869,7 +6136,9 @@ namespace Stundenplan_V2
             var (eigenMin, eigenFixPaare, eigenGesenkt) = BestimmeEigeneMinima(
                 doppelG, blocks, slots, fixSlot, fixRelax, grossePausen, verbotSpäteDoppel, verbotMinus2Lehrer);
             for (int b = 0; b < B; b++)
-                if (eigenGesenkt[b]) Gelockert("Doppelstunden-Minimum");
+                if (eigenGesenkt[b])
+                    Gelockert("Doppelstunden-Minimum",
+                        $"UNr {blocks[b].UNr}: {doppelG.EigenMinimum[b]} → {eigenMin[b]}");
 
             foreach (var g in doppelG.Gruppen)
             {
@@ -5881,7 +6150,24 @@ namespace Stundenplan_V2
                 // fixiert, ist die Doppelstunden-Struktur der Gruppe allein
                 // durch die Fixierung bestimmt -> Min/Max überspringen.
                 if (fixRelax && g.Mitglieder.All(b => fixSlotAnzahl[b] >= blocks[b].Wst))
+                {
+                    // Zählen nur, wenn die fixierten Stunden Min oder Max verletzen –
+                    // sonst ist das Überspringen ohne Wirkung (D[s] folgt aus x).
+                    int fixPaareVoll = 0, dAnz = 0;
+                    for (int s = 0; s < S - 1; s++)
+                    {
+                        if (g.D[s] is null) continue;
+                        dAnz++;
+                        bool aFix = g.SpurA.Any(b => fixSlot[b, s]) && g.SpurA.Any(b => fixSlot[b, s + 1]);
+                        bool bFix = g.HatABTrennung &&
+                                    g.SpurB.Any(b => fixSlot[b, s]) && g.SpurB.Any(b => fixSlot[b, s + 1]);
+                        if (aFix || bFix) fixPaareVoll++;
+                    }
+                    if (dAnz > 0 && (fixPaareVoll < g.MinDoppel || fixPaareVoll > g.MaxDoppel))
+                        Gelockert("Doppelstunden (vollständig fixiert)",
+                            $"{g.Klasse} {g.Fach}: {fixPaareVoll} Doppelstunde(n), erlaubt {g.MinDoppel}–{g.MaxDoppel}");
                     continue;
+                }
 
                 // Aggregierte Vorgaben: Min = min, Max = max bzw. Summe der
                 // eigenen Minima (siehe DoppelGruppen).
@@ -5913,8 +6199,8 @@ namespace Stundenplan_V2
                         g.Mitglieder.Sum(b => Math.Max(0, eigenMin[b] - eigenFixPaare[b]));
                     if (bedarf > maxD)
                     {
+                        Gelockert("Doppelstunden-Maximum", $"{g.Klasse} {g.Fach}: {bedarf} statt höchstens {maxD}");
                         maxD = bedarf;
-                        Gelockert("Doppelstunden-Maximum");
                     }
                 }
 
@@ -6003,7 +6289,10 @@ namespace Stundenplan_V2
                         // Fix-Relax: sind alle drei Slots für diesen Block
                         // fixiert, ist der Dreierblock fixierungsbedingt -> dulden.
                         if (fixRelax && fixSlot[b, s] && fixSlot[b, s + 1] && fixSlot[b, s + 2])
+                        {
+                            Gelockert("3 in Folge", $"UNr {blocks[b].UNr}, {SlotText(s)}–{slots[s + 2].Stunde}");
                             continue;
+                        }
                         model.Add(x[b, s] + x[b, s + 1] + x[b, s + 2] <= 2);
                     }
             }
@@ -6053,8 +6342,8 @@ namespace Stundenplan_V2
                         int fixAmTag = daySlots.Count(z => fixSlot[b, z.i]);
                         if (fixAmTag > limit)
                         {
+                            Gelockert("Tagesregel", $"UNr {blocks[b].UNr}, {tag}: {fixAmTag} fixiert, höchstens {limit}");
                             limit = fixAmTag;
-                            Gelockert("Tagesregel");
                         }
                     }
                     model.Add(LinearExpr.Sum(daySlots.Select(z => x[b, z.i])) <= limit);
@@ -6143,7 +6432,7 @@ namespace Stundenplan_V2
                              (gFpkt.HatABTrennung &&
                               gFpkt.SpurB.Any(b => fixSlot[b, s]) && gFpkt.SpurB.Any(b => fixSlot[b, s + 1]))));
                         if (fixOcc > 2 || !fixDoppel)
-                            Gelockert("Fach pro Klasse pro Tag");
+                            Gelockert("Fach pro Klasse pro Tag", $"{kv.Key.klasse} {kv.Key.fach}, {tag}: {fixOcc}×");
                     }
                     else
                     {
@@ -6486,7 +6775,8 @@ namespace Stundenplan_V2
                                 // Sie können die fixierte Lücke nur verkleinern.
                                 if (doppelHart && !fu[si - 1] && !fu[si] && FixVor(si - 1) && FixAb(si + 1))
                                 {
-                                    Gelockert("Doppelhohlstunde hart");
+                                    Gelockert("Doppelhohlstunde hart",
+                                        $"{lName}, {tag} Std. {slots[tagesSlots[si - 1]].Stunde}–{slots[tagesSlots[si]].Stunde} (zwischen Fixierungen)");
                                     duldDoppelHohlVars.Add(doppelVar);
                                 }
                                 else if (doppelHart) model.Add(doppelVar == 0);
@@ -6538,7 +6828,8 @@ namespace Stundenplan_V2
                                 // dadurch verboten (hinten war sie erlaubt).
                                 if (dreifachHart && !fu[si] && !fu[si + 1] && !fu[si + 2] && FixVor(si) && FixAb(si + 3))
                                 {
-                                    Gelockert("Dreifachhohlstunde hart");
+                                    Gelockert("Dreifachhohlstunde hart",
+                                        $"{lName}, {tag} ab Std. {slots[tagesSlots[si]].Stunde} (zwischen Fixierungen)");
                                     duldDreifachHohlVars.Add(dreiVar);
                                 }
                                 else if (dreifachHart) model.Add(dreiVar == 0);
@@ -6559,8 +6850,8 @@ namespace Stundenplan_V2
                             // Tag als erlaubt -> Obergrenze auf genau diese Zahl.
                             if (stdTagHart && fixRelax && fixAnzahlTag > mx)
                             {
+                                Gelockert("Std./Tag-Maximum hart", $"{lName}, {tag}: {fixAnzahlTag} fixiert, höchstens {mx}");
                                 mx = fixAnzahlTag;
-                                Gelockert("Std./Tag-Maximum hart");
                             }
 
                             var sumVar = model.NewIntVar(0, n, $"stdtag_sum_{l}_{dayIdx}");
@@ -6611,7 +6902,7 @@ namespace Stundenplan_V2
                                         model.Add(nfAny <= LinearExpr.Sum(nfLits));
                                         model.Add(unter == 0).OnlyEnforceIf(nfAny);
                                     }
-                                    Gelockert("Std./Tag-Minimum hart");
+                                    Gelockert("Std./Tag-Minimum hart", $"{lName}, {tag}: {fixAnzahlTag} fixiert, mindestens {mn}");
                                 }
                                 else if (stdTagHart) model.Add(unter == 0);
                                 else            einzelVars.Add(unter);
@@ -6640,7 +6931,7 @@ namespace Stundenplan_V2
                                     // Fix-Relax: alle Slots des Fensters fixiert ->
                                     // die zu lange Folge ist fixierungsbedingt, dulden.
                                     if (Enumerable.Range(si, limit + 1).All(idx => fu[idx]))
-                                        Gelockert("Std.Folge hart");
+                                        Gelockert("Std.Folge hart", $"{lName}, {tag} ab Std. {slots[tagesSlots[si]].Stunde}");
                                     else
                                         model.Add(LinearExpr.Sum(fensterVars) <= limit);
                                     continue;
@@ -6675,7 +6966,11 @@ namespace Stundenplan_V2
                     // wird nur von LehrerDiagnose ausgewertet.
                     if (hohlHart && hohlVarsLehrer.Count > 0)
                     {
-                        if (hohlVarsLehrerFixBegrenzt.Count == 0)
+                        // FR-3: Können die Lücken zwischen fixierten Stunden das
+                        // Maximum gar nicht überschreiten (höchstens so viele, wie
+                        // erlaubt), gilt die Regel unverändert – fbUeber unten
+                        // könnte nie 1 werden. Dann ist es auch keine Duldung.
+                        if (hohlVarsLehrerFixBegrenzt.Count <= hohlFreibetrag)
                         {
                             model.Add(LinearExpr.Sum(hohlVarsLehrer) <= hohlFreibetrag);
                         }
@@ -6697,7 +6992,8 @@ namespace Stundenplan_V2
                             var hohlÜberschuss = model.NewIntVar(0, hohlVarsLehrer.Count, $"hohlFixMehr_{l}");
                             model.Add(hohlÜberschuss >= LinearExpr.Sum(hohlVarsLehrer) - hohlFreibetrag);
                             duldHohlWocheVars.Add(hohlÜberschuss);
-                            Gelockert("Hohlmax Woche hart");
+                            Gelockert("Hohlmax Woche hart",
+                                $"{lName}: bis {hohlVarsLehrerFixBegrenzt.Count} Hohlstunden zwischen Fixierungen, höchstens {hohlFreibetrag}");
                         }
                     }
 
@@ -6958,7 +7254,7 @@ namespace Stundenplan_V2
                                 // Fix-Relax: später Vortag UND früher Beginn sind
                                 // beide schon durch fixierte Stunden erzwungen ->
                                 // dieser Verstoß ist fixierungsbedingt, dulden.
-                                Gelockert("Spät-Früh hart");
+                                Gelockert("Spät-Früh hart", $"{name}: {tagD} → {tagN}");
                             }
                             else if (ist3)
                             {
@@ -7129,10 +7425,20 @@ namespace Stundenplan_V2
                 Cap(badEinheiten,       _schnell.MaxBadUnitsGesamt,       "Bad Units (späte päd. Einheiten)");
             }
 
+            // Checkup FixUNrn (FR-3): Modell ist gebaut, alle Fix-Relax-Stellen sind
+            // gezählt – hier endet der Bau, gerechnet wird nicht.
+            if (duldungenZählen != null)
+            {
+                foreach (var kv in fixRelaxLockerungen) duldungenZählen.JeRegel[kv.Key] = kv.Value;
+                duldungenZählen.Stellen.AddRange(fixRelaxStellen);
+                duldungenZählen.Ermittelt = fixRelax;
+                return new List<(int quality, int badUnits, int[,] belegung, string label)>();
+            }
+
             if (fixRelax)
                 log?.Invoke(fixRelaxLockerungen.Count == 0
-                    ? "  Fix-Relax: außer Kollisionen/Sperren/Pausen waren keine weiteren Lockerungen nötig."
-                    : "  Fix-Relax: zusätzlich gelockert (nur rein fixierungsbedingte Fälle): " +
+                    ? "  Fix-Relax: Die Fixierungen erzwingen keinen Regelverstoß – nichts gelockert."
+                    : "  Fix-Relax: gelockert (nur rein fixierungsbedingte Fälle): " +
                       string.Join(", ", fixRelaxLockerungen.Select(kv => $"{kv.Key} {kv.Value}×")) + ".");
             if (duldSumme is not null)
                 log?.Invoke("  Fix-Relax: Harte Hohlstunden-Regeln und das Std./Tag-Minimum werden zwischen fixierten " +

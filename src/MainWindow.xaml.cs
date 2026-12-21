@@ -1207,14 +1207,16 @@ namespace Stundenplan_V2
                 // entfällt die FixUNr-Suche: sie rechnet ohne Fix-Relax und würde
                 // geduldete Verstöße als Ursache melden.
                 // Ebenso, wenn Fix-Relax nur ins Zeitlimit lief: Dann ist offen, ob
-                // der Plan überhaupt unlösbar ist.
+                // der Plan überhaupt unlösbar ist. Dasselbe, wenn der Grundlauf ins
+                // Zeitlimit lief und Fix-Relax übersprungen wurde (FR-3).
                 // Im Teilplan ebenfalls nicht: Er darf auch fixierte Unterrichte
                 // weglassen, an ihnen kann es also nicht liegen. Ausnahme: Mit dem
                 // Häkchen „Fixierte Unterrichte nie weglassen“ passen genau die
                 // fixierten nicht zusammen – dann hilft die Suche.
                 bool fixierteUnvereinbar = teilplan && StundenplanEngine.TeilplanFixierteUnvereinbar;
                 if (fixAnzahl > 0 && (fixierteUnvereinbar ||
-                    (!teilplan && !StundenplanEngine.UrsacheGefunden && !StundenplanEngine.FixRelaxZeitlimit)))
+                    (!teilplan && !StundenplanEngine.UrsacheGefunden && !StundenplanEngine.FixRelaxZeitlimit &&
+                     !StundenplanEngine.FixRelaxÜbersprungenZeitlimit)))
                 {
                     var antwortFix = MessageBox.Show(
                         $"Es sind {fixAnzahl} UNr(n) fixiert (Sheet 'Fix UNrn'). Soll geprüft werden, ob und welche " +

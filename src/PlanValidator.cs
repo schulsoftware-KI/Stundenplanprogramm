@@ -1065,11 +1065,26 @@ namespace Stundenplan_V2
         // CHECKUP FIXUNRN: Validiert nur die FixUNr-Belegung
         // gegen alle Konflikt-Constraints. Filtert "zu wenig
         // Stunden" raus (das macht ja der Solver später).
+        // Seit FR-3 (517) mit denselben Vorgaben wie „5. Plan prüfen“:
+        // StD-Regeln, freie Tage/Stunden, Fachräume, Klassengruppen und
+        // „Verbot -2“. Weiche Hinweise bleiben draußen. Ohne die optionalen
+        // Parameter prüft die Methode wie früher.
         // =====================================================
         public static List<Verletzung> PrüfeFixUNrn(
             List<UnterrichtsBlock> blocks,
             List<ZeitSlot> slots,
-            List<(int stundeVor, int stundeNach)> grossePausen)
+            List<(int stundeVor, int stundeNach)> grossePausen,
+            Dictionary<string, int> extraFreieTage = null,
+            HashSet<string> lehrerFreiTageMinus2 = null,
+            HashSet<string> lehrerFreiTageMinus3 = null,
+            Dictionary<string, int> fachraumLimit = null,
+            bool verbotMinus2Lehrer = false,
+            Dictionary<string, int> extraFreieStunden = null,
+            Dictionary<string, (int von, int bis)> freieStundenBereich = null,
+            HashSet<string> lehrerFreieStundenMinus2 = null,
+            HashSet<string> lehrerFreieStundenMinus3 = null,
+            Dictionary<string, LehrerStammdaten> lehrerStammdaten = null,
+            KlassenGruppen gruppen = null)
         {
             int B = blocks.Count;
             int S = slots.Count;
@@ -1086,8 +1101,61 @@ namespace Stundenplan_V2
                     if (unrToIdx.TryGetValue(unr, out int b))
                         belegung[b, s] = 1;
 
-            // Standard-Prüfung
-            var alle = Prüfe(belegung, blocks, slots, grossePausen);
+            // Standard-Prüfung, mit allen übergebenen Vorgaben. Weiche Hinweise
+            // und der weiche Spät-Früh-Wunsch (-2) sind keine Verletzungen.
+            var alle = Prüfe(belegung, blocks, slots, grossePausen,
+                    meldeLeherMinus2: false,
+                    extraFreieTage: extraFreieTage,
+                    lehrerFreiTageMinus2: lehrerFreiTageMinus2,
+                    lehrerFreiTageMinus3: lehrerFreiTageMinus3,
+                    fachraumLimit: fachraumLimit,
+                    verbotMinus2Lehrer: verbotMinus2Lehrer,
+                    extraFreieStunden: extraFreieStunden,
+                    freieStundenBereich: freieStundenBereich,
+                    lehrerFreieStundenMinus2: lehrerFreieStundenMinus2,
+                    lehrerFreieStundenMinus3: lehrerFreieStundenMinus3,
+                    lehrerStammdaten: lehrerStammdaten,
+                    gruppen: gruppen)
+                .Where(v => !v.Kategorie.StartsWith("Hinweis", StringComparison.OrdinalIgnoreCase))
+                .Where(v => !(v.Kategorie == "Spät-Früh" && v.Details.Contains("-2 (Wunsch)")))
+                .ToList();
+
+            // Freie Tage / freie Stunden (Band): Ein Verstoß, der genauso auch ohne
+            // jede Fixierung bestünde (z. B. alle Tage per ZWL gesperrt), liegt nicht
+            // an den Fixierungen und gehört nicht in diesen Checkup.
+            if (extraFreieTage != null || extraFreieStunden != null)
+            {
+                var ohneFixierung = Prüfe(new int[B, S], blocks, slots, grossePausen,
+                        meldeLeherMinus2: false,
+                        extraFreieTage: extraFreieTage,
+                        lehrerFreiTageMinus2: lehrerFreiTageMinus2,
+                        lehrerFreiTageMinus3: lehrerFreiTageMinus3,
+                        verbotMinus2Lehrer: verbotMinus2Lehrer,
+                        extraFreieStunden: extraFreieStunden,
+                        freieStundenBereich: freieStundenBereich,
+                        lehrerFreieStundenMinus2: lehrerFreieStundenMinus2,
+                        lehrerFreieStundenMinus3: lehrerFreieStundenMinus3,
+                        gruppen: gruppen)
+                    .Where(v => v.Kategorie.StartsWith("Freie ", StringComparison.Ordinal))
+                    .Select(v => (v.Kategorie, v.Lehrer, v.Details))
+                    .ToHashSet();
+                alle.RemoveAll(v => v.Kategorie.StartsWith("Freie ", StringComparison.Ordinal) &&
+                                    ohneFixierung.Contains((v.Kategorie, v.Lehrer, v.Details)));
+            }
+
+            // Die Prüfung meldet nur -3-Sperren; mit „Verbot -2“ ist auch eine
+            // fixierte Stunde in einem -2-Slot der Lehrkraft ein harter Verstoß.
+            if (verbotMinus2Lehrer)
+                for (int b = 0; b < B; b++)
+                    for (int s = 0; s < S; s++)
+                    {
+                        if (belegung[b, s] != 1) continue;
+                        foreach (var name in blocks[b].Teile.Select(t => t.Lehrer).Distinct())
+                            if (slots[s].LehrerWunsch.TryGetValue(name, out int lw) && lw == -2)
+                                alle.Add(new Verletzung(
+                                    "Zeitwunsch Lehrer -2 (Verbot)", slots[s].WTag, slots[s].Stunde,
+                                    blocks[b].UNr, name, "", $"Lehrer {name} hat -2 (Verbot)"));
+                    }
 
             // Pro Block: ist es vollständig fixiert (Ist == Soll)?
             var istVollständig = new Dictionary<int, bool>();
@@ -1169,6 +1237,10 @@ namespace Stundenplan_V2
                     ["DoppelHohl"]      = XLColor.Wheat,
                     ["DreifachHohl"]    = XLColor.PeachPuff,
                     ["Spät-Früh"]       = XLColor.LightSalmon,
+                    ["Zeitwunsch Lehrer -2 (Verbot)"] = XLColor.LightYellow,
+                    ["Fachraum-Limit"]  = XLColor.LightSteelBlue,
+                    // Checkup FixUNrn: was der Fix-Relax-Lauf dulden würde (FR-3).
+                    ["Fix-Relax-Duldung"] = XLColor.LightCyan,
                 };
 
                 for (int i = 0; i < verletzungen.Count; i++)

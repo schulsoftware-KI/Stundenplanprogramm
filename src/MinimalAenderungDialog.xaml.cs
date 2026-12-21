@@ -20,6 +20,9 @@ namespace Stundenplan_V2
         public bool   TeilplanAktiv           { get; private set; }
         public int    TeilplanGapWst          { get; private set; }
 
+        // Häkchen „Fixierte Unterrichte nie weglassen“ (nur mit Teilplan).
+        public bool   TeilplanFixierteBehalten { get; private set; }
+
         // Je Lösungs-Label: Anzahl Unterrichte (UNr) mit unverplanten Stunden
         // und Summe dieser Stunden – bezogen auf die aktuelle UV. Steuert die
         // Vorauswahl des Teilplan-Häkchens. null = keine Information.
@@ -32,12 +35,14 @@ namespace Stundenplan_V2
         public MinimalAenderungDialog(
             List<string> lösungsLabels,
             IReadOnlyDictionary<string, (int unr, int stunden)> unverplantJeLabel = null,
-            int teilplanGapVorgabe = 0)
+            int teilplanGapVorgabe = 0,
+            bool fixierteBehaltenVorgabe = false)
         {
             InitializeComponent();
 
             _unverplantJeLabel = unverplantJeLabel;
             TxtTeilplanGapK.Text = Math.Max(0, teilplanGapVorgabe).ToString();
+            ChkFixierteBehalten.IsChecked = fixierteBehaltenVorgabe;
 
             foreach (var label in lösungsLabels)
                 CmbLösung.Items.Add(label);
@@ -74,6 +79,7 @@ namespace Stundenplan_V2
 
             bool teil = ChkTeilplan.IsChecked == true;
             PanelTeilplanGap.IsEnabled = teil;
+            if (ChkFixierteBehalten != null) ChkFixierteBehalten.IsEnabled = teil;
 
             string text;
             if (!bekannt)
@@ -143,6 +149,7 @@ namespace Stundenplan_V2
             ExportiereAbweichungen  = ChkAbweichung.IsChecked == true;
             TeilplanAktiv           = teilplan;
             TeilplanGapWst          = teilplan ? gapK : 0;
+            TeilplanFixierteBehalten = teilplan && ChkFixierteBehalten.IsChecked == true;
 
             DialogResult = true;
             Close();

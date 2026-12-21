@@ -49,7 +49,7 @@
                                      Margin="0,2,0,2"
                                      Checked="Rb_Changed"/>
                         <TextBlock TextWrapping="Wrap" Margin="0,4,0,0" FontSize="12" Foreground="#555"
-                                   Text="Teilplan nutzt immer den normalen Solver ohne Tausch. Nicht verplanbare Unterrichte erscheinen im Plan-Editor als offen; Fix-UNr bleiben nach Möglichkeit erhalten."/>
+                                   Text="Teilplan nutzt immer den normalen Solver ohne Tausch. Nicht verplanbare Unterrichte erscheinen im Plan-Editor als offen; Fix-UNr bleiben nach Möglichkeit erhalten (mit dem Häkchen unten immer)."/>
 
                         <StackPanel x:Name="PanelTeilplanGap" Orientation="Horizontal" Margin="0,8,0,0">
                             <TextBlock Text="Phase-A-Gap K (Wochenstunden):" VerticalAlignment="Center"/>
@@ -58,6 +58,13 @@
                             <TextBlock VerticalAlignment="Center" Margin="8,0,0,0" FontSize="12" Foreground="#555"
                                        Text="0 = exakt; K &gt; 0 endet Phase A früher (bis zu K Std. mehr fallen)."/>
                         </StackPanel>
+
+                        <CheckBox x:Name="ChkFixierteBehalten" Margin="0,10,0,2">
+                            <TextBlock TextWrapping="Wrap"
+                                       Text="Fixierte Unterrichte nie weglassen"/>
+                        </CheckBox>
+                        <TextBlock TextWrapping="Wrap" Margin="20,2,0,0" FontSize="12" Foreground="#555"
+                                   Text="Gilt für den Teilplan und für den Teilplan der Ursachensuche nach einem unlösbaren Vollplan: Alle Fix-UNr müssen verplant sein, wegfallen dürfen nur nicht fixierte. Passen die fixierten nicht zusammen, gibt es keinen Teilplan; dann hilft die FixUNr-Ursachensuche."/>
                     </StackPanel>
                 </GroupBox>
 

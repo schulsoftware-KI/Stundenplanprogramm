@@ -82,6 +82,10 @@
                     <TextBlock VerticalAlignment="Center" Margin="8,0,0,0" FontSize="12" Foreground="#555"
                                Text="0 = exakt"/>
                 </StackPanel>
+                <CheckBox x:Name="ChkFixierteBehalten" Margin="0,8,0,2">
+                    <TextBlock TextWrapping="Wrap"
+                               Text="Fixierte Unterrichte nie weglassen – passen sie nicht zusammen, gibt es keinen Teilplan"/>
+                </CheckBox>
             </StackPanel>
         </GroupBox>
 

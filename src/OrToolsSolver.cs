@@ -72,7 +72,8 @@ public class OrToolsSolver : ISolver
             klassenGruppen: input.KlassenGruppen,
             fixRelaxBeiFixInfeasible: input.FixRelaxBeiFixInfeasible,
             teilplanModus: input.TeilplanModus,
-            teilplanGapWst: input.TeilplanGapWst
+            teilplanGapWst: input.TeilplanGapWst,
+            teilplanFixierteBehalten: input.TeilplanFixierteBehalten
         );
     }
 }

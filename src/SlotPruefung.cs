@@ -18,7 +18,8 @@ namespace Stundenplan_V2
     /// eine echte Ursache für Unlösbarkeit, "genug Slots" noch keine Garantie.
     ///
     /// Dazu dieselbe Rechnung je Lehrkraft (PruefeLehrer): offene Stunden aller
-    /// ihrer UNrn zusammen gegen ihre freien Slots.
+    /// ihrer UNrn zusammen gegen die Slots, in denen einer dieser Unterrichte
+    /// liegen darf, abzüglich harter freier Tage; und je Klasse (PruefeKlassen).
     /// </summary>
     internal static class SlotPruefung
     {
@@ -173,22 +174,43 @@ namespace Stundenplan_V2
 
             public bool ZuWenig => FreieSlots.Count < OffeneStunden;
             public bool Knapp => FreieSlots.Count == OffeneStunden;
+
+            /// <summary>Freie Slots minus offene Stunden (negativ = zu wenig).</summary>
+            public int Spielraum => FreieSlots.Count - OffeneStunden;
+
+            /// <summary>Für harte freie Tage abgezogene Tage (0 = keine Forderung).</summary>
+            public int FreieTageAbgezogen { get; set; }
+
+            /// <summary>Tage, die überhaupt frei sein können (ohne fixierte Stunde, nicht ganz per ZWL gesperrt).</summary>
+            public List<string> FreiTagMöglich { get; set; } = new List<string>();
         }
 
         /// <summary>
         /// Je Lehrkraft: passen alle offenen Stunden zusammen überhaupt in ihre
-        /// freien Slots (ZWL, abzüglich eigener fixierter Stunden)? Gerechnet
-        /// wird je Woche, weil sich A- und B-Stunden einen Slot teilen dürfen;
-        /// geliefert wird die engere Woche. Nur Lehrkräfte, bei denen es nicht
-        /// reicht oder genau aufgeht.
+        /// freien Slots? Frei ist ein Slot, wenn mindestens einer ihrer offenen
+        /// Unterrichte dort liegen darf (siehe Pruefe: ZWK der Klassen mit
+        /// Ausnahmen, ZWL aller Lehrkräfte des Unterrichts, Kollision mit
+        /// Fixierungen – auch den eigenen). Fordert das Blatt StD harte freie Tage,
+        /// werden die Tage abgezogen, die dafür am wenigsten kosten; frei sein kann
+        /// nur ein Tag ohne fixierte Stunde der Lehrkraft, der nicht ganz per ZWL
+        /// gesperrt ist (wie im Solver). Gerechnet wird je Woche, weil sich A- und
+        /// B-Stunden einen Slot teilen dürfen; geliefert wird die engere Woche.
+        /// Ergebnis bleibt eine Obergrenze: „zu wenig“ ist eine echte Ursache.
+        /// Ohne 'alle' nur Lehrkräfte, bei denen es nicht reicht oder genau aufgeht.
         /// </summary>
         internal static List<LehrerErgebnis> PruefeLehrer(
             List<UnterrichtsBlock> blocks,
             List<ZeitSlot> slots,
-            bool verbotMinus2Lehrer)
+            bool verbotMinus2Lehrer,
+            KlassenGruppen gruppen = null,
+            Dictionary<string, int> harteFreieTage = null,
+            bool alle = false)
         {
             var ergebnisse = new List<LehrerErgebnis>();
             if (blocks == null || slots == null) return ergebnisse;
+
+            var erlaubtJeBlock = ErlaubteSlotsJeBlock(blocks, slots, gruppen, verbotMinus2Lehrer);
+            var tage = slots.Select(z => z.WTag).Distinct().ToList();
 
             var blöckeVon = new Dictionary<string, List<UnterrichtsBlock>>();
             foreach (var block in blocks)
@@ -211,29 +233,146 @@ namespace Stundenplan_V2
 
                     int offen = 0;
                     var unrn = new List<int>();
+                    var möglich = new SortedSet<int>();
                     foreach (var bl in inDieserWoche)
                     {
                         int rest = bl.Wst - slots.Count(s => s.FixUNrn.Contains(bl.UNr));
                         if (rest <= 0) continue;
                         offen += rest;
                         unrn.Add(bl.UNr);
+                        if (erlaubtJeBlock.TryGetValue(bl, out var erlaubt))
+                            möglich.UnionWith(erlaubt);
                     }
                     if (offen == 0) continue;
 
-                    var frei = Enumerable.Range(0, slots.Count)
-                        .Where(s => !(slots[s].LehrerWunsch.TryGetValue(kv.Key, out int lw) &&
-                                      (lw == -3 || (verbotMinus2Lehrer && lw == -2))) &&
-                                    !inDieserWoche.Any(bl => slots[s].FixUNrn.Contains(bl.UNr)))
-                        .ToList();
+                    // Harte freie Tage: die günstigsten möglichen Tage abziehen.
+                    int abgezogen = 0;
+                    var freiMöglich = new List<string>();
+                    if (harteFreieTage != null && harteFreieTage.TryGetValue(kv.Key, out int nFrei) && nFrei > 0)
+                    {
+                        freiMöglich = tage
+                            .Where(tag => !slots.Where(z => z.WTag == tag).All(z =>
+                                              z.LehrerWunsch.TryGetValue(kv.Key, out int lw) && lw == -3) &&
+                                          !kv.Value.Any(bl => Enumerable.Range(0, slots.Count).Any(s =>
+                                              slots[s].WTag == tag && slots[s].FixUNrn.Contains(bl.UNr))))
+                            .ToList();
+                        abgezogen = Math.Min(nFrei, freiMöglich.Count);
+                        var weg = freiMöglich
+                            .OrderBy(tag => möglich.Count(s => slots[s].WTag == tag))
+                            .ThenBy(tag => tage.IndexOf(tag))
+                            .Take(abgezogen)
+                            .ToHashSet();
+                        möglich.RemoveWhere(s => weg.Contains(slots[s].WTag));
+                    }
 
+                    var frei = möglich.ToList();
                     if (engste == null || frei.Count - offen < engste.FreieSlots.Count - engste.OffeneStunden)
                         engste = new LehrerErgebnis(kv.Key, offen, frei,
-                                                    unrn.Distinct().OrderBy(u => u).ToList());
+                                                    unrn.Distinct().OrderBy(u => u).ToList())
+                        {
+                            FreieTageAbgezogen = abgezogen,
+                            FreiTagMöglich = freiMöglich
+                        };
+                }
+                if (engste != null && (alle || engste.ZuWenig || engste.Knapp)) ergebnisse.Add(engste);
+            }
+
+            return ergebnisse.OrderBy(e => e.Lehrer, StringComparer.Ordinal).ToList();
+        }
+
+        internal sealed class KlassenErgebnis
+        {
+            public KlassenErgebnis(string klasse, int offeneStunden, List<int> freieSlots, List<int> unrn)
+            {
+                Klasse = klasse;
+                OffeneStunden = offeneStunden;
+                FreieSlots = freieSlots;
+                UNrn = unrn;
+            }
+
+            /// <summary>Klasse bzw. Baustein aus dem Blatt „Klassengruppen“.</summary>
+            public string Klasse { get; }
+            public int OffeneStunden { get; }
+            public List<int> FreieSlots { get; }
+            public List<int> UNrn { get; }
+
+            public bool ZuWenig => FreieSlots.Count < OffeneStunden;
+            public bool Knapp => FreieSlots.Count == OffeneStunden;
+        }
+
+        /// <summary>
+        /// Je Klasse (genauer: je Baustein, ohne Blatt „Klassengruppen“ also je
+        /// Klasse): passen alle offenen Stunden in die Slots, in denen einer ihrer
+        /// offenen Unterrichte liegen darf (siehe Pruefe)? Unterrichte mit gleichem
+        /// KKK zählen zusammen nur so viel wie der größte; A/B-Woche getrennt, die
+        /// engere Woche zählt. Nur Klassen, bei denen es nicht reicht oder genau
+        /// aufgeht. „Zu wenig“ ist eine echte Ursache für Unlösbarkeit.
+        /// </summary>
+        internal static List<KlassenErgebnis> PruefeKlassen(
+            List<UnterrichtsBlock> blocks,
+            List<ZeitSlot> slots,
+            KlassenGruppen gruppen,
+            bool verbotMinus2Lehrer)
+        {
+            var ergebnisse = new List<KlassenErgebnis>();
+            if (blocks == null || slots == null) return ergebnisse;
+            gruppen ??= KlassenGruppen.Leer;
+
+            var erlaubtJeBlock = ErlaubteSlotsJeBlock(blocks, slots, gruppen, verbotMinus2Lehrer);
+
+            var blöckeJeAtom = new Dictionary<string, List<UnterrichtsBlock>>(StringComparer.Ordinal);
+            foreach (var block in blocks)
+                foreach (var atom in gruppen.AtomeDesBlocks(block))
+                {
+                    if (string.IsNullOrWhiteSpace(atom)) continue;
+                    if (!blöckeJeAtom.TryGetValue(atom, out var liste))
+                        blöckeJeAtom[atom] = liste = new List<UnterrichtsBlock>();
+                    if (!liste.Contains(block)) liste.Add(block);
+                }
+
+            foreach (var kv in blöckeJeAtom)
+            {
+                KlassenErgebnis engste = null;
+                foreach (string andereWoche in new[] { "B", "A" })   // Woche A, dann Woche B
+                {
+                    int offen = 0;
+                    var kkkMax = new Dictionary<string, int>(StringComparer.Ordinal);
+                    var unrn = new List<int>();
+                    var möglich = new SortedSet<int>();
+                    foreach (var bl in kv.Value.Where(bl => (bl.WochenGruppe ?? "").Trim() != andereWoche))
+                    {
+                        int rest = bl.Wst - slots.Count(s => s.FixUNrn.Contains(bl.UNr));
+                        if (rest <= 0) continue;
+                        unrn.Add(bl.UNr);
+                        string kkk = (bl.KKK ?? "").Trim();
+                        if (kkk.Length > 0)
+                            kkkMax[kkk] = Math.Max(kkkMax.TryGetValue(kkk, out int m) ? m : 0, rest);
+                        else
+                            offen += rest;
+                        if (erlaubtJeBlock.TryGetValue(bl, out var erlaubt))
+                            möglich.UnionWith(erlaubt);
+                    }
+                    offen += kkkMax.Values.Sum();
+                    if (offen == 0) continue;
+
+                    var frei = möglich.ToList();
+                    if (engste == null || frei.Count - offen < engste.FreieSlots.Count - engste.OffeneStunden)
+                        engste = new KlassenErgebnis(kv.Key, offen, frei, unrn.Distinct().OrderBy(u => u).ToList());
                 }
                 if (engste != null && (engste.ZuWenig || engste.Knapp)) ergebnisse.Add(engste);
             }
 
-            return ergebnisse.OrderBy(e => e.Lehrer, StringComparer.Ordinal).ToList();
+            return ergebnisse.OrderBy(e => e.Klasse, StringComparer.Ordinal).ToList();
+        }
+
+        // Erlaubte Slots je Unterricht mit offenen Stunden (siehe Pruefe).
+        private static Dictionary<UnterrichtsBlock, List<int>> ErlaubteSlotsJeBlock(
+            List<UnterrichtsBlock> blocks, List<ZeitSlot> slots, KlassenGruppen gruppen, bool verbotMinus2Lehrer)
+        {
+            var erg = new Dictionary<UnterrichtsBlock, List<int>>();
+            foreach (var e in Pruefe(blocks, slots, gruppen, verbotMinus2Lehrer))
+                erg[e.Block] = e.ErlaubteSlots;
+            return erg;
         }
 
         // Dürfen zwei Unterrichte NICHT im selben Slot liegen? Gleiche Regeln wie
@@ -295,16 +434,35 @@ namespace Stundenplan_V2
             return $"Ohne die ZWL-Sperren von {engste.Key} wären es {e.ErlaubteSlots.Count + engste.Value} Slots.";
         }
 
-        /// <summary>"L1: 3 offene Stunden (UNr 1, 2, 3), aber nur 2 freie Slots (Di 1, Mi 1)"</summary>
+        /// <summary>
+        /// "L1: 3 offene Stunden (UNr 1, 2, 3), aber nur 2 freie Slots (Di 1, Mi 1)",
+        /// bei harten freien Tagen mit "– 1 harter freier Tag abgezogen (frei sein kann nur Di)".
+        /// </summary>
         internal static string Lehrertext(LehrerErgebnis e, List<ZeitSlot> slots)
         {
             string wo = e.FreieSlots.Count == 0 ? ""
                 : e.FreieSlots.Count <= 8 ? $" ({SlotListe(e.FreieSlots, slots)})"
                 : "";
+            string freieTage = "";
+            if (e.FreieTageAbgezogen > 0)
+            {
+                freieTage = e.FreieTageAbgezogen == 1
+                    ? " – 1 harter freier Tag abgezogen"
+                    : $" – {e.FreieTageAbgezogen} harte freie Tage abgezogen";
+                if (e.FreiTagMöglich.Count == e.FreieTageAbgezogen)
+                    freieTage += $" (frei sein kann nur {string.Join(", ", e.FreiTagMöglich)})";
+            }
             return $"{e.Lehrer}: {e.OffeneStunden} offene Stunde{(e.OffeneStunden == 1 ? "" : "n")} " +
                    $"(UNr {Kurzliste(e.UNrn.Select(u => u.ToString()), ", ", 8)}), " +
-                   $"{(e.ZuWenig ? "aber nur" : "genau")} {e.FreieSlots.Count} freie{(e.FreieSlots.Count == 1 ? "r Slot" : " Slots")}{wo}";
+                   $"{(e.ZuWenig ? "aber nur" : "genau")} {e.FreieSlots.Count} freie{(e.FreieSlots.Count == 1 ? "r Slot" : " Slots")}{wo}" +
+                   freieTage;
         }
+
+        /// <summary>"07A: 30 offene Stunden (UNr 27, 28, …), genau 30 mögliche Slots"</summary>
+        internal static string Klassentext(KlassenErgebnis e) =>
+            $"Klasse {e.Klasse}: {e.OffeneStunden} offene Stunde{(e.OffeneStunden == 1 ? "" : "n")} " +
+            $"(UNr {Kurzliste(e.UNrn.Select(u => u.ToString()), ", ", 8)}), " +
+            $"{(e.ZuWenig ? "aber nur" : "genau")} {e.FreieSlots.Count} mögliche{(e.FreieSlots.Count == 1 ? "r Slot" : " Slots")}";
 
         /// <summary>Aufschlüsselung, warum die übrigen Slots wegfallen.</summary>
         internal static List<string> Gründe(Ergebnis e)

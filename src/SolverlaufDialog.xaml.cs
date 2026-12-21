@@ -43,6 +43,7 @@ namespace Stundenplan_V2
         public bool SchnellAktiv { get; private set; }
         public bool TeilplanAktiv { get; private set; }
         public int TeilplanGapK { get; private set; }
+        public bool TeilplanFixierteBehalten { get; private set; }
         public SchnellSolverOptionen Optionen { get; private set; }
         public PmLaufwerte PmWerte { get; private set; }
         public bool PmGeaendert { get; private set; }
@@ -51,7 +52,8 @@ namespace Stundenplan_V2
             string excelPfad,
             SchnellSolverOptionen schnell, bool schnellAktiv,
             bool teilplanAktiv, int teilplanGapK,
-            Action reloadInput)
+            Action reloadInput,
+            bool teilplanFixierteBehalten = false)
         {
             InitializeComponent();
 
@@ -75,6 +77,7 @@ namespace Stundenplan_V2
             RbVollplan.IsChecked = !teilplanAktiv;
             TxtTeilplanGapK.Text = (teilplanGapK < 0 ? 0 : teilplanGapK)
                                     .ToString(CultureInfo.InvariantCulture);
+            ChkFixierteBehalten.IsChecked = teilplanFixierteBehalten;
 
             _updating = false;
             AktualisiereAktivierung();
@@ -278,6 +281,7 @@ namespace Stundenplan_V2
             SchnellAktiv  = RbSchnell.IsChecked == true;
             TeilplanAktiv = RbTeilplan.IsChecked == true;
             TeilplanGapK  = teilGapK;
+            TeilplanFixierteBehalten = ChkFixierteBehalten.IsChecked == true;
             return true;
         }
 

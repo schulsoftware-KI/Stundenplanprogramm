@@ -91,7 +91,10 @@ public class OrToolsSolverSchnell : ISolver
             lehrerSpätFrühMinus3: input.LehrerSpätFrühMinus3,
             klassenGruppen: input.KlassenGruppen,
             schnell: _optionen,
-            fixRelaxBeiFixInfeasible: input.FixRelaxBeiFixInfeasible
+            fixRelaxBeiFixInfeasible: input.FixRelaxBeiFixInfeasible,
+            // Nur für den Teilplan der Ursachensuche (der schnelle Solver rechnet
+            // nie selbst einen Teilplan).
+            teilplanFixierteBehalten: input.TeilplanFixierteBehalten
         );
     }
 }

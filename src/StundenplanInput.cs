@@ -47,6 +47,13 @@ public class StundenplanInput
     // (voller Optimalitätsbeweis), größere Werte = schneller, aber ggf. bis
     // zu K Wochenstunden mehr fallengelassen. Fix-UNr sind nie betroffen.
     public int TeilplanGapWst { get; set; } = 0;
+
+    // Häkchen „Fixierte Unterrichte nie weglassen“ (Solverlauf-Dialog bzw.
+    // Button 15): Im Teilplan und im Teilplan der Ursachensuche müssen alle
+    // fixierten UNrn verplant sein. Passen sie nicht zusammen, gibt es keinen
+    // Teilplan. false = wie bisher (fixierte fallen nur weg, wenn es nicht
+    // anders geht).
+    public bool TeilplanFixierteBehalten { get; set; } = false;
     // Warnungen zu UV-Zeilen ohne Fach und/oder ohne Klasse (Pflichtfelder).
     public List<string> UvFachKlasseWarnungen { get; set; } = new();
     // Dieselben Zeilen wie oben, aber nur die reinen UNr-Werte (dedupliziert,

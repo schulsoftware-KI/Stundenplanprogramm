@@ -32,6 +32,8 @@ namespace Stundenplan_V2
         // samt Phase-A-Gap in Wochenstunden (früher Textfeld). Nicht persistiert.
         private bool _teilplanAktiv = false;
         private int  _teilplanGapK  = 0;
+        // Häkchen „Fixierte Unterrichte nie weglassen“ (Solverlauf-Dialog).
+        private bool _teilplanFixierteBehalten = false;
 
         // label = "oT_1", "oT_2", "T_5+7_1" usw.
         // blocks = die für diese Lösung gültigen Blöcke (ggf. mit getauschten Lehrern)
@@ -950,7 +952,8 @@ namespace Stundenplan_V2
                 excelPfad,
                 schnellOptionen, _schnellAktiv,
                 _teilplanAktiv, _teilplanGapK,
-                () => LadeExcelDatenNeu(zeigeWarnungen: false))
+                () => LadeExcelDatenNeu(zeigeWarnungen: false),
+                _teilplanFixierteBehalten)
             { Owner = this };
 
             if (dialog.ShowDialog() != true) return; // Abbrechen
@@ -960,6 +963,7 @@ namespace Stundenplan_V2
             _schnellAktiv   = dialog.SchnellAktiv;
             _teilplanAktiv  = dialog.TeilplanAktiv;
             _teilplanGapK   = dialog.TeilplanGapK;
+            _teilplanFixierteBehalten = dialog.TeilplanFixierteBehalten;
 
             // Schnellsolver-Optionen + Aktiv-Flag ins Sheet "Solver-Set" schreiben.
             SpeichereSchnellSettings();
@@ -1079,17 +1083,31 @@ namespace Stundenplan_V2
                         + "Solange die Antwort aussteht, rechnet die Engine nicht weiter. "
                         + "Falls das Fragefenster nicht zu sehen ist: über die Taskleiste nach vorn holen.");
 
-                    var antwort = MessageBox.Show(
-                        fenster,
-                        "Der Plan ist mit den aktuellen Vorgaben unlösbar.\n\n" +
-                        "Soll das Programm jetzt nach der Ursache suchen?\n" +
-                        "Diese Suche kann je nach Modellgröße mehrere Minuten dauern.\n" +
-                        "Der Fortschritt ist in diesem Suchfenster und im Meldefenster zu sehen,\n" +
-                        "und die Suche lässt sich jederzeit über 'Abbrechen' beenden.\n\n" +
-                        "[Ja] = Ursache suchen (Details erscheinen im Log)\n" +
-                        "[Nein] = keine Suche, Lauf sofort beenden",
-                        "Unlösbar – Ursache suchen?",
-                        MessageBoxButton.YesNo, MessageBoxImage.Question);
+                    // Im Teilplan kommt die Frage erst nach dem Lauf, wenn Unterrichte
+                    // offen geblieben sind.
+                    var antwort = _teilplanAktiv
+                        ? MessageBox.Show(
+                            fenster,
+                            "Im Teilplan sind Unterrichte offen geblieben (Liste im Log).\n\n" +
+                            "Soll das Programm nach der Ursache suchen? Geprüft werden erlaubte Slots, " +
+                            "Engpässe je Lehrkraft und Klasse und – je offenem Unterricht – die harten " +
+                            "Vorgaben (Blatt StD) seiner Lehrkräfte und der Lehrkräfte derselben Klassen.\n" +
+                            "Das kann einige Minuten dauern und lässt sich über 'Abbrechen' beenden.\n\n" +
+                            "[Ja] = Ursache suchen (Details erscheinen im Log)\n" +
+                            "[Nein] = keine Suche, Teilplan übernehmen",
+                            "Teilplan – Ursache suchen?",
+                            MessageBoxButton.YesNo, MessageBoxImage.Question)
+                        : MessageBox.Show(
+                            fenster,
+                            "Der Plan ist mit den aktuellen Vorgaben unlösbar.\n\n" +
+                            "Soll das Programm jetzt nach der Ursache suchen?\n" +
+                            "Diese Suche kann je nach Modellgröße mehrere Minuten dauern.\n" +
+                            "Der Fortschritt ist in diesem Suchfenster und im Meldefenster zu sehen,\n" +
+                            "und die Suche lässt sich jederzeit über 'Abbrechen' beenden.\n\n" +
+                            "[Ja] = Ursache suchen (Details erscheinen im Log)\n" +
+                            "[Nein] = keine Suche, Lauf sofort beenden",
+                            "Unlösbar – Ursache suchen?",
+                            MessageBoxButton.YesNo, MessageBoxImage.Question);
                     bool ursacheSuchen = antwort == MessageBoxResult.Yes;
 
                     // Nur wenn tatsächlich gesucht wird, den Aufbereitungs-Modus
@@ -1124,6 +1142,12 @@ namespace Stundenplan_V2
             // Tausch. Der schnelle Solver wird dafür zwangsweise abgeschaltet.
             bool teilplan = _teilplanAktiv;
             input.TeilplanModus = teilplan;
+            // Gilt auch im Vollplan: für den Teilplan der Ursachensuche.
+            input.TeilplanFixierteBehalten = _teilplanFixierteBehalten;
+            if (_teilplanFixierteBehalten)
+                Log("Häkchen „Fixierte Unterrichte nie weglassen“ gesetzt: " +
+                    (teilplan ? "Im Teilplan müssen alle fixierten Unterrichte verplant werden."
+                              : "Gilt für den Teilplan der Ursachensuche, falls der Plan unlösbar ist."));
             if (teilplan)
             {
                 schnell = false;
@@ -1185,8 +1209,12 @@ namespace Stundenplan_V2
                 // Ebenso, wenn Fix-Relax nur ins Zeitlimit lief: Dann ist offen, ob
                 // der Plan überhaupt unlösbar ist.
                 // Im Teilplan ebenfalls nicht: Er darf auch fixierte Unterrichte
-                // weglassen, an ihnen kann es also nicht liegen.
-                if (fixAnzahl > 0 && !teilplan && !StundenplanEngine.UrsacheGefunden && !StundenplanEngine.FixRelaxZeitlimit)
+                // weglassen, an ihnen kann es also nicht liegen. Ausnahme: Mit dem
+                // Häkchen „Fixierte Unterrichte nie weglassen“ passen genau die
+                // fixierten nicht zusammen – dann hilft die Suche.
+                bool fixierteUnvereinbar = teilplan && StundenplanEngine.TeilplanFixierteUnvereinbar;
+                if (fixAnzahl > 0 && (fixierteUnvereinbar ||
+                    (!teilplan && !StundenplanEngine.UrsacheGefunden && !StundenplanEngine.FixRelaxZeitlimit)))
                 {
                     var antwortFix = MessageBox.Show(
                         $"Es sind {fixAnzahl} UNr(n) fixiert (Sheet 'Fix UNrn'). Soll geprüft werden, ob und welche " +
@@ -3920,7 +3948,8 @@ namespace Stundenplan_V2
                 }
             }
 
-            var dialog = new MinimalAenderungDialog(labels, unverplantJeLabel, _teilplanGapK) { Owner = this };
+            var dialog = new MinimalAenderungDialog(labels, unverplantJeLabel, _teilplanGapK,
+                                                    _teilplanFixierteBehalten) { Owner = this };
 
             if (dialog.ShowDialog() != true) return;
 
@@ -3936,6 +3965,7 @@ namespace Stundenplan_V2
                 $"Zeitlimit {dialog.ZeitlimitSekunden}s, " +
                 $"{dialog.AnzahlLoesungen} Lösung(en)" +
                 (dialog.TeilplanAktiv ? $", Teilplan zugelassen, Phase-A-Gap K = {dialog.TeilplanGapWst}" : "") +
+                (dialog.TeilplanFixierteBehalten ? ", fixierte Unterrichte nie weglassen" : "") +
                 ")");
 
             var statusFenster = new Window
@@ -4053,7 +4083,8 @@ namespace Stundenplan_V2
                     fixRelaxBeiFixInfeasible: input.FixRelaxBeiFixInfeasible,
                     teilplanModus: dialog.TeilplanAktiv,
                     teilplanGapWst: dialog.TeilplanGapWst,
-                    darfDiagnose: darfDiagnose);
+                    darfDiagnose: darfDiagnose,
+                    teilplanFixierteBehalten: dialog.TeilplanFixierteBehalten);
 
                 statusFenster.Close();
 

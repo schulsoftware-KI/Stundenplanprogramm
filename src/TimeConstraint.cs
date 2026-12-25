@@ -1,4 +1,5 @@
 using Google.OrTools.Sat;
+using System;
 using System.Collections.Generic;
 
 namespace Stundenplan_V2
@@ -18,7 +19,11 @@ namespace Stundenplan_V2
             // Ist der Block in diesem Slot fixiert, entfaellt die Sperre:
             // die Fixierung sticht die -3-/-2-Sperre und der dadurch
             // verursachte harte Verstoss wird bewusst toleriert.
-            bool[,] fixSlot = null)
+            bool[,] fixSlot = null,
+            // Einzelprüfung der Ursachensuche (US): Lehrersperren dieser
+            // Lehrkräfte bzw. alle Klassensperren weglassen. null/false = nichts.
+            Func<string, bool> lehrerSperreEntfällt = null,
+            bool klassenSperrenEntfallen = false)
         {
             for (int b = 0; b < B; b++)
             {
@@ -32,10 +37,12 @@ namespace Stundenplan_V2
                     {
                         // Lehrer gesperrt (-3 immer, -2 nur wenn Verbot aktiv)
                         if (slots[s].LehrerWunsch.TryGetValue(t.Lehrer, out int lw) &&
-                            (lw == -3 || (verbotMinus2Lehrer && lw == -2)))
+                            (lw == -3 || (verbotMinus2Lehrer && lw == -2)) &&
+                            (lehrerSperreEntfällt == null || !lehrerSperreEntfällt(t.Lehrer)))
                             model.Add(x[b, s] == 0);
 
                         // Klassen gesperrt (nur -3, -2 wird für Klassen nicht unterstützt)
+                        if (klassenSperrenEntfallen) continue;
                         foreach (var k in t.Klassen)
                         {
                             // Ausnahmen ZWK: für die betreffenden Fächer (block-weit)

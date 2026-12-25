@@ -1069,6 +1069,9 @@ namespace Stundenplan_V2
         // StD-Regeln, freie Tage/Stunden, Fachräume, Klassengruppen und
         // „Verbot -2“. Weiche Hinweise bleiben draußen. Ohne die optionalen
         // Parameter prüft die Methode wie früher.
+        // Seit FR-4 (525) ohne Hohlstunden je Woche, Doppel- und Dreifachhohl-
+        // stunden und Std./Tag-Minimum: Die nicht fixierten Unterrichte können
+        // solche Lücken noch füllen, an den Fixierungen allein ist das kein Verstoß.
         // =====================================================
         public static List<Verletzung> PrüfeFixUNrn(
             List<UnterrichtsBlock> blocks,
@@ -1118,6 +1121,9 @@ namespace Stundenplan_V2
                     gruppen: gruppen)
                 .Where(v => !v.Kategorie.StartsWith("Hinweis", StringComparison.OrdinalIgnoreCase))
                 .Where(v => !(v.Kategorie == "Spät-Früh" && v.Details.Contains("-2 (Wunsch)")))
+                .Where(v => v.Kategorie != "HohlWoche" && v.Kategorie != "DoppelHohl" &&
+                            v.Kategorie != "DreifachHohl")
+                .Where(v => !(v.Kategorie == "Std./Tag" && v.Details.Contains("(unterschritten)")))
                 .ToList();
 
             // Freie Tage / freie Stunden (Band): Ein Verstoß, der genauso auch ohne

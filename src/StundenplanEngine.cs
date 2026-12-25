@@ -83,10 +83,62 @@ namespace Stundenplan_V2
             /// <summary>Einzelstellen: Regel und Ort (Lehrkraft, Klasse, UNr, Slot).</summary>
             public readonly List<(string regel, string wo)> Stellen = new List<(string regel, string wo)>();
 
+            // FR-4 (526): Diese Regeln nennt der Checkup nicht, weil nicht fixierte
+            // Unterrichte die Lücken noch füllen können. Für die Frage, ob ein
+            // Fix-Relax-Lauf etwas ändern kann (Summe, 516), zählen sie weiter.
+            private static readonly HashSet<string> _nochVermeidbar = new HashSet<string>
+            {
+                "Hohlmax Woche hart", "Doppelhohlstunde hart",
+                "Dreifachhohlstunde hart", "Std./Tag-Minimum hart"
+            };
+
+            /// <summary>Die Stellen, die der Checkup in Log und Blatt nennt.</summary>
+            public List<(string regel, string wo)> GemeldeteStellen =>
+                Stellen.Where(s => !_nochVermeidbar.Contains(s.regel)).ToList();
+
             /// <summary>Das Modell wurde vollständig gebaut (sonst keine Aussage).</summary>
             public bool Ermittelt;
 
             public int Summe => JeRegel.Values.Sum();
+        }
+
+        // =====================================================
+        // EINZELPRÜFUNG DER URSACHENSUCHE (US, 529–533)
+        // Jede Regel, die sich im Solver-Modell einzeln weglassen lässt. Ab
+        // LehrerSperren gilt sie je Lehrkraft.
+        // =====================================================
+        private enum ProbenRegel
+        {
+            SpäteDoppel, GrossePausen, Doppelstunden, Fachraum, KlassenSperren,
+            FachProKlasseTag, DreiInFolge, Tagesregel,
+            LehrerSperren, FreieTage, FreieStunden,
+            HohlWoche, Folge, StdTag, DoppelHohl, DreifachHohl,
+            BadUnits, SpätFrüh
+        }
+
+        // Eine Probe: PlanenIntern baut dasselbe Modell wie für den echten Lauf,
+        // lässt aber die Regeln hier weg (für alle oder nur für bestimmte
+        // Lehrkräfte) und prüft nur, ob es dann einen Plan gibt. Weggelassen wird
+        // allein die Regel selbst; was Fix-Relax duldet, wird vorher mit allen
+        // Vorgaben bestimmt. Eine Probe ist deshalb nie strenger als der echte
+        // Lauf: Hilft eine Regel für alle Lehrkräfte zusammen nicht, hilft sie
+        // auch bei keiner einzelnen.
+        private sealed class EinzelProbe
+        {
+            private readonly HashSet<ProbenRegel> _ohne;
+            private readonly HashSet<string>? _nurLehrer;   // null = für alle
+
+            public EinzelProbe(IEnumerable<ProbenRegel> ohne, IEnumerable<string>? nurLehrer = null)
+            {
+                _ohne = new HashSet<ProbenRegel>(ohne);
+                _nurLehrer = nurLehrer == null ? null : new HashSet<string>(nurLehrer);
+            }
+
+            public CpSolverStatus Status { get; set; } = CpSolverStatus.Unknown;
+
+            public bool Entfällt(ProbenRegel regel, string? lehrer = null) =>
+                _ohne.Contains(regel) &&
+                (_nurLehrer == null || (lehrer != null && _nurLehrer.Contains(lehrer)));
         }
 
         // =====================================================
@@ -3938,7 +3990,7 @@ namespace Stundenplan_V2
                     gruppen: _klassenGruppen);
                 var blattZeilen = new List<PlanValidator.Verletzung>(fixVerletzungen);
                 if (fixDuldungen != null)
-                    foreach (var (regel, wo) in fixDuldungen.Stellen)
+                    foreach (var (regel, wo) in fixDuldungen.GemeldeteStellen)
                         blattZeilen.Add(new PlanValidator.Verletzung(
                             "Fix-Relax-Duldung", "", 0, 0, "", "",
                             $"Fix-Relax würde dulden: {regel}" + (string.IsNullOrEmpty(wo) ? "" : $" – {wo}")));
@@ -3972,14 +4024,18 @@ namespace Stundenplan_V2
                                   : "")));
                 else
                 {
-                    log($"Checkup FixUNrn (Fix-Relax): {fixDuldungen.Summe} Duldung(en) möglich – " +
-                        string.Join(", ", fixDuldungen.JeRegel.Select(kv => $"{kv.Key} {kv.Value}×")) +
-                        " → Sheet 'Checkup FixUNrn'.");
+                    var gemeldet = fixDuldungen.GemeldeteStellen;
+                    if (gemeldet.Count == 0)
+                        log("Checkup FixUNrn (Fix-Relax): keine Regelverstöße zwischen Fixierungen gefunden.");
+                    else
+                        log($"Checkup FixUNrn (Fix-Relax): {gemeldet.Count} Duldung(en) möglich – " +
+                            string.Join(", ", gemeldet.GroupBy(d => d.regel).Select(g => $"{g.Key} {g.Count()}×")) +
+                            " → Sheet 'Checkup FixUNrn'.");
                     const int maxStellen = 8;
-                    foreach (var (regel, wo) in fixDuldungen.Stellen.Take(maxStellen))
+                    foreach (var (regel, wo) in gemeldet.Take(maxStellen))
                         log($"  ⚠ {regel}" + (string.IsNullOrEmpty(wo) ? "" : $": {wo}"));
-                    if (fixDuldungen.Stellen.Count > maxStellen)
-                        log($"  … und {fixDuldungen.Stellen.Count - maxStellen} weitere (Sheet 'Checkup FixUNrn').");
+                    if (gemeldet.Count > maxStellen)
+                        log($"  … und {gemeldet.Count - maxStellen} weitere (Sheet 'Checkup FixUNrn').");
                 }
             }
 
@@ -4094,6 +4150,7 @@ namespace Stundenplan_V2
                     {
                         teilUrsacheFixRelax = fixRelaxKandidat;
                         AnalysiereTeilplanUrsache(teilErgebnisInfo);
+                        PrüfeVorgabenEinzeln();
                     }
                     else
                         log("  [Diagnose] Ursachensuche für die offenen Unterrichte vom Nutzer übersprungen.");
@@ -4433,7 +4490,323 @@ namespace Stundenplan_V2
 
             // Rückgabe true = Ursache benannt (oder Abbruch), keine weitere
             // Diagnose nötig; false = kein Ergebnis, Stufen-Diagnose übernimmt.
-            bool SucheUrsacheMitTeilplan() => AnalysiereTeilplanUrsache(null);
+            bool SucheUrsacheMitTeilplan()
+            {
+                bool unterrichteBenannt = AnalysiereTeilplanUrsache(null);
+                bool vorgabeGefunden = PrüfeVorgabenEinzeln();
+                if (unterrichteBenannt || vorgabeGefunden || abbruch.IsCancellationRequested) return true;
+
+                DiagLog(log, "  [Diagnose] Weiter mit der Stufen-Diagnose – sie rechnet ohne die Fix-Relax-Duldungen " +
+                             "und kann deshalb auch Verstöße nennen, die Fix-Relax erlaubt.");
+                return false;
+            }
+
+            // =====================================================
+            // EINZELPRÜFUNG (US, 529–533): jede Vorgabe einzeln weglassen
+            //
+            // Gleiches Modell wie im echten Lauf (samt Fix-Relax), alle Unterrichte
+            // müssen verplant werden. Reihenfolge: 1) jede Regel für alle,
+            // 2) lehrkraftbezogene Regeln je Lehrkraft – nur, wo die Regel insgesamt
+            // hilft oder das offen blieb, 3) hilft nichts allein: je Lehrkraft alle
+            // ihre Vorgaben zugleich. Rückgabe true = mindestens ein Treffer.
+            // =====================================================
+            bool PrüfeVorgabenEinzeln()
+            {
+                if (abbruch.IsCancellationRequested) return false;
+                int tProbe = Math.Clamp(zeitlimitSekunden / 4, 5, 60);
+                var treffer = new List<string>();        // Zeilen der Zusammenfassung
+                var offen = new List<string>();          // nicht entschiedene Proben
+
+                void Zeile(string text) => DiagLog(log, "  [Diagnose] " + text);
+                bool Lösbar(CpSolverStatus st) => st == CpSolverStatus.Optimal || st == CpSolverStatus.Feasible;
+
+                try
+                {
+                    Zeile("=== Einzelprüfung: Welche Vorgabe macht den Plan lösbar, wenn man sie weglässt? ===");
+
+                    // Unterrichte mit zu wenigen Slots passen nie, egal welche andere
+                    // Vorgabe entfällt. Mit ihnen wäre jede Probe unlösbar.
+                    var ohneSlots = new HashSet<int>(SlotPruefung
+                        .Pruefe(blocks, slots, _klassenGruppen, verbotMinus2Lehrer)
+                        .Where(e => e.ZuWenig).Select(e => e.Block.UNr));
+                    var probenBlöcke = blocks.Where(bl => !ohneSlots.Contains(bl.UNr)).ToList();
+                    if (ohneSlots.Count > 0)
+                        Zeile($"Ohne {string.Join(", ", ohneSlots.OrderBy(u => u).Select(u => $"UNr {u}"))}: " +
+                              "zu wenige mögliche Slots (siehe oben), passt nie in den Plan.");
+
+                    CpSolverStatus Probe(string text, IEnumerable<ProbenRegel> ohne, IEnumerable<string>? nurLehrer = null)
+                    {
+                        var ep = new EinzelProbe(ohne, nurLehrer);
+                        using (var schritt = new DiagnoseSchritt(null, reporter, "Einzelprüfung: " + text, tProbe))
+                        {
+                            PlanenIntern(
+                                excelPfad, probenBlöcke, slots, fachraumLimit, extraFreieTage,
+                                zeile => { }, maxLösungen: 1, tauschKey: null,
+                                bewiesenInfeasible: out _,
+                                zeitlimitSekunden: tProbe,
+                                nichtFreieTage: nichtFreieTage,
+                                strafeHohl: 0, strafeDoppelHohl: 0, strafeDreifachHohl: 0,
+                                strafeStdFolge: 0, strafeEinzel: 0, strafeSpäteLk: 0,
+                                lehrerStammdaten: lehrerStammdaten,
+                                grossePausen: grossePausen,
+                                verbotSpäteDoppel: verbotSpäteDoppel,
+                                strafeHauptfachSpät: 0,
+                                verbotMinus2Lehrer: verbotMinus2Lehrer,
+                                strafeMinus2Lehrer: 0,
+                                lehrerFreiTageMinus2: lehrerFreiTageMinus2,
+                                lehrerFreiTageMinus3: lehrerFreiTageMinus3,
+                                extraFreieStunden: extraFreieStunden,
+                                freieStundenBereich: freieStundenBereich,
+                                lehrerFreieStundenMinus2: lehrerFreieStundenMinus2,
+                                lehrerFreieStundenMinus3: lehrerFreieStundenMinus3,
+                                strafeDoppelSelberTag: 0,
+                                spätGrenzeFolgetag: spätGrenzeFolgetag,
+                                frühGrenzeFolgetag: frühGrenzeFolgetag,
+                                strafeSpätFrüh: 0,
+                                schwelleStdTagVortag: schwelleStdTagVortag,
+                                lehrerSpätFrühMinus3: lehrerSpätFrühMinus3,
+                                abbruch: abbruch,
+                                fixRelax: teilUrsacheFixRelax,
+                                einzelProbe: ep);
+
+                            if (abbruch.IsCancellationRequested && !Lösbar(ep.Status) &&
+                                ep.Status != CpSolverStatus.Infeasible)
+                                return CpSolverStatus.Unknown;   // abgebrochen: keine Aussage, keine Zeile
+
+                            Zeile($"  {(Lösbar(ep.Status) ? "✔" : ep.Status == CpSolverStatus.Infeasible ? "–" : "?")} {text}: " +
+                                  (Lösbar(ep.Status) ? "LÖSBAR"
+                                   : ep.Status == CpSolverStatus.Infeasible ? "weiterhin unlösbar"
+                                   : ep.Status == CpSolverStatus.ModelInvalid ? "Fehler im Modell, keine Aussage"
+                                   : $"in {tProbe}s nicht entschieden") +
+                                  $" ({schritt.Sekunden:F1}s)");
+                            if (!Lösbar(ep.Status) && ep.Status != CpSolverStatus.Infeasible) offen.Add(text);
+                        }
+                        return ep.Status;
+                    }
+
+                    // ---- Grundprobe: alle Vorgaben, alle Unterrichte ----
+                    var grund = Probe("mit allen Vorgaben", Array.Empty<ProbenRegel>());
+                    if (Lösbar(grund))
+                    {
+                        if (ohneSlots.Count == 0)
+                        {
+                            Zeile("Mit allen Vorgaben gibt es einen Plan – der Lauf hat ihn nur nicht rechtzeitig gefunden. " +
+                                  "Bitte „Zeitlimit Sekunden“ (Tabelle PM) erhöhen.");
+                            return false;
+                        }
+                        UrsacheGefunden = true;
+                        string nur = $"Einzelprüfung: Ohne {string.Join(", ", ohneSlots.OrderBy(u => u).Select(u => $"UNr {u}"))} " +
+                                     "ist der Plan mit allen Vorgaben lösbar – es liegt nur an deren Slots.";
+                        Zeile(nur);
+                        ursacheZeilen.Add(nur);
+                        return true;
+                    }
+                    offen.Clear();   // die Grundprobe ist kein Stellhebel
+
+                    // ---- Wer hat welche Vorgabe? ----
+                    var lehrerAlle = probenBlöcke.SelectMany(bl => bl.Teile).Select(t => t.Lehrer)
+                        .Where(l => !string.IsNullOrWhiteSpace(l)).Distinct().ToList();
+                    var spielraumJe = new Dictionary<string, int>();
+                    foreach (var l in SlotPruefung.PruefeLehrer(probenBlöcke, slots, verbotMinus2Lehrer, _klassenGruppen,
+                                 HarteFreieTage(extraFreieTage, lehrerFreiTageMinus3, lehrerFreiTageMinus2, verbotMinus2Lehrer),
+                                 alle: true))
+                        spielraumJe[l.Lehrer] = l.Spielraum;
+                    // Wenig Spielraum zuerst: Dort liegt die Ursache am ehesten, und
+                    // nach „Abbrechen“ sind die wichtigen Lehrkräfte schon geprüft.
+                    lehrerAlle = lehrerAlle
+                        .OrderBy(l => spielraumJe.TryGetValue(l, out int sp) ? sp : int.MaxValue)
+                        .ThenBy(l => l, StringComparer.Ordinal).ToList();
+
+                    bool HatVorgabe(ProbenRegel regel, string lehrer)
+                    {
+                        LehrerStammdaten? sd = null;
+                        lehrerStammdaten?.TryGetValue(lehrer, out sd);
+                        switch (regel)
+                        {
+                            case ProbenRegel.LehrerSperren:
+                                return slots.Any(z => z.LehrerWunsch.TryGetValue(lehrer, out int lw) &&
+                                                      (lw == -3 || (verbotMinus2Lehrer && lw == -2)));
+                            case ProbenRegel.FreieTage:    return HarteStdVorgaben(lehrer).Contains("Freie Tage");
+                            case ProbenRegel.FreieStunden: return HarteStdVorgaben(lehrer).Contains("Freie Stunden");
+                            case ProbenRegel.SpätFrüh:     return HarteStdVorgaben(lehrer).Contains("Gewicht Spät-Früh");
+                            case ProbenRegel.HohlWoche:    return sd?.HohlWocheHart ?? false;
+                            case ProbenRegel.Folge:        return sd?.FolgeHart ?? false;
+                            case ProbenRegel.StdTag:       return sd?.StdTagHart ?? false;
+                            case ProbenRegel.DoppelHohl:   return sd?.DoppelHohlHart ?? false;
+                            case ProbenRegel.DreifachHohl: return sd?.DreifachHohlHart ?? false;
+                            case ProbenRegel.BadUnits:     return sd?.VerbotBadUnits ?? false;
+                            default: return false;
+                        }
+                    }
+
+                    // ---- 1) Allgemeine Regeln ----
+                    var allgemein = new List<(ProbenRegel regel, string name, string wo, bool aktiv)>
+                    {
+                        (ProbenRegel.SpäteDoppel, "Verbot später Doppelstunden", "Tabelle PM", verbotSpäteDoppel),
+                        (ProbenRegel.GrossePausen, "Große Pausen (keine Doppelstunde über die Pause)",
+                            "Tabelle PM; Ausnahme je Unterricht: Spalte (E) in der UV", grossePausen != null && grossePausen.Count > 0),
+                        (ProbenRegel.Doppelstunden, "Doppelstunden-Vorgaben", "Spalte „Dopp.Std.“ in der UV", true),
+                        (ProbenRegel.Fachraum, "Fachraum-Limits", "Blatt FGR", fachraumLimit != null && fachraumLimit.Count > 0),
+                        (ProbenRegel.KlassenSperren, "Klassensperren", "Blatt ZWK (-3)",
+                            slots.Any(z => z.KlassenWunsch.Values.Any(w => w == -3))),
+                        (ProbenRegel.FachProKlasseTag, "Fach pro Klasse und Tag (1 Stunde oder 1 Doppelstunde)",
+                            "feste Regel; Ausnahme: PM „Fächer beliebig oft am Tag“", true),
+                        (ProbenRegel.Tagesregel, "Tagesregel (höchstens 1 bzw. 2 Stunden je Unterricht und Tag)",
+                            "feste Regel; Ausnahme: PM „Fächer beliebig oft am Tag“", true),
+                        (ProbenRegel.DreiInFolge, "Keine 3 Stunden in Folge",
+                            "feste Regel; Ausnahme: PM „Fächer beliebig oft am Tag“", true),
+                    };
+                    var stdRegeln = new[] { ProbenRegel.HohlWoche, ProbenRegel.Folge, ProbenRegel.StdTag,
+                                            ProbenRegel.DoppelHohl, ProbenRegel.DreifachHohl };
+                    var spalte = new Dictionary<ProbenRegel, string>
+                    {
+                        [ProbenRegel.HohlWoche] = "Hohlmax Woche hart", [ProbenRegel.Folge] = "Folge hart",
+                        [ProbenRegel.StdTag] = "Std./Tag hart", [ProbenRegel.DoppelHohl] = "DoppelHohl hart",
+                        [ProbenRegel.DreifachHohl] = "DreifachHohl hart"
+                    };
+                    var jeLehrkraft = new List<(string name, string wo, ProbenRegel[] regeln)>
+                    {
+                        ("Freie Tage", "Blatt StD, „Freie Tage“", new[] { ProbenRegel.FreieTage }),
+                        ("Freie Stunden (Band)", "Blatt StD, „Freie Stunden“", new[] { ProbenRegel.FreieStunden }),
+                        ("Harte StD-Regeln", "Blatt StD, Spalten „… hart“", stdRegeln),
+                        ("Lehrersperren", "Blatt ZWL", new[] { ProbenRegel.LehrerSperren }),
+                        ("Verbot Bad units", "Blatt StD, „Verbot Bad units“", new[] { ProbenRegel.BadUnits }),
+                        ("Spät-Früh", "Blatt StD, „Gewicht Spät-Früh“ (-3)", new[] { ProbenRegel.SpätFrüh }),
+                    };
+                    var gruppen = jeLehrkraft
+                        .Select(g => (g.name, g.wo, g.regeln,
+                                      lehrer: lehrerAlle.Where(l => g.regeln.Any(r => HatVorgabe(r, l))).ToList()))
+                        .Where(g => g.lehrer.Count > 0)
+                        .ToList();
+
+                    int anzahlAllgemein = allgemein.Count(a => a.aktiv);
+                    Zeile($"{anzahlAllgemein + gruppen.Count} Regeln einzeln weglassen, je höchstens {tProbe}s " +
+                          "(ein Viertel des Zeitlimits aus PM, 5 bis 60 s). „Abbrechen“ behält die bisherigen Ergebnisse.");
+
+                    foreach (var a in allgemein.Where(a => a.aktiv))
+                    {
+                        if (abbruch.IsCancellationRequested) break;
+                        if (Lösbar(Probe($"ohne {a.name}", new[] { a.regel })))
+                            treffer.Add($"• {a.name} – {a.wo}");
+                    }
+
+                    var gruppenStatus = new List<(int nr, CpSolverStatus status)>();
+                    for (int g = 0; g < gruppen.Count && !abbruch.IsCancellationRequested; g++)
+                    {
+                        string wer = gruppen[g].lehrer.Count == 1
+                            ? $"bei {gruppen[g].lehrer[0]}" : $"bei allen {gruppen[g].lehrer.Count} Lehrkräften";
+                        gruppenStatus.Add((g, Probe($"ohne {gruppen[g].name} {wer}", gruppen[g].regeln)));
+                    }
+
+                    // ---- 2) Je Lehrkraft: zuerst, wo die Regel insgesamt hilft ----
+                    var zuPrüfen = gruppenStatus
+                        .Where(z => z.status != CpSolverStatus.Infeasible)
+                        .OrderBy(z => Lösbar(z.status) ? 0 : 1)
+                        .ToList();
+                    int anzahlLehrerProben = zuPrüfen.Sum(z => gruppen[z.nr].lehrer.Count > 1 ? gruppen[z.nr].lehrer.Count : 0);
+                    if (anzahlLehrerProben > 0 && !abbruch.IsCancellationRequested)
+                        Zeile($"{anzahlLehrerProben} Proben je Lehrkraft (Lehrkräfte mit wenig Spielraum zuerst). Regeln, die " +
+                              "auch für alle zusammen nicht helfen, können bei keiner einzelnen Lehrkraft der Grund sein.");
+
+                    foreach (var (nr, status) in zuPrüfen)
+                    {
+                        if (abbruch.IsCancellationRequested) break;
+                        var g = gruppen[nr];
+                        var gefunden = new List<string>();
+                        bool alleEntschieden = true;
+
+                        foreach (var lehrer in g.lehrer)
+                        {
+                            if (abbruch.IsCancellationRequested) { alleEntschieden = false; break; }
+                            // Bei nur einer Lehrkraft war das schon die Probe für alle.
+                            var st = g.lehrer.Count == 1 ? status
+                                : Probe($"{lehrer} ohne {g.name}", g.regeln, new[] { lehrer });
+                            if (st == CpSolverStatus.Infeasible) continue;
+                            if (!Lösbar(st)) { alleEntschieden = false; continue; }
+
+                            var eigene = g.regeln.Where(r => HatVorgabe(r, lehrer)).ToList();
+                            if (g.regeln.Length == 1) { gefunden.Add(lehrer); continue; }
+
+                            // Harte StD-Regeln: Welche Spalte genügt allein?
+                            if (eigene.Count == 1) { gefunden.Add($"{lehrer} („{spalte[eigene[0]]}“)"); continue; }
+                            var spalten = new List<string>();
+                            foreach (var r in eigene)
+                            {
+                                if (abbruch.IsCancellationRequested) break;
+                                if (Lösbar(Probe($"{lehrer} ohne „{spalte[r]}“", new[] { r }, new[] { lehrer })))
+                                    spalten.Add($"„{spalte[r]}“");
+                            }
+                            gefunden.Add(spalten.Count > 0
+                                ? $"{lehrer} ({string.Join(" oder ", spalten)})"
+                                : $"{lehrer} (mehrere zugleich: {string.Join(", ", eigene.Select(r => $"„{spalte[r]}“"))})");
+                        }
+
+                        if (gefunden.Count > 0)
+                            treffer.Add($"• {g.name} bei {string.Join(" oder bei ", gefunden)} – {g.wo}");
+                        else if (Lösbar(status))
+                            treffer.Add($"• {g.name} bei mehreren Lehrkräften zugleich – {g.wo}" +
+                                        (alleEntschieden ? " (eine einzelne genügt nicht)" : " (einzelne Lehrkräfte nicht alle entschieden)"));
+                    }
+
+                    // ---- 3) Nichts hilft allein: je Lehrkraft alle Vorgaben zugleich ----
+                    if (treffer.Count == 0 && !abbruch.IsCancellationRequested)
+                    {
+                        var mehrfach = lehrerAlle.Where(l => gruppen.Count(g => g.lehrer.Contains(l)) >= 2).ToList();
+                        var alleRegeln = gruppen.SelectMany(g => g.regeln).Distinct().ToList();
+                        if (mehrfach.Count > 0)
+                        {
+                            Zeile("Keine Vorgabe hilft allein. Jetzt je Lehrkraft alle ihre Vorgaben zugleich " +
+                                  "(freie Tage, StD-Regeln, Sperren …).");
+                            var zusammen = Probe($"ohne alle Vorgaben bei allen {mehrfach.Count} Lehrkräften mit mehreren Vorgaben",
+                                                 alleRegeln, mehrfach);
+                            if (zusammen != CpSolverStatus.Infeasible)
+                            {
+                                var gefunden = new List<string>();
+                                foreach (var lehrer in mehrfach)
+                                {
+                                    if (abbruch.IsCancellationRequested) break;
+                                    var st = mehrfach.Count == 1 ? zusammen
+                                        : Probe($"{lehrer} ohne alle eigenen Vorgaben", alleRegeln, new[] { lehrer });
+                                    if (Lösbar(st))
+                                        gefunden.Add($"{lehrer} ({string.Join(" + ", gruppen.Where(g => g.lehrer.Contains(lehrer)).Select(g => g.name))})");
+                                }
+                                if (gefunden.Count > 0)
+                                    treffer.Add($"• mehrere Vorgaben zugleich bei {string.Join(" oder bei ", gefunden)}");
+                                else if (Lösbar(zusammen))
+                                    treffer.Add("• mehrere Vorgaben bei mehreren Lehrkräften zugleich (Blätter StD und ZWL)");
+                            }
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Zeile($"Einzelprüfung mit Fehler beendet: {ex.Message}");
+                }
+
+                // ---- Zusammenfassung (auch nach Abbruch oder Fehler) ----
+                if (abbruch.IsCancellationRequested) Zeile("Einzelprüfung abgebrochen – es zählen die Proben bis hier.");
+                if (treffer.Count > 0)
+                {
+                    UrsacheGefunden = true;
+                    string kopf = "❗ Einzelprüfung: Der Plan wird lösbar, sobald EINE dieser Vorgaben entfällt:";
+                    Zeile(kopf);
+                    ursacheZeilen.Add(kopf);
+                    foreach (var t in treffer) { Zeile("  " + t); ursacheZeilen.Add("  " + t); }
+                }
+                else if (!abbruch.IsCancellationRequested)
+                {
+                    string keine = offen.Count == 0
+                        ? "Einzelprüfung: Keine Vorgabe genügt allein. Mehrere Vorgaben (auch Fixierungen) wirken zusammen."
+                        : "Einzelprüfung: Keine Vorgabe gefunden, die allein genügt.";
+                    Zeile(keine);
+                    if (UrsacheGefunden) ursacheZeilen.Add(keine);
+                }
+                if (offen.Count > 0)
+                    Zeile($"{offen.Count} Probe(n) in {tProbe}s nicht entschieden (Zeilen mit „?“). Genauer mit höherem " +
+                          "„Zeitlimit Sekunden“ (Tabelle PM).");
+                reporter?.SetzePhase("Ursachensuche beendet — Ergebnis im Meldefenster.");
+                return treffer.Count > 0;
+            }
 
             // vorgabe == null: den Teilplan hier rechnen (nach gescheitertem
             // Fix-Relax). vorgabe != null: Ergebnis eines schon gerechneten
@@ -4583,15 +4956,13 @@ namespace Stundenplan_V2
                     if (basis.FixierteUnvereinbar)
                     {
                         DiagLog(log, "  [Diagnose] Schon die fixierten Unterrichte passen nicht zusammen in den Plan (bewiesen; " +
-                                     "„Fixierte Unterrichte nie weglassen“ ist gesetzt). Weiter mit der Stufen-Diagnose; " +
-                                     "welche Fixierungen sich widersprechen, zeigt danach die FixUNr-Ursachensuche.");
+                                     "„Fixierte Unterrichte nie weglassen“ ist gesetzt). Welche Fixierungen sich " +
+                                     "widersprechen, zeigt danach die FixUNr-Ursachensuche.");
                         return false;
                     }
                     if (!basis.Berechnet || basis.Weggelassen.Count == 0)
                     {
-                        DiagLog(log, "  [Diagnose] Der Teilplan brachte kein Ergebnis. Weiter mit der Stufen-Diagnose – " +
-                                     "sie rechnet ohne die Fix-Relax-Duldungen und kann deshalb auch Verstöße nennen, " +
-                                     "die Fix-Relax erlaubt.");
+                        DiagLog(log, "  [Diagnose] Der Teilplan brachte kein Ergebnis.");
                         return false;
                     }
 
@@ -4765,7 +5136,7 @@ namespace Stundenplan_V2
                     log("Fix-Relax übersprungen: Der Grundlauf ist bewiesen unlösbar, und der Checkup FixUNrn fand keine " +
                         "Duldungen – mit toleranten Fixierungen wäre der Plan genauso unlösbar. Die Fixierungen verletzen " +
                         "selbst keine Regel, können aber zusammen mit den übrigen Vorgaben zu eng sein. " +
-                        (UrsacheGefunden ? "Störende Unterrichte: siehe oben („Lösbar ohne …“)."
+                        (UrsacheGefunden ? "Ursache: siehe oben („Lösbar ohne …“ bzw. „Einzelprüfung“)."
                                          : "Weiter mit der Diagnose."));
             }
             else if (_fixRelaxErlaubt && ohneLösungen.Count == 0
@@ -4866,7 +5237,7 @@ namespace Stundenplan_V2
                     phase1Infeasible = true;
                     log("Fix-Relax: auch mit toleranten Fixierungs-Konflikten keine Lösung – " +
                         "die Ursache liegt (auch) außerhalb der Fixierungen. " +
-                        (UrsacheGefunden ? "Störende Unterrichte: siehe oben („Lösbar ohne …“)."
+                        (UrsacheGefunden ? "Ursache: siehe oben („Lösbar ohne …“ bzw. „Einzelprüfung“)."
                                          : "Weiter mit der Diagnose."));
                 }
             }
@@ -5568,11 +5939,19 @@ namespace Stundenplan_V2
             // Lauf. Das Modell wird bis vor die Rechnung gebaut; jede Stelle, an der
             // das Fix-Relax-Modell vom strengen abweicht, landet in diesem Objekt.
             // null = normales Verhalten.
-            FixRelaxDuldungen? duldungenZählen = null)
+            FixRelaxDuldungen? duldungenZählen = null,
+            // Einzelprüfung der Ursachensuche (US): gesetzt => KEIN Optimierungslauf.
+            // Das Modell entsteht ohne die dort genannten Regeln, geprüft wird nur
+            // die Lösbarkeit; das Ergebnis steht in Status. null = normales Verhalten.
+            EinzelProbe? einzelProbe = null)
         {
             // Standard: nicht bewiesen unlösbar. Wird nur im Infeasible-Zweig auf
             // true gesetzt (Timeout/Unknown bleibt false).
             bewiesenInfeasible = false;
+
+            // Einzelprüfung: Wird diese Regel (ggf. bei dieser Lehrkraft) weggelassen?
+            bool Entfällt(ProbenRegel regel, string? lehrer = null) =>
+                einzelProbe != null && einzelProbe.Entfällt(regel, lehrer);
 
             var model = new CpModel();
             int B = blocks.Count;
@@ -5716,9 +6095,10 @@ namespace Stundenplan_V2
                     freiTageWunschHart[name] = gewünschteFreieTage;
                     freiTageZielHart[name] = ziel;
 
-                    model.Add(LinearExpr.Sum(
-                        Enumerable.Range(0, tageListe.Count).Select(day => free[l, day])
-                    ) >= ziel);
+                    if (!Entfällt(ProbenRegel.FreieTage, name))
+                        model.Add(LinearExpr.Sum(
+                            Enumerable.Range(0, tageListe.Count).Select(day => free[l, day])
+                        ) >= ziel);
                 }
                 // Soft (hatMinus2 && !verbotMinus2Lehrer): Penalty-Vars werden weiter unten erzeugt
             }
@@ -5733,7 +6113,7 @@ namespace Stundenplan_V2
                         .Where(s => s.WTag == tag)
                         .All(s => s.LehrerWunsch.TryGetValue(lehrer, out int lw) && lw == -3);
 
-                    if (istFixFrei)
+                    if (istFixFrei && !Entfällt(ProbenRegel.LehrerSperren, lehrer))
                         model.Add(free[l, day] == 0);
                 }
             }
@@ -5806,9 +6186,10 @@ namespace Stundenplan_V2
                             }
                         }
 
-                        model.Add(LinearExpr.Sum(
-                            Enumerable.Range(0, tageListe.Count).Select(day => freeBand[l, day])
-                        ) >= ziel);
+                        if (!Entfällt(ProbenRegel.FreieStunden, name))
+                            model.Add(LinearExpr.Sum(
+                                Enumerable.Range(0, tageListe.Count).Select(day => freeBand[l, day])
+                            ) >= ziel);
                     }
 
                     // Fix-Sperre / Additivitaet zu ZWL: beruehrt das Band an
@@ -5831,7 +6212,7 @@ namespace Stundenplan_V2
                         }
                         bool bandBeruehrtZwlFrei = bandSlots.Any(s =>
                             s.LehrerWunsch.TryGetValue(name, out int lw) && lw == -3);
-                        if (bandBeruehrtZwlFrei)
+                        if (bandBeruehrtZwlFrei && !Entfällt(ProbenRegel.LehrerSperren, name))
                             model.Add(freeBand[l, day] == 0);
                     }
 
@@ -5984,13 +6365,16 @@ namespace Stundenplan_V2
             // =====================================================
             // FACHRAUMLIMIT
             // =====================================================
-            RoomConstraint.Add(model, x, blocks, fachraumLimit, S, fixSlotRelax,
-                fixKannWegfallen: teilplanModus && !fixierteBehalten);
+            if (!Entfällt(ProbenRegel.Fachraum))
+                RoomConstraint.Add(model, x, blocks, fachraumLimit, S, fixSlotRelax,
+                    fixKannWegfallen: teilplanModus && !fixierteBehalten);
 
             // =====================================================
             // SPERRSLOTS (-3)
             // =====================================================
-            TimeConstraint.AddBlockedSlots(model, x, blocks, slots, B, S, verbotMinus2Lehrer, fixSlotRelax);
+            TimeConstraint.AddBlockedSlots(model, x, blocks, slots, B, S, verbotMinus2Lehrer, fixSlotRelax,
+                lehrerSperreEntfällt: lehrer => Entfällt(ProbenRegel.LehrerSperren, lehrer),
+                klassenSperrenEntfallen: Entfällt(ProbenRegel.KlassenSperren));
 
             // Fix-Relax (FR-3): Was die drei Helfer oben dulden, nur zählen – mit
             // denselben Bedingungen wie dort. Ohne Fixierungskonflikt bleibt alles 0.
@@ -6084,7 +6468,7 @@ namespace Stundenplan_V2
             // DoppelGruppen auf 0 gekappt (Einzelstunde / KKK-paralleles Band).
             // Einmal pro Lauf und nur im echten Grundmodell (tauschKey == null)
             // ausgeben, damit der Nutzer eine solche Datenlage bemerkt.
-            if (tauschKey == null && duldungenZählen == null && !_doppelKappungGeloggt && doppelG.Warnungen.Count > 0)
+            if (tauschKey == null && duldungenZählen == null && einzelProbe == null && !_doppelKappungGeloggt && doppelG.Warnungen.Count > 0)
             {
                 _doppelKappungGeloggt = true;
                 foreach (var w in doppelG.Warnungen)
@@ -6095,7 +6479,7 @@ namespace Stundenplan_V2
             // GROSSE PAUSEN: Doppelstunden nicht über Pause
             // Für Blöcke ohne (E): d[b,s] = 0 wenn s→s+1 eine große Pause überschreitet
             // =====================================================
-            if (grossePausen != null && grossePausen.Count > 0)
+            if (grossePausen != null && grossePausen.Count > 0 && !Entfällt(ProbenRegel.GrossePausen))
             {
                 foreach (var g in doppelG.Gruppen)
                 {
@@ -6145,6 +6529,7 @@ namespace Stundenplan_V2
                 // "Fächer beliebig oft am Tag": auch die Doppelstunden-Min/Max-
                 // Vorgaben dieser Fächer werden NICHT erzwungen.
                 if (FachBeliebigOft(g.Fach)) continue;
+                if (Entfällt(ProbenRegel.Doppelstunden)) continue;
 
                 // Fix-Relax: sind ALLE Mitglieder vollständig (oder über-)
                 // fixiert, ist die Doppelstunden-Struktur der Gruppe allein
@@ -6241,7 +6626,7 @@ namespace Stundenplan_V2
             // Teilen sich mehrere UNrn Klasse und Fach, muss jede ihr Minimum aus
             // EIGENEN Stunden erfüllen. Im Teilplan nur, wenn sie verplant ist.
             for (int b = 0; b < B; b++)
-                if (doppelG.EigenNötig(b))
+                if (doppelG.EigenNötig(b) && !Entfällt(ProbenRegel.Doppelstunden))
                     DoppelGruppen.FordereEigene(model, x, slots, b, eigenMin[b],
                         teilplanModus ? platziert[blocks[b].UNr] : null);
 
@@ -6250,7 +6635,7 @@ namespace Stundenplan_V2
             // Falls aktiviert: keine Doppelstunden ab Stunde 6/7
             // Stunde 5/6 bleibt weiterhin erlaubt
             // =====================================================
-            if (verbotSpäteDoppel)
+            if (verbotSpäteDoppel && !Entfällt(ProbenRegel.SpäteDoppel))
             {
                 foreach (var g in doppelG.Gruppen)
                 {
@@ -6279,7 +6664,7 @@ namespace Stundenplan_V2
             // =====================================================
             for (int b = 0; b < B; b++)
             {
-                if (BlockBeliebigOft(blocks[b])) continue;
+                if (BlockBeliebigOft(blocks[b]) || Entfällt(ProbenRegel.DreiInFolge)) continue;
                 for (int s = 0; s < S - 2; s++)
                     if (slots[s].WTag == slots[s + 1].WTag &&
                         slots[s].WTag == slots[s + 2].WTag &&
@@ -6308,7 +6693,8 @@ namespace Stundenplan_V2
             var verbotBadUnitsLehrer = lehrerStammdaten == null
                 ? new HashSet<string>()
                 : new HashSet<string>(lehrerStammdaten
-                    .Where(kv => kv.Value != null && kv.Value.VerbotBadUnits)
+                    .Where(kv => kv.Value != null && kv.Value.VerbotBadUnits &&
+                                 !Entfällt(ProbenRegel.BadUnits, kv.Key))
                     .Select(kv => kv.Key));
             if (verbotBadUnitsLehrer.Count > 0)
                 PlanBewertung.AddVerbotBadUnits(model, x, blocks, slots, verbotBadUnitsLehrer);
@@ -6333,8 +6719,11 @@ namespace Stundenplan_V2
                 for (int b = 0; b < B; b++)
                 {
                     if (BlockBeliebigOft(blocks[b])) continue; // "beliebig oft am Tag"
+                    if (Entfällt(ProbenRegel.Tagesregel)) continue;
                     int maxD = blocks[b].Teile.Max(t => t.MaxDoppel);
-                    int limit = (maxD == 0 && blocks[b].Wst >= 2) ? 1 : 2;
+                    // "höchstens 1 am Tag" folgt aus der Spalte Dopp.Std. und
+                    // entfällt in der Einzelprüfung zusammen mit ihr.
+                    int limit = (maxD == 0 && blocks[b].Wst >= 2 && !Entfällt(ProbenRegel.Doppelstunden)) ? 1 : 2;
                     // Fix-Relax: mehr fixierte Stunden des Blocks am Tag als
                     // erlaubt -> genau diese dulden, aber keine weitere.
                     if (fixRelax)
@@ -6380,6 +6769,7 @@ namespace Stundenplan_V2
                 foreach (var kv in fachKlasseMap)
                 {
                     if (FachBeliebigOft(kv.Key.fach)) continue; // "beliebig oft am Tag"
+                    if (Entfällt(ProbenRegel.FachProKlasseTag)) continue;
                     var vars = BaueFachKlasseTagVars(model, x, blocks, kv.Value, daySlots, $"fpkt_{tag}_{kv.Key.klasse}_{kv.Key.fach}");
 
                     // Doppelstunden dieser (klasse,fach) an diesem Tag: jetzt
@@ -6608,14 +6998,14 @@ namespace Stundenplan_V2
                     // Der Loader hat bereits sichergestellt, dass hohlHart nur
                     // gesetzt ist, wenn HohlStdMax auch einen Wert hat, und
                     // folgeHart nur bei vorhandener Std.Folge.
-                    bool hohlHart     = sd?.HohlWocheHart ?? false;
-                    bool folgeHart    = sd?.FolgeHart ?? false;
-                    bool stdTagHart   = sd?.StdTagHart ?? false;
+                    bool hohlHart     = (sd?.HohlWocheHart ?? false) && !Entfällt(ProbenRegel.HohlWoche, lName);
+                    bool folgeHart    = (sd?.FolgeHart ?? false) && !Entfällt(ProbenRegel.Folge, lName);
+                    bool stdTagHart   = (sd?.StdTagHart ?? false) && !Entfällt(ProbenRegel.StdTag, lName);
                     int? stdTagMin    = sd?.StdTagMin;
                     int? stdTagMax    = sd?.StdTagMax;
                     bool hatStdTagBereich = stdTagMax.HasValue;
-                    bool doppelHart   = sd?.DoppelHohlHart ?? false;
-                    bool dreifachHart = sd?.DreifachHohlHart ?? false;
+                    bool doppelHart   = (sd?.DoppelHohlHart ?? false) && !Entfällt(ProbenRegel.DoppelHohl, lName);
+                    bool dreifachHart = (sd?.DreifachHohlHart ?? false) && !Entfällt(ProbenRegel.DreifachHohl, lName);
                     // Sammelt ALLE einzelnen Hohlstunden-Variablen dieses Lehrers (ueber alle Tage),
                     // um spaeter die Wochensumme zu bilden und nur den Ueberschuss zu bestrafen.
                     var hohlVarsLehrer = new List<BoolVar>();
@@ -7173,6 +7563,7 @@ namespace Stundenplan_V2
                     {
                         string name = lehrerListe[l];
                         bool ist3 = sfMinus3.Contains(name);
+                        if (ist3 && Entfällt(ProbenRegel.SpätFrüh, name)) continue;
                         bool ist2 = sfMinus2.Contains(name);
                         // -3 hat Vorrang, falls (versehentlich) beide gesetzt sind.
                         if (ist3) ist2 = false;
@@ -7403,7 +7794,7 @@ namespace Stundenplan_V2
             // Im Fix-Relax-Lauf bleiben die Kappungen aus: sie zählen auch
             // fixierungsbedingte Strafen mit und könnten den geduldeten Plan
             // sonst wieder unlösbar machen.
-            if (_schnell != null && !_schnellCapsAus && _schnell.HatCaps && !fixRelax)
+            if (_schnell != null && !_schnellCapsAus && _schnell.HatCaps && !fixRelax && einzelProbe == null)
             {
                 void Cap(List<BoolVar> vars, int? max, string name)
                 {
@@ -7432,6 +7823,21 @@ namespace Stundenplan_V2
                 foreach (var kv in fixRelaxLockerungen) duldungenZählen.JeRegel[kv.Key] = kv.Value;
                 duldungenZählen.Stellen.AddRange(fixRelaxStellen);
                 duldungenZählen.Ermittelt = fixRelax;
+                return new List<(int quality, int badUnits, int[,] belegung, string label)>();
+            }
+
+            // Einzelprüfung der Ursachensuche: nur die Lösbarkeit, ohne Zielfunktion –
+            // der Solver hört beim ersten Plan bzw. beim Beweis auf.
+            if (einzelProbe != null)
+            {
+                if (!abbruch.IsCancellationRequested)
+                {
+                    var probeSolver = new CpSolver();
+                    probeSolver.StringParameters =
+                        $"max_time_in_seconds:{zeitlimitSekunden} num_search_workers:{SolverWorkerAnzahl()} random_seed:{randomSeed}";
+                    using var regProbe = HängeAbbruchAn(probeSolver, abbruch);
+                    einzelProbe.Status = probeSolver.Solve(model);
+                }
                 return new List<(int quality, int badUnits, int[,] belegung, string label)>();
             }
 

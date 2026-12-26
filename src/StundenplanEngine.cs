@@ -5943,7 +5943,11 @@ namespace Stundenplan_V2
             // Einzelprüfung der Ursachensuche (US): gesetzt => KEIN Optimierungslauf.
             // Das Modell entsteht ohne die dort genannten Regeln, geprüft wird nur
             // die Lösbarkeit; das Ergebnis steht in Status. null = normales Verhalten.
-            EinzelProbe? einzelProbe = null)
+            EinzelProbe? einzelProbe = null,
+            // „Lösung verbessern“ mit LNS (LNS-2/3): gesetzt => KEIN Optimierungslauf
+            // hier. Das fertige Modell geht an dieses Objekt, das darin Runde für
+            // Runde Teile des Plans neu legt. null = normales Verhalten.
+            LnsLauf? lnsLauf = null)
         {
             // Standard: nicht bewiesen unlösbar. Wird nur im Infeasible-Zweig auf
             // true gesetzt (Timeout/Unknown bleibt false).
@@ -7838,6 +7842,13 @@ namespace Stundenplan_V2
                     using var regProbe = HängeAbbruchAn(probeSolver, abbruch);
                     einzelProbe.Status = probeSolver.Solve(model);
                 }
+                return new List<(int quality, int badUnits, int[,] belegung, string label)>();
+            }
+
+            // „Lösung verbessern“ mit LNS: rechnet mit dem fertigen Modell weiter.
+            if (lnsLauf != null)
+            {
+                lnsLauf.Rechne(model, x, qualityExpr, duldSumme, lateVars, badEinheiten, SolverWorkerAnzahl());
                 return new List<(int quality, int badUnits, int[,] belegung, string label)>();
             }
 
@@ -10980,6 +10991,64 @@ namespace Stundenplan_V2
             }
 
             return ergebnisse;
+        }
+
+        // =====================================================
+        // LÖSUNG VERBESSERN MIT LNS (Button 14, LNS-2/3)
+        // Baut dasselbe Modell wie Button 10 – alle harten Regeln, volle
+        // Zielfunktion, ohne Kappungen des schnellen Solvers – und lässt 'lauf'
+        // darin suchen. Ergebnis und Hinderungsgrund stehen danach in 'lauf'.
+        // slots: für „Fix UNrn nicht respektieren“ ohne Fixierungen übergeben.
+        // =====================================================
+        internal static void VerbessereMitLns(
+            LnsLauf lauf,
+            List<UnterrichtsBlock> blocks,
+            List<ZeitSlot> slots,
+            StundenplanInput input,
+            bool fixRelax,
+            Action<string> log)
+        {
+            // Statischen Laufzustand setzen wie im Stabilitätsmodus: eigene
+            // Klassengruppen, kein schneller Solver, kein altes Abbruch-Token.
+            _klassenGruppen = input.KlassenGruppen ?? KlassenGruppen.Leer;
+            _schnell = null;
+            _schnellCapsAus = false;
+            _laufAbbruch = System.Threading.CancellationToken.None;
+
+            PlanenIntern(
+                input.ExcelPfad, blocks, slots, input.Fachraeume, input.ExtraFreieTage,
+                log, maxLösungen: 1, tauschKey: null,
+                bewiesenInfeasible: out _,
+                nichtFreieTage: input.NichtFreieTage,
+                gewichtFrüh: input.GewichtFrüheDoppel, gewichtSpät: input.GewichtSpäteDoppel,
+                gewichtPäd: input.GewichtSpätePädEinheiten, gewichtFrei: input.GewichtFreieTage,
+                strafeHohl: input.StrafeHohlstunde, strafeDoppelHohl: input.StrafeDoppelHohlstunde,
+                strafeDreifachHohl: input.StrafeDreifachHohlstunde, strafeStdFolge: input.StrafeStdFolge,
+                strafeEinzel: input.StrafeEinzelstunde,
+                strafeSpäteLk: input.StrafeSpäteLkStunden, grenzeSpäteLk: input.GrenzeSpäteLk,
+                lehrerStammdaten: input.LehrerStammdaten,
+                grossePausen: input.GrossePausen,
+                verbotSpäteDoppel: input.VerbotSpäteDoppel,
+                hauptfachSpätAnteilProzent: input.HauptfachSpätAnteilProzent,
+                strafeHauptfachSpät: input.StrafeHauptfachSpät,
+                verbotMinus2Lehrer: input.VerbotMinus2Verletzungen,
+                strafeMinus2Lehrer: input.StrafeMinus2Verletzungen,
+                lehrerFreiTageMinus2: input.LehrerFreiTageMinus2,
+                lehrerFreiTageMinus3: input.LehrerFreiTageMinus3,
+                extraFreieStunden: input.ExtraFreieStunden,
+                freieStundenBereich: input.FreieStundenBereich,
+                lehrerFreieStundenMinus2: input.LehrerFreieStundenMinus2,
+                lehrerFreieStundenMinus3: input.LehrerFreieStundenMinus3,
+                doppelSelberTagFaecher: input.DoppelSelberTagFaecher,
+                strafeDoppelSelberTag: input.StrafeDoppelSelberTag,
+                spätGrenzeFolgetag: input.SpätGrenzeFolgetag,
+                frühGrenzeFolgetag: input.FrühGrenzeFolgetag,
+                strafeSpätFrüh: input.StrafeSpätFrüh,
+                schwelleStdTagVortag: input.SchwelleStdTagVortag,
+                lehrerSpätFrühMinus2: input.LehrerSpätFrühMinus2,
+                lehrerSpätFrühMinus3: input.LehrerSpätFrühMinus3,
+                fixRelax: fixRelax,
+                lnsLauf: lauf);
         }
     }
 }

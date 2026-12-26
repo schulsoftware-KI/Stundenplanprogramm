@@ -42,6 +42,9 @@ namespace Stundenplan_V2
         // Separates großes Ausgabefenster (null = gerade nicht geöffnet)
         private AusgabeFenster? _ausgabeFenster;
 
+        // Statusfenster von „14. Lösung verbessern“ (null = es läuft keine Verbesserung)
+        private VerbesserungsStatusFenster? _verbesserungsFenster;
+
         public MainWindow()
         {
             InitializeComponent();
@@ -64,6 +67,16 @@ namespace Stundenplan_V2
         {
             base.OnClosing(e);
             if (e.Cancel) return; // Beenden bereits anderweitig abgebrochen
+
+            // „14. Lösung verbessern“ rechnet noch: nicht beenden, sondern fragen.
+            // Die Frage kommt erst nach diesem Ereignis, damit der Lauf nicht
+            // mitten im Schließen des Fensters fertig wird.
+            if (_verbesserungsFenster != null)
+            {
+                e.Cancel = true;
+                Dispatcher.BeginInvoke(new Action(FrageVerbesserungAbbrechen));
+                return;
+            }
 
             // Nur nachfragen, wenn es überhaupt speicherbare Lösungen gibt.
             if (letzteSolutions == null || letzteSolutions.Count == 0
@@ -103,6 +116,25 @@ namespace Stundenplan_V2
                 if (trotzdem == MessageBoxResult.No)
                     e.Cancel = true; // Beenden abbrechen, Nutzer kann Excel schließen
             }
+        }
+
+        private void FrageVerbesserungAbbrechen()
+        {
+            var fenster = _verbesserungsFenster;
+            if (fenster == null) return; // inzwischen fertig
+
+            // Besitzer ist das Statusfenster: Es liegt über allen anderen Fenstern
+            // und würde die Frage sonst verdecken.
+            var antwort = MessageBox.Show(
+                fenster,
+                "„14. Lösung verbessern“ rechnet noch.\n\n" +
+                "Soll der Lauf abgebrochen werden? Der beste bisher gefundene Plan wird " +
+                "gespeichert. Danach lässt sich das Programm beenden.",
+                "Programm beenden",
+                MessageBoxButton.YesNo, MessageBoxImage.Question);
+
+            if (antwort == MessageBoxResult.Yes)
+                fenster.FordereAbbruchAn(); // wirkungslos, falls der Lauf inzwischen fertig ist
         }
 
         // =====================================================
@@ -1709,11 +1741,20 @@ namespace Stundenplan_V2
         // =====================================================
         // BUTTON 9 – PLAN VERBESSERN
         // =====================================================
-        private void BtnPlanVerbessern_Click(object sender, RoutedEventArgs e)
+        private async void BtnPlanVerbessern_Click(object sender, RoutedEventArgs e)
         {
             if (input == null)
             {
                 MessageBox.Show("Bitte zuerst Excel-Datei laden (Button 2).");
+                return;
+            }
+
+            // Läuft noch eine Suche (Button 10/15), nicht gleichzeitig rechnen: Beide
+            // Läufe schreiben am Ende dieselben Blätter und teilen sich die Kerne.
+            if (_verbesserungsFenster != null || OwnedWindows.OfType<SucheStatusFenster>().Any())
+            {
+                MessageBox.Show("Es läuft noch eine Suche. Bitte erst abwarten oder dort „Abbrechen“ drücken.",
+                    "Lösung verbessern", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
 
@@ -1750,13 +1791,8 @@ namespace Stundenplan_V2
 
             try
             {
-                var ergebnis = PlanVerbesserung.Verbessere(
-                    gewählteLösung.belegung,
-                    gewählteLösung.blocks,
-                    input.Slots,
-                    input,
-                    optionen,
-                    Log);
+                var (ergebnis, abgebrochen) = await VerbessereImHintergrund(
+                    gewählteLösung.label, gewählteLösung.belegung, gewählteLösung.blocks, optionen);
 
                 if (ergebnis.StartHindernisse.Count > 0)
                 {
@@ -1776,7 +1812,9 @@ namespace Stundenplan_V2
                 if (ergebnis.Verbesserung <= 0)
                 {
                     Log($"Keine Verbesserung gefunden (Qualität bleibt {ergebnis.AusgangsQualität}).");
-                    TxtStatus.Text = "Keine Verbesserung gefunden.";
+                    TxtStatus.Text = abgebrochen
+                        ? "Abgebrochen – bis dahin keine Verbesserung gefunden, nichts gespeichert."
+                        : "Keine Verbesserung gefunden.";
                     return;
                 }
 
@@ -1806,9 +1844,14 @@ namespace Stundenplan_V2
                         letzteSolutions.Add(verbesserteLösung);
                 }
 
-                SchreibeInExcel(letzteSolutions);
-                SchreibeLehrerAbweichungenLös(letzteSolutions);
-                SchreibeRanking(letzteSolutions);
+                // Die Oberfläche bleibt während des Laufs bedienbar, die Datei kann also
+                // inzwischen in Excel offen sein: klare Meldung, der Plan bleibt im
+                // Programm und lässt sich beim Beenden noch einmal speichern.
+                if (!SpeichereLösungenInExcel(letzteSolutions))
+                {
+                    TxtStatus.Text = $"Plan '{neuesLabel}' gefunden, aber Speichern fehlgeschlagen.";
+                    return;
+                }
                 ErzeugeNuHoAusgaben(letzteSolutions);
 
                 // Diagnose-Tabelle um verbesserte Lösung erweitern (anhängend)
@@ -1860,15 +1903,54 @@ namespace Stundenplan_V2
                 }
                 catch { /* Diagnose-Fehler ignorieren */ }
 
-                Log($"✓ Verbesserung abgeschlossen: {ergebnis.AusgangsQualität} → {ergebnis.EndQualität} " +
+                Log($"✓ Verbesserung {(abgebrochen ? "abgebrochen" : "abgeschlossen")}, '{neuesLabel}' gespeichert: {ergebnis.AusgangsQualität} → {ergebnis.EndQualität} " +
                     $"(+{ergebnis.Verbesserung})");
-                TxtStatus.Text = $"Plan verbessert: Qualität {ergebnis.AusgangsQualität} → {ergebnis.EndQualität}";
+                TxtStatus.Text = $"Plan verbessert{(abgebrochen ? " (abgebrochen)" : "")}: " +
+                    $"Qualität {ergebnis.AusgangsQualität} → {ergebnis.EndQualität}, gespeichert als '{neuesLabel}'";
                 LadeExcelDatenNeu(zeigeWarnungen: false);
             }
             catch (Exception ex)
             {
                 MessageBox.Show("Fehler bei der Verbesserung:\n" + ex.Message);
                 Log($"Fehler: {ex.Message}");
+                TxtStatus.Text = "Verbesserung mit Fehler beendet.";
+            }
+        }
+
+        // Rechnet die Verbesserung in einem Hintergrund-Thread, zeigt das
+        // Statusfenster mit „Abbrechen“ und sperrt solange die Knöpfe: Der Lauf
+        // liest 'input' mit, ein neu eingelesener Datenstand passte nicht dazu.
+        private async System.Threading.Tasks.Task<(VerbesserungsErgebnis ergebnis, bool abgebrochen)>
+            VerbessereImHintergrund(string label, int[,] belegung, List<UnterrichtsBlock> blocks,
+                                    VerbesserungsOptionen optionen)
+        {
+            var daten = input;
+            using var cts = new System.Threading.CancellationTokenSource();
+            var fenster = new VerbesserungsStatusFenster(excelPfad, label, optionen) { Owner = this };
+            fenster.AbbruchGewuenscht += () => cts.Cancel();
+
+            Action<string> logUi = s => Dispatcher.BeginInvoke(new Action(() => Log(s)));
+            Action<VerbesserungsFortschritt> prog =
+                f => Dispatcher.BeginInvoke(new Action(() => fenster.Aktualisiere(f)));
+
+            _verbesserungsFenster = fenster;
+            KnopfBereich.IsEnabled = false;
+            try
+            {
+                fenster.Show();
+                var ergebnis = await System.Threading.Tasks.Task.Run(() =>
+                    PlanVerbesserung.Verbessere(belegung, blocks, daten.Slots, daten, optionen,
+                        logUi, prog, cts.Token));
+
+                // Wartende Log-Zeilen erst ausgeben, damit das Ergebnis darunter steht.
+                await Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.Background);
+                return (ergebnis, cts.IsCancellationRequested);
+            }
+            finally
+            {
+                _verbesserungsFenster = null;
+                KnopfBereich.IsEnabled = true;
+                fenster.Beende();
             }
         }
 

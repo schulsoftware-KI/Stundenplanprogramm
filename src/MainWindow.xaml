@@ -36,7 +36,7 @@
         </StackPanel>
 
         <!-- Buttons: schmaler, zweispaltig statt einer langen Reihe. -->
-        <Grid Grid.Row="1" Margin="0,0,0,16">
+        <Grid x:Name="KnopfBereich" Grid.Row="1" Margin="0,0,0,16">
             <Grid.Resources>
                 <Style TargetType="Button">
                     <Setter Property="Padding" Value="6,9"/>

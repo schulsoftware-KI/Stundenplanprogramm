@@ -39,8 +39,10 @@ namespace Stundenplan_V2
         public double Abkühlrate { get; set; } = 0.99999;
 
         // LNS
-        public int LnsZeitlimitSekunden { get; set; } = 10;
-        public int LnsNachbarschaftsGröße { get; set; } = 10; // Anzahl freizugebender Blöcke
+        public int LnsZeitlimitSekunden { get; set; } = 10;   // je Runde
+        // Zahl der Unterrichte, die eine Runde neu legt: Startwert, der Lauf passt
+        // ihn an die Rechenzeit an (LNS-3).
+        public int LnsNachbarschaftsGröße { get; set; } = 30;
     }
 
     public enum VerbesserungsAlgorithmus
@@ -81,19 +83,63 @@ namespace Stundenplan_V2
     }
 
     // =====================================================
+    // FORTSCHRITT (für das Statusfenster, LNS-1)
+    // =====================================================
+    public class VerbesserungsFortschritt
+    {
+        public int StartWert { get; init; }
+        public int BesterWert { get; init; }
+        public int Iterationen { get; init; }
+    }
+
+    // =====================================================
     // HAUPT-KLASSE
     // =====================================================
     public static class PlanVerbesserung
     {
         private static Random _rnd = new Random();
 
+        // Meldet den Stand höchstens alle 500 ms: Simulated Annealing schafft
+        // mehrere tausend Versuche je Sekunde, die Oberfläche käme nicht nach.
+        private sealed class FortschrittsMelder
+        {
+            private readonly Action<VerbesserungsFortschritt> _ziel;
+            private readonly int _startWert;
+            private DateTime _nächste = DateTime.MinValue;
+
+            public FortschrittsMelder(Action<VerbesserungsFortschritt> ziel, int startWert)
+            {
+                _ziel = ziel;
+                _startWert = startWert;
+            }
+
+            public void Melde(int besterWert, int iterationen, bool sofort = false)
+            {
+                if (_ziel == null) return;
+                var jetzt = DateTime.Now;
+                if (!sofort && jetzt < _nächste) return;
+                _nächste = jetzt.AddMilliseconds(500);
+                _ziel(new VerbesserungsFortschritt
+                {
+                    StartWert = _startWert,
+                    BesterWert = besterWert,
+                    Iterationen = iterationen
+                });
+            }
+        }
+
+        // Darf in einem Hintergrund-Thread laufen: 'log' und 'fortschritt' muss der
+        // Aufrufer dann selbst auf den UI-Thread bringen. Bei Abbruch endet der
+        // Lauf wie am Zeitlimit, das Ergebnis enthält den besten Plan bis dahin.
         public static VerbesserungsErgebnis Verbessere(
             int[,] ausgangsBelegung,
             List<UnterrichtsBlock> blocks,
             List<ZeitSlot> slots,
             StundenplanInput input,
             VerbesserungsOptionen optionen,
-            Action<string> log)
+            Action<string> log,
+            Action<VerbesserungsFortschritt> fortschritt = null,
+            System.Threading.CancellationToken abbruch = default)
         {
             var ergebnis = new VerbesserungsErgebnis();
             int B = blocks.Count;
@@ -102,12 +148,24 @@ namespace Stundenplan_V2
             // Ausgangsbelegung kopieren
             var belegung = KopiereBelegung(ausgangsBelegung, B, S);
 
+            // Gesamtqualität = Zielfunktion des Solvers (519): Belohnung freier Tage,
+            // Strafe Std.-Folge und „Doppel selber Tag“ stehen nicht in der
+            // angezeigten Qualität und kommen hier dazu.
+            var zusatz = new SolverZielZusatz(blocks, slots, input);
+            bool mitZusatz = optionen.Ziel == VerbesserungsZiel.Gesamt && zusatz.Aktiv;
+            int Bewerte(int[,] plan) =>
+                BerechneZiel(plan, blocks, slots, input, optionen.Ziel) +
+                (mitZusatz ? zusatz.Berechne(plan) : 0);
+
             // Ausgangsqualität berechnen
-            ergebnis.AusgangsQualität = BerechneZiel(belegung, blocks, slots, input, optionen.Ziel);
+            ergebnis.AusgangsQualität = Bewerte(belegung);
             ergebnis.BesteBelegung   = KopiereBelegung(belegung, B, S);
 
             log($"Ausgangsqualität: {ergebnis.AusgangsQualität}");
             log($"Algorithmus: {optionen.Algorithmus}, Ziel: {optionen.Ziel}");
+            if (mitZusatz)
+                log("Gesamtqualität wie im Solver: mit freien Tagen, Std.-Folge und Fächer-Doppelstunden am selben Tag. " +
+                    $"Ohne diese Posten (so rechnet die angezeigte Qualität): {ergebnis.AusgangsQualität - zusatz.Berechne(belegung)}.");
 
             // Fix-Slots ermitteln
             var fixSlots = new HashSet<(int b, int s)>();
@@ -152,26 +210,34 @@ namespace Stundenplan_V2
             // Muss VOR den Strategien laufen und die Ausgangsbelegung sehen.
             var aktiveStdRegeln = ErmittleAktiveStdRegeln(belegung, blocks, slots, input, B, S, log);
 
+            var melder = new FortschrittsMelder(fortschritt, ergebnis.AusgangsQualität);
+            melder.Melde(ergebnis.AusgangsQualität, 0, sofort: true);
+
             switch (optionen.Algorithmus)
             {
                 case VerbesserungsAlgorithmus.HillClimbing:
                     HillClimbing(belegung, ergebnis, blocks, slots, input, optionen,
-                        erlaubteBlöcke, fixSlots, aktiveStdRegeln, wächter, B, S, log);
+                        erlaubteBlöcke, fixSlots, aktiveStdRegeln, wächter, Bewerte, B, S, log, melder, abbruch);
                     break;
 
                 case VerbesserungsAlgorithmus.SimulatedAnnealing:
                     SimulatedAnnealing(belegung, ergebnis, blocks, slots, input, optionen,
-                        erlaubteBlöcke, fixSlots, aktiveStdRegeln, wächter, B, S, log);
+                        erlaubteBlöcke, fixSlots, aktiveStdRegeln, wächter, Bewerte, B, S, log, melder, abbruch);
                     break;
 
                 case VerbesserungsAlgorithmus.LargeNeighborhoodSearch:
-                    LargeNeighborhoodSearch(belegung, ergebnis, blocks, slots, input, optionen,
-                        erlaubteBlöcke, fixSlots, aktiveStdRegeln, wächter, B, S, log);
+                    LnsImSolverModell(belegung, ergebnis, blocks, slots, input, optionen,
+                        erlaubteBlöcke, fixSlots, aktiveStdRegeln, wächter, Bewerte, B, S, log, melder, abbruch);
                     break;
             }
 
+            if (abbruch.IsCancellationRequested)
+                log("Lauf vom Nutzer abgebrochen – der beste bis dahin gefundene Plan bleibt erhalten.");
             log($"Endqualität: {ergebnis.EndQualität} " +
                 $"(Verbesserung: {ergebnis.Verbesserung:+0;-0;0})");
+            if (mitZusatz)
+                log($"  ohne freie Tage, Std.-Folge und Fächer-Doppelstunden am selben Tag: " +
+                    $"{ergebnis.EndQualität - zusatz.Berechne(ergebnis.BesteBelegung)}");
             log($"Iterationen: {ergebnis.Iterationen}, " +
                 $"Akzeptierte Verbesserungen: {ergebnis.AkzeptierteVerbesserungen}");
 
@@ -192,24 +258,28 @@ namespace Stundenplan_V2
             HashSet<(int, int)> fixSlots,
             Dictionary<string, LehrerStammdaten> aktiveStdRegeln,
             RegelWaechter wächter,
+            Func<int[,], int> bewerte,
             int B, int S,
-            Action<string> log)
+            Action<string> log,
+            FortschrittsMelder melder,
+            System.Threading.CancellationToken abbruch)
         {
             var deadline = DateTime.Now.AddSeconds(optionen.ZeitlimitSekunden);
             int bestQuality = ergebnis.AusgangsQualität;
             bool verbesserungGefunden = true;
 
-            while (verbesserungGefunden && DateTime.Now < deadline)
+            while (verbesserungGefunden && DateTime.Now < deadline && !abbruch.IsCancellationRequested)
             {
                 verbesserungGefunden = false;
                 ergebnis.Iterationen++;
+                melder.Melde(bestQuality, ergebnis.Iterationen);
 
                 // Alle möglichen Tausche durchprobieren
                 var tausche = ErzeugeTausche(belegung, erlaubteBlöcke, fixSlots, B, S);
 
                 foreach (var (b1, s1, b2, s2) in tausche)
                 {
-                    if (DateTime.Now >= deadline) break;
+                    if (DateTime.Now >= deadline || abbruch.IsCancellationRequested) break;
 
                     // Tausch durchführen
                     FühreTauschDurch(belegung, b1, s1, b2, s2);
@@ -218,7 +288,7 @@ namespace Stundenplan_V2
                     if (IstGültig(belegung, blocks, slots, input, fixSlots, aktiveStdRegeln,
                             wächter, b1, s1, b2, s2, B, S))
                     {
-                        int newQuality = BerechneZiel(belegung, blocks, slots, input, optionen.Ziel);
+                        int newQuality = bewerte(belegung);
 
                         if (newQuality > bestQuality)
                         {
@@ -253,17 +323,21 @@ namespace Stundenplan_V2
             HashSet<(int, int)> fixSlots,
             Dictionary<string, LehrerStammdaten> aktiveStdRegeln,
             RegelWaechter wächter,
+            Func<int[,], int> bewerte,
             int B, int S,
-            Action<string> log)
+            Action<string> log,
+            FortschrittsMelder melder,
+            System.Threading.CancellationToken abbruch)
         {
             var deadline = DateTime.Now.AddSeconds(optionen.ZeitlimitSekunden);
             double temperatur = optionen.StartTemperatur;
             int aktuelleQualität = ergebnis.AusgangsQualität;
             int besteQualität    = aktuelleQualität;
 
-            while (DateTime.Now < deadline)
+            while (DateTime.Now < deadline && !abbruch.IsCancellationRequested)
             {
                 ergebnis.Iterationen++;
+                melder.Melde(besteQualität, ergebnis.Iterationen);
 
                 // Zufälligen Tausch wählen
                 var tausch = WähleZufälligenTausch(belegung, erlaubteBlöcke, fixSlots, B, S);
@@ -276,7 +350,7 @@ namespace Stundenplan_V2
                 if (IstGültig(belegung, blocks, slots, input, fixSlots, aktiveStdRegeln,
                         wächter, b1, s1, b2, s2, B, S))
                 {
-                    int neueQualität = BerechneZiel(belegung, blocks, slots, input, optionen.Ziel);
+                    int neueQualität = bewerte(belegung);
                     int delta = neueQualität - aktuelleQualität;
 
                     // Akzeptanzkriterium
@@ -313,9 +387,12 @@ namespace Stundenplan_V2
         }
 
         // =====================================================
-        // LARGE NEIGHBORHOOD SEARCH
+        // LNS IM MODELL DES HAUPTSOLVERS (LNS-2/3)
+        // Der Normalfall. Passt der Ausgangsplan nicht in dieses Modell – offene
+        // Stunden aus einem Teilplan, geduldete Verstöße –, rechnet der Lauf wie
+        // bisher mit dem eigenen Teilmodell, das beides duldet.
         // =====================================================
-        private static void LargeNeighborhoodSearch(
+        private static void LnsImSolverModell(
             int[,] belegung,
             VerbesserungsErgebnis ergebnis,
             List<UnterrichtsBlock> blocks,
@@ -326,19 +403,117 @@ namespace Stundenplan_V2
             HashSet<(int, int)> fixSlots,
             Dictionary<string, LehrerStammdaten> aktiveStdRegeln,
             RegelWaechter wächter,
+            Func<int[,], int> bewerte,
             int B, int S,
-            Action<string> log)
+            Action<string> log,
+            FortschrittsMelder melder,
+            System.Threading.CancellationToken abbruch)
         {
             var deadline = DateTime.Now.AddSeconds(optionen.ZeitlimitSekunden);
+
+            // „Fix UNrn respektieren“ aus: Das Modell bekommt die Slots ohne Fixierungen.
+            var modellSlots = optionen.FixUNrnRespektieren
+                ? slots
+                : slots.Select(z => new ZeitSlot
+                {
+                    WTag = z.WTag,
+                    Stunde = z.Stunde,
+                    BelegteUNrn = z.BelegteUNrn,
+                    LehrerWunsch = z.LehrerWunsch,
+                    KlassenWunsch = z.KlassenWunsch
+                }).ToList();
+
+            // Ganz fixierte Unterrichte kann keine Runde bewegen.
+            var kandidaten = erlaubteBlöcke
+                .Where(b => Enumerable.Range(0, S).Any(s => belegung[b, s] == 1 && !fixSlots.Contains((b, s))))
+                .ToList();
+            ergebnis.EndQualität = ergebnis.AusgangsQualität;
+            if (kandidaten.Count == 0)
+            {
+                log("LNS: Kein Unterricht darf verschoben werden (Filter bzw. Fixierungen) – nichts zu tun.");
+                return;
+            }
+
+            LnsLauf Starte(bool fixRelax)
+            {
+                var lauf = new LnsLauf(
+                    ergebnis.BesteBelegung, blocks, modellSlots, input, optionen, kandidaten,
+                    bewerte,
+                    plan => PrüfeBelegung(plan, blocks, slots, input, fixSlots, B, S) &&
+                            PrüfeWünsche(plan, blocks, slots, input, B, S),
+                    log,
+                    (wert, runden) => melder.Melde(wert, runden),
+                    deadline, _rnd, abbruch);
+                StundenplanEngine.VerbessereMitLns(lauf, blocks, modellSlots, input, fixRelax, _ => { });
+                return lauf;
+            }
+
+            string grund;
+            int offen = Enumerable.Range(0, B).Sum(b => Math.Max(0, blocks[b].Wst - wächter.StundenImStart[b]));
+            if (offen > 0)
+                grund = $"im Ausgangsplan sind {offen} Stunden offen";
+            else
+            {
+                log("LNS: Modell des Hauptsolvers wird aufgebaut …");
+                var lns = Starte(fixRelax: false);
+                if (!lns.Gestartet && input.FixRelaxBeiFixInfeasible && fixSlots.Count > 0 &&
+                    !abbruch.IsCancellationRequested)
+                {
+                    log("LNS: neuer Versuch mit Fix-Relax (PM) – von Fixierungen verursachte Verstöße werden geduldet.");
+                    lns = Starte(fixRelax: true);
+                }
+
+                if (lns.Gestartet)
+                {
+                    ergebnis.BesteBelegung = lns.BesteBelegung;
+                    ergebnis.EndQualität = lns.BesterWert;
+                    ergebnis.Iterationen = lns.Runden;
+                    ergebnis.AkzeptierteVerbesserungen = lns.Verbesserungen;
+                    return;
+                }
+                grund = lns.Hinderungsgrund;
+            }
+
+            if (abbruch.IsCancellationRequested) return;
+            log($"⚠ LNS kann das Modell des Hauptsolvers hier nicht benutzen: {grund}. " +
+                "Der Lauf rechnet mit dem einfachen Teilmodell weiter; es sucht nur nach besseren Doppelstunden.");
+            LnsMitTeilmodell(belegung, ergebnis, blocks, slots, input, optionen,
+                erlaubteBlöcke, fixSlots, aktiveStdRegeln, wächter, bewerte, B, S, log, melder, abbruch, deadline);
+        }
+
+        // =====================================================
+        // LNS MIT EIGENEM TEILMODELL (Rückfall, siehe oben)
+        // =====================================================
+        private const int TeilmodellGröße = 10;   // Zahl freizugebender Unterrichte
+
+        private static void LnsMitTeilmodell(
+            int[,] belegung,
+            VerbesserungsErgebnis ergebnis,
+            List<UnterrichtsBlock> blocks,
+            List<ZeitSlot> slots,
+            StundenplanInput input,
+            VerbesserungsOptionen optionen,
+            List<int> erlaubteBlöcke,
+            HashSet<(int, int)> fixSlots,
+            Dictionary<string, LehrerStammdaten> aktiveStdRegeln,
+            RegelWaechter wächter,
+            Func<int[,], int> bewerte,
+            int B, int S,
+            Action<string> log,
+            FortschrittsMelder melder,
+            System.Threading.CancellationToken abbruch,
+            DateTime deadline)
+        {
             int besteQualität = ergebnis.AusgangsQualität;
             ergebnis.BesteBelegung = KopiereBelegung(belegung, B, S);
 
-            while (DateTime.Now < deadline)
+            while (DateTime.Now < deadline && !abbruch.IsCancellationRequested)
             {
                 ergebnis.Iterationen++;
+                melder.Melde(besteQualität, ergebnis.Iterationen);
 
                 // Zufällige Nachbarschaft wählen: n Blöcke freigeben
-                int n = Math.Min(optionen.LnsNachbarschaftsGröße, erlaubteBlöcke.Count);
+                int n = Math.Min(TeilmodellGröße, erlaubteBlöcke.Count);
                 var freigegebeneBlöcke = erlaubteBlöcke
                     .OrderBy(_ => _rnd.Next())
                     .Take(n)
@@ -351,15 +526,16 @@ namespace Stundenplan_V2
                     freigegebeneBlöcke, fixSlots,
                     aktiveStdRegeln, wächter,
                     optionen.LnsZeitlimitSekunden,
-                    B, S);
+                    B, S, abbruch);
 
                 if (neueBelegung == null)
                 {
+                    if (abbruch.IsCancellationRequested) break;
                     log($"  Iteration {ergebnis.Iterationen}: keine Lösung gefunden");
                     continue;
                 }
 
-                int neueQualität = BerechneZiel(neueBelegung, blocks, slots, input, optionen.Ziel);
+                int neueQualität = bewerte(neueBelegung);
 
                 if (neueQualität > besteQualität)
                 {
@@ -391,7 +567,8 @@ namespace Stundenplan_V2
             Dictionary<string, LehrerStammdaten> aktiveStdRegeln,
             RegelWaechter wächter,
             int zeitlimit,
-            int B, int S)
+            int B, int S,
+            System.Threading.CancellationToken abbruch)
         {
             var model = new CpModel();
 
@@ -637,6 +814,14 @@ namespace Stundenplan_V2
             var solver = new CpSolver();
             solver.StringParameters =
                 $"max_time_in_seconds:{zeitlimit} num_search_workers:4";
+
+            // Abbruch auch mitten in einer Runde: StopSearch wirkt nur auf einen
+            // laufenden Solve, deshalb zusätzlich die Prüfung davor.
+            using var abbruchReg = abbruch.Register(() =>
+            {
+                try { solver.StopSearch(); } catch { /* Runde bereits beendet */ }
+            });
+            if (abbruch.IsCancellationRequested) return null;
 
             var status = solver.Solve(model);
             if (status != CpSolverStatus.Optimal && status != CpSolverStatus.Feasible)

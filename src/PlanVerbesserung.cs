@@ -1697,7 +1697,9 @@ namespace Stundenplan_V2
                             .Where(s => slots[s].WTag == tag).ToList();
                         bool hatUnterricht = lehrerBlöcke.Any(b =>
                             tagesSlots.Any(s => belegung[b, s] == 1));
-                        if (!hatUnterricht) freieTageTatsächlich++;
+                        // Komplett ZWL-gesperrte Tage zählen nicht (wie Solver und Planprüfung).
+                        if (!hatUnterricht && !FreieStunden.IstTagGesperrt(lehrer, tag, slots))
+                            freieTageTatsächlich++;
                     }
 
                     int fehlend = Math.Max(0, gewünscht - freieTageTatsächlich);

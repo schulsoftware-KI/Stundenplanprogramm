@@ -139,6 +139,15 @@ namespace Stundenplan_V2
         }
 
         /// <summary>
+        /// Tag komplett per ZWL (-3) gesperrt. Ein solcher Tag zaehlt NICHT als
+        /// gewuenschter freier Tag (istFixFrei in PlanenIntern und PlanValidator).
+        /// </summary>
+        public static bool IstTagGesperrt(string lehrer, string tag, List<ZeitSlot> slots) =>
+            slots.Where(z => z.WTag == tag).All(z =>
+                z.LehrerWunsch != null &&
+                z.LehrerWunsch.TryGetValue(lehrer, out int lw) && lw == -3);
+
+        /// <summary>
         /// FS (465–467): Freie Band-Tage ZUSAETZLICH zu den geforderten freien Tagen –
         /// so, wie der Solver sie zaehlt (free[l,day] + freeBand[l,day] &lt;= 1: ein Tag ist
         /// nie zugleich freier Tag und Band-Tag). Gezaehlt wird die beste Aufteilung,

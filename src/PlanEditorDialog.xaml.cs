@@ -6943,11 +6943,11 @@ namespace Stundenplan_V2
 
                     if (!freiVorCache.TryGetValue(lehrer, out int vor))
                     {
-                        vor = ZaehleFreieTage(lehrer, _belegung);
+                        vor = ZaehleGewaehrteFreieTage(lehrer, _belegung);
                         freiVorCache[lehrer] = vor;
                     }
 
-                    int nach = ZaehleFreieTage(lehrer, probe);
+                    int nach = ZaehleGewaehrteFreieTage(lehrer, probe);
                     if (nach < gefordert && nach < vor) return true;
                 }
             }
@@ -7299,8 +7299,17 @@ namespace Stundenplan_V2
                 _bewParam.LehrerFreiTageMinus2, _bewParam.LehrerFreiTageMinus3, _bewParam.VerbotMinus2);
         }
 
-        // Zaehlt die freien Tage eines Lehrers in einer Belegung (Tage ganz ohne Unterricht).
+        // Zaehlt die freien Tage eines Lehrers in einer Belegung (Tage ganz ohne
+        // Unterricht, auch per ZWL gesperrte) – nur fuer die Anzeige "FT vor->nach".
         private int ZaehleFreieTage(string lehrer, int[,] belegung)
+            => ZaehleFreieTage(lehrer, belegung, mitGesperrten: true);
+
+        // Freie Tage, die fuer die Vorgabe "Freie Tage" (StD) zaehlen: Komplett per
+        // ZWL (-3) gesperrte Tage zaehlen nicht, wie im Solver und in "5. Plan pruefen".
+        private int ZaehleGewaehrteFreieTage(string lehrer, int[,] belegung)
+            => ZaehleFreieTage(lehrer, belegung, mitGesperrten: false);
+
+        private int ZaehleFreieTage(string lehrer, int[,] belegung, bool mitGesperrten)
         {
             int frei = 0;
             foreach (var tag in _tage)
@@ -7312,7 +7321,8 @@ namespace Stundenplan_V2
                     for (int s = 0; s < _slots.Count; s++)
                         if (_slots[s].WTag == tag && belegung[b, s] == 1) { hatUnterricht = true; break; }
                 }
-                if (!hatUnterricht) frei++;
+                if (!hatUnterricht &&
+                    (mitGesperrten || !FreieStunden.IstTagGesperrt(lehrer, tag, _slots))) frei++;
             }
             return frei;
         }
@@ -8055,10 +8065,12 @@ namespace Stundenplan_V2
                     bool zwingend = minus3 || (minus2 && _bewParam.VerbotMinus2);
                     if (!zwingend) continue;
 
-                    int freiNach = ZaehleFreieTage(lehrer, probe);
+                    int freiNach = ZaehleGewaehrteFreieTage(lehrer, probe);
                     if (freiNach < gefordert)
                         { Add("Lehrer " + lehrer + " haette nur " + freiNach
-                               + " statt " + gefordert + " zwingende(r) freie(r) Tag(e)"); if (nurErster) return alle; }
+                               + " statt " + gefordert + " zwingende(r) freie(r) Tag(e)"
+                               + (_tage.Any(tag => FreieStunden.IstTagGesperrt(lehrer, tag, _slots))
+                                   ? " (ganz gesperrte Tage zaehlen nicht)" : "")); if (nurErster) return alle; }
                 }
             }
 

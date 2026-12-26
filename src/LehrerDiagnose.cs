@@ -285,7 +285,9 @@ namespace Stundenplan_V2
                                 foreach (var (_, sIdx) in tagesSlots2)
                                     if (belegung[b, sIdx] == 1) { hatUnterricht = true; break; }
                             }
-                            if (!hatUnterricht) freieTageTatsächlich++;
+                            // Komplett ZWL-gesperrte Tage zählen nicht (wie Solver und Planprüfung).
+                            if (!hatUnterricht && !FreieStunden.IstTagGesperrt(lehrer, tag, slots))
+                                freieTageTatsächlich++;
                         }
                         diag.Minus2FreiTageVerletzungen = Math.Max(0, gewünscht - freieTageTatsächlich);
                     }

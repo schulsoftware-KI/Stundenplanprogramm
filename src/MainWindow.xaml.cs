@@ -255,7 +255,7 @@ namespace Stundenplan_V2
         {
             if (string.IsNullOrEmpty(excelPfad))
             {
-                MessageBox.Show("Bitte zuerst Excel-Datei laden (Button 2).");
+                MessageBox.Show("Bitte zuerst Excel-Datei laden (Button 1).");
                 return;
             }
 
@@ -1418,7 +1418,7 @@ namespace Stundenplan_V2
         {
             if (input == null)
             {
-                MessageBox.Show("Bitte zuerst Excel-Datei laden (Button 2).");
+                MessageBox.Show("Bitte zuerst Excel-Datei laden (Button 1).");
                 return;
             }
 
@@ -1432,7 +1432,7 @@ namespace Stundenplan_V2
 
             if (verfügbareLösungen.Count == 0)
             {
-                MessageBox.Show("Keine Lösungen verfügbar – bitte zuerst Stundenplan erstellen (Button 3) " +
+                MessageBox.Show("Keine Lösungen verfügbar – bitte zuerst Stundenplan erstellen (Button 10) " +
                                 "oder Lösungen in der Excel-Tabelle vorhanden.");
                 return;
             }
@@ -1458,7 +1458,7 @@ namespace Stundenplan_V2
         {
             if (input == null)
             {
-                MessageBox.Show("Bitte zuerst Excel-Datei laden (Button 2).");
+                MessageBox.Show("Bitte zuerst Excel-Datei laden (Button 1).");
                 return;
             }
 
@@ -1472,7 +1472,7 @@ namespace Stundenplan_V2
 
             if (verfügbareLösungen.Count == 0)
             {
-                MessageBox.Show("Keine Lösungen verfügbar – bitte zuerst Stundenplan erstellen (Button 3) " +
+                MessageBox.Show("Keine Lösungen verfügbar – bitte zuerst Stundenplan erstellen (Button 10) " +
                                 "oder Lösungen in der Excel-Tabelle vorhanden.");
                 return;
             }
@@ -1498,7 +1498,7 @@ namespace Stundenplan_V2
         {
             if (input == null)
             {
-                MessageBox.Show("Bitte zuerst Excel-Datei laden (Button 2).");
+                MessageBox.Show("Bitte zuerst Excel-Datei laden (Button 1).");
                 return;
             }
 
@@ -1512,7 +1512,7 @@ namespace Stundenplan_V2
 
             if (verfügbareLösungen.Count == 0)
             {
-                MessageBox.Show("Keine Lösungen verfügbar – bitte zuerst Stundenplan erstellen (Button 3) " +
+                MessageBox.Show("Keine Lösungen verfügbar – bitte zuerst Stundenplan erstellen (Button 10) " +
                                 "oder Lösungen in der Excel-Tabelle vorhanden.");
                 return;
             }
@@ -1543,7 +1543,7 @@ namespace Stundenplan_V2
             {
                 Log("UNr-Plan bewerten: 'input' ist null (keine Excel-Datei geladen) — abgebrochen.");
                 if (!automatisch)
-                    MessageBox.Show("Bitte zuerst Excel-Datei laden (Button 2).");
+                    MessageBox.Show("Bitte zuerst Excel-Datei laden (Button 1).");
                 return;
             }
 
@@ -1673,7 +1673,7 @@ namespace Stundenplan_V2
         {
             if (input == null)
             {
-                MessageBox.Show("Bitte zuerst Excel-Datei laden (Button 2).");
+                MessageBox.Show("Bitte zuerst Excel-Datei laden (Button 1).");
                 return;
             }
 
@@ -1697,8 +1697,8 @@ namespace Stundenplan_V2
                     }
                     if (belegung == null)
                     {
-                        MessageBox.Show("Kein UNr-Plan gefunden. Bitte zuerst UNr-Plan erzeugen (Button 6) " +
-                                        "oder Stundenplan erstellen (Button 3).");
+                        MessageBox.Show("Kein Plan im Blatt 'Plan' gefunden. Bitte zuerst einen Plan importieren (Button 3) " +
+                                        "oder eine Lösung ins Blatt 'Plan' übertragen (Button 16).");
                         return;
                     }
                 }
@@ -1745,7 +1745,7 @@ namespace Stundenplan_V2
         {
             if (input == null)
             {
-                MessageBox.Show("Bitte zuerst Excel-Datei laden (Button 2).");
+                MessageBox.Show("Bitte zuerst Excel-Datei laden (Button 1).");
                 return;
             }
 
@@ -1770,7 +1770,7 @@ namespace Stundenplan_V2
 
             if (verfügbareLösungen.Count == 0)
             {
-                MessageBox.Show("Keine Lösungen verfügbar – bitte zuerst Stundenplan erstellen (Button 3).");
+                MessageBox.Show("Keine Lösungen verfügbar – bitte zuerst Stundenplan erstellen (Button 10).");
                 return;
             }
 
@@ -3021,7 +3021,7 @@ namespace Stundenplan_V2
         {
             if (input == null)
             {
-                MessageBox.Show("Bitte zuerst Excel-Datei laden (Button 2).");
+                MessageBox.Show("Bitte zuerst Excel-Datei laden (Button 1).");
                 return;
             }
 
@@ -3032,7 +3032,7 @@ namespace Stundenplan_V2
 
             if (quelleLösungen == null || quelleLösungen.Count == 0)
             {
-                MessageBox.Show("Keine Lösungen vorhanden — bitte zuerst Stundenplan erstellen (Button 3) " +
+                MessageBox.Show("Keine Lösungen vorhanden — bitte zuerst Stundenplan erstellen (Button 10) " +
                                 "oder Lösungen im 'Lös'-Sheet vorhanden.");
                 return;
             }
@@ -3249,7 +3249,7 @@ namespace Stundenplan_V2
         {
             if (input == null)
             {
-                MessageBox.Show("Bitte zuerst Excel-Datei laden (Button 2).");
+                MessageBox.Show("Bitte zuerst Excel-Datei laden (Button 1).");
                 return;
             }
 
@@ -3260,7 +3260,7 @@ namespace Stundenplan_V2
 
             if (quelleLösungen == null || quelleLösungen.Count == 0)
             {
-                MessageBox.Show("Keine Lösungen vorhanden — bitte zuerst Stundenplan erstellen (Button 3) " +
+                MessageBox.Show("Keine Lösungen vorhanden — bitte zuerst Stundenplan erstellen (Button 10) " +
                                 "oder Lösungen im 'Lös'-Sheet vorhanden.");
                 return;
             }
@@ -3866,7 +3866,7 @@ namespace Stundenplan_V2
         {
             if (input == null)
             {
-                MessageBox.Show("Bitte zuerst Excel-Datei laden (Button 2).");
+                MessageBox.Show("Bitte zuerst Excel-Datei laden (Button 1).");
                 return;
             }
 
@@ -3996,7 +3996,7 @@ namespace Stundenplan_V2
         {
             if (input == null)
             {
-                MessageBox.Show("Bitte zuerst Excel-Datei laden (Button 2).");
+                MessageBox.Show("Bitte zuerst Excel-Datei laden (Button 1).");
                 return;
             }
 
@@ -4009,7 +4009,7 @@ namespace Stundenplan_V2
 
             if (letzteSolutions == null || letzteSolutions.Count == 0)
             {
-                MessageBox.Show("Keine Lösungen verfügbar. Erst Button 3 oder Plan-Editor 'Übernehmen' ausführen.");
+                MessageBox.Show("Keine Lösungen verfügbar. Erst Button 10 oder Plan-Editor 'Übernehmen' ausführen.");
                 return;
             }
 
@@ -4787,7 +4787,7 @@ namespace Stundenplan_V2
         {
             if (input == null)
             {
-                MessageBox.Show("Bitte zuerst Excel-Datei laden (Button 2).");
+                MessageBox.Show("Bitte zuerst Excel-Datei laden (Button 1).");
                 return;
             }
 
@@ -5076,7 +5076,7 @@ namespace Stundenplan_V2
 
             if (letzteSolutions == null || letzteSolutions.Count == 0)
             {
-                MessageBox.Show("Keine Lösungen vorhanden — bitte zuerst Button 3 ausführen.");
+                MessageBox.Show("Keine Lösungen vorhanden — bitte zuerst Button 10 ausführen.");
                 return 0;
             }
 
@@ -5252,7 +5252,7 @@ namespace Stundenplan_V2
         {
             if (input == null || string.IsNullOrEmpty(excelPfad))
             {
-                MessageBox.Show("Bitte zuerst Excel-Datei laden (Button 2).");
+                MessageBox.Show("Bitte zuerst Excel-Datei laden (Button 1).");
                 return;
             }
 
@@ -5644,7 +5644,7 @@ namespace Stundenplan_V2
         {
             if (letzteSolutions.Count == 0)
             {
-                MessageBox.Show("Bitte zuerst Stundenplan erstellen (Button 3).");
+                MessageBox.Show("Bitte zuerst Stundenplan erstellen (Button 10).");
                 return;
             }
 

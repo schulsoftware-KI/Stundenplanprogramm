@@ -77,7 +77,7 @@ namespace Stundenplan_V2
             {
                 MessageBox.Show(
                     "Für die Übernahme in 'Fix UNrn' muss eine Lösung ausgewählt sein.\n" +
-                    "Bitte erst Button 3 (Stundenplan erstellen) ausführen oder den Haken entfernen.",
+                    "Bitte erst Button 10 (Stundenplan erstellen) ausführen oder den Haken entfernen.",
                     "Hinweis",
                     MessageBoxButton.OK,
                     MessageBoxImage.Warning);

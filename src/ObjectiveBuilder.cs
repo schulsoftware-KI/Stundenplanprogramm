@@ -34,7 +34,11 @@ namespace Stundenplan_V2
             List<BoolVar> doppelSelberTagVars = null,
             int strafeDoppelSelberTag = 0,
             List<BoolVar> spätFrühVars = null,
-            int strafeSpätFrüh = 0)
+            int strafeSpätFrüh = 0,
+            // Fehlende NuHos je Zeitslot (NuHoAnalyse.BaueSolverFehlende);
+            // null/leer = die NuHo-Strafe gehört nicht zum Ziel.
+            List<IntVar> nuHoFehltVars = null,
+            int strafeNuHo = 0)
         {
             doppelSelberTagVars ??= new List<BoolVar>();
             spätFrühVars ??= new List<BoolVar>();
@@ -42,7 +46,7 @@ namespace Stundenplan_V2
             LinearExpr Sum(List<BoolVar> vars) =>
                 vars.Count > 0 ? LinearExpr.Sum(vars) : LinearExpr.Constant(0);
 
-            return
+            var ziel =
                 Sum(earlyVars)              *  gewichtFrüh
                 - Sum(lateVars)             *  gewichtSpät
                 - Sum(badVars)              *  gewichtPäd
@@ -57,6 +61,10 @@ namespace Stundenplan_V2
                 - Sum(minus2LehrerVars)     *  strafeMinus2
                 - Sum(doppelSelberTagVars)  *  strafeDoppelSelberTag
                 - Sum(spätFrühVars)         *  strafeSpätFrüh;
+
+            if (nuHoFehltVars != null && nuHoFehltVars.Count > 0)
+                ziel = ziel - LinearExpr.Sum(nuHoFehltVars) * strafeNuHo;
+            return ziel;
         }
     }
 }

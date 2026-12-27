@@ -117,7 +117,9 @@ public class StundenplanInput
     // Sollwert je Zeitslot (gilt fuer jeden Wochentag und die Stunden 2..5).
     // 0 = keine NuHo-Vorgabe/-Strafe (Standard).
     public int NuHoSollwertProZeitslot { get; set; } = 0;
-    // Strafhoehe pro fehlender NuHo (je Slot: max(0, Soll - Ist)).
+    // Strafhoehe pro fehlender NuHo (je Slot: max(0, Soll - Ist)). Sind Sollwert
+    // und Strafe > 0, zaehlt sie auch in der Zielfunktion von Solver und
+    // "Loesung verbessern"; mit 0 wird nur ausgewertet.
     public int StrafeZuWenigNuHo { get; set; } = 0;
 
     // Hohlstunden-Strafen

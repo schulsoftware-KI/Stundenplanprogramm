@@ -4168,7 +4168,9 @@ namespace Stundenplan_V2
                     teilplanModus: dialog.TeilplanAktiv,
                     teilplanGapWst: dialog.TeilplanGapWst,
                     darfDiagnose: darfDiagnose,
-                    teilplanFixierteBehalten: dialog.TeilplanFixierteBehalten);
+                    teilplanFixierteBehalten: dialog.TeilplanFixierteBehalten,
+                    nuHoSollwert: input.NuHoSollwertProZeitslot,
+                    strafeNuHo: input.StrafeZuWenigNuHo);
 
                 statusFenster.Close();
 

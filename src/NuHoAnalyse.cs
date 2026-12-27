@@ -1,4 +1,5 @@
 using ClosedXML.Excel;
+using Google.OrTools.Sat;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -25,9 +26,16 @@ namespace Stundenplan_V2
     // Stunden). Nur wenn diese Laenge <= Std.Folge ist (oder kein Std.Folge-Wert
     // gesetzt ist), ist die Hohlstunde nutzbar.
     //
-    // Diese Klasse arbeitet AUSSCHLIESSLICH auf einem FERTIGEN Plan (belegung)
-    // und wird am Ende jeder Planerstellung ausgewertet. Sie greift NICHT in den
-    // Solver ein.
+    // Zwei Verwendungen, beide mit derselben Zaehlweise:
+    //   1. Auswertung eines fertigen Plans (Berechne) am Ende jeder
+    //      Planerstellung: Blaetter "NuHo" und "NuHoKP_...", Rank, Log.
+    //   2. Zielfunktion der Suche: Sind Sollwert UND Strafe in PM groesser als 0,
+    //      kostet jede fehlende NuHo die Strafe - im Solver (Abschnitt
+    //      "SOLVER") und bei "Loesung verbessern" (SolverZielZusatz).
+    //      Mit Strafe 0 bleibt es bei der reinen Auswertung.
+    //
+    // Gezaehlt werden ALLE NuHos einer Lehrkraft mit Vber, auch wenn es mehr
+    // sind als ihre Vber Wstd.
     // =====================================================================
 
     /// <summary>NuHo-Ergebnis eines einzelnen Lehrers in einer Loesung.</summary>
@@ -128,29 +136,18 @@ namespace Stundenplan_V2
                     foreach (var tag in tage)
                     {
                         // Belegte Stunden dieses Lehrers an diesem Tag.
-                        var belegt = new HashSet<int>();
+                        long belegt = 0;
                         for (int s = 0; s < slots.Count; s++)
                         {
                             if (slots[s].WTag != tag) continue;
                             foreach (var b in lehrerBloecke)
-                                if (belegung[b, s] == 1) { belegt.Add(slots[s].Stunde); break; }
+                                if (belegung[b, s] == 1) { belegt |= 1L << slots[s].Stunde; break; }
                         }
-                        if (belegt.Count == 0) continue;
-
-                        int ersteStd = belegt.Min();
-                        int letzteStd = belegt.Max();
+                        if (belegt == 0) continue;
 
                         for (int h = ErsterNuHoSlot; h <= LetzterNuHoSlot; h++)
-                        {
-                            // Slot muss existieren, echte Hohlstunde sein (strikt
-                            // innerhalb der Unterrichtsspanne, selbst leer).
-                            if (!vorhandeneSlots.Contains((tag, h))) continue;
-                            if (h <= ersteStd || h >= letzteStd) continue;
-                            if (belegt.Contains(h)) continue;
-
-                            if (IstNutzbar(belegt, h, stdFolge))
+                            if (vorhandeneSlots.Contains((tag, h)) && IstNuHo(belegt, h, stdFolge))
                                 le.Slots.Add((tag, h));
-                        }
                     }
                 }
 
@@ -173,19 +170,148 @@ namespace Stundenplan_V2
             return erg;
         }
 
-        // Wuerde das Fuellen der Luecke h die Std.Folge ueberschreiten?
-        // Nutzbar, wenn die entstehende Folge L+1+R <= Std.Folge ist
-        // (oder keine Std.Folge-Vorgabe existiert).
-        private static bool IstNutzbar(HashSet<int> belegt, int h, int? stdFolge)
+        // Ist die Stunde h fuer diese Lehrkraft an diesem Tag eine NuHo?
+        // belegt: Bit n = sie unterrichtet in Stunde n.
+        //   - h ist frei, davor und danach liegt am selben Tag Unterricht,
+        //   - die beim Fuellen entstehende Folge L+1+R ist <= Std.Folge (oder es
+        //     gibt keine Std.Folge-Vorgabe).
+        internal static bool IstNuHo(long belegt, int h, int? stdFolge)
         {
+            bool Belegt(int stunde) => stunde >= 0 && ((belegt >> stunde) & 1L) != 0;
+
+            if (Belegt(h)) return false;
+            if ((belegt & ((1L << h) - 1)) == 0) return false;   // nichts davor
+            if ((belegt >> (h + 1)) == 0) return false;          // nichts danach
             if (!stdFolge.HasValue) return true;
 
             int links = 0;
-            for (int j = h - 1; belegt.Contains(j); j--) links++;
+            for (int j = h - 1; Belegt(j); j--) links++;
             int rechts = 0;
-            for (int j = h + 1; belegt.Contains(j); j++) rechts++;
+            for (int j = h + 1; Belegt(j); j++) rechts++;
 
             return links + 1 + rechts <= stdFolge.Value;
+        }
+
+        // =================================================================
+        // SOLVER: dieselbe Zaehlung als weicher Teil der Zielfunktion.
+        // Je Lehrkraft mit Vber, Tag und Stunde 2..5 eine Variable "ist NuHo",
+        // je Zeitslot die Zahl der fehlenden NuHos. Nichts davon ist eine harte
+        // Regel, ein Plan wird dadurch nie unloesbar.
+        // =================================================================
+
+        // Gehoert die NuHo-Strafe zur Zielfunktion? Gilt gleichermassen fuer
+        // Solver und SolverZielZusatz, damit beide dasselbe Ziel verfolgen.
+        internal static bool ImZiel(int sollwert, int strafe, Dictionary<string, LehrerStammdaten>? stammdaten) =>
+            sollwert > 0 && strafe > 0 && stammdaten != null &&
+            stammdaten.Values.Any(s => s != null && s.VberWstd > 0);
+
+        // Variable "Stunde stunden[si] ist fuer diese Lehrkraft eine NuHo".
+        // stunden = Stundennummern des Tages, u[k] = Unterricht in stunden[k],
+        // vorher[k] = Unterricht vor stunden[k], rest[k] = Unterricht ab stunden[k].
+        // Nur nach oben begrenzt: Die Zielfunktion zieht die Variable auf 1, wo
+        // eine NuHo fehlt. null = hier kann keine NuHo liegen.
+        internal static BoolVar? BaueSolverNuHo(
+            CpModel model, string name, int si, int[] stunden,
+            BoolVar[] u, BoolVar[] vorher, BoolVar[] rest, int? stdFolge)
+        {
+            int h = stunden[si];
+            if (h < ErsterNuHoSlot || h > LetzterNuHoSlot) return null;
+            if (si < 1 || si + 1 >= stunden.Length) return null;   // Tagesrand
+            if (stdFolge.HasValue && stdFolge.Value < 1) return null;
+
+            var nuHo = model.NewBoolVar(name);
+            model.Add(nuHo <= 1 - u[si]);
+            model.Add(nuHo <= vorher[si]);
+            model.Add(nuHo <= rest[si + 1]);
+
+            // L+1+R > Std.Folge heisst: Es gibt Std.Folge+1 aufeinanderfolgende
+            // Stunden mit h darin, die bis auf h alle belegt sind. Genau das darf
+            // fuer keines dieser Fenster zutreffen. Fehlt eine Stunde im Raster,
+            // kann das Fenster nicht voll belegt sein.
+            if (stdFolge.HasValue)
+            {
+                int folge = stdFolge.Value;
+                for (int ab = h - folge; ab <= h; ab++)
+                {
+                    var uebrige = new List<BoolVar>();
+                    bool vollstaendig = true;
+                    for (int st = ab; st <= ab + folge; st++)
+                    {
+                        if (st == h) continue;
+                        int k = Array.IndexOf(stunden, st);
+                        if (k < 0) { vollstaendig = false; break; }
+                        uebrige.Add(u[k]);
+                    }
+                    if (vollstaendig) model.Add(nuHo + LinearExpr.Sum(uebrige) <= folge);
+                }
+            }
+            return nuHo;
+        }
+
+        // Fehlende NuHos je vorhandenem Zeitslot (Stunden 2..5): max(0, Soll - Ist).
+        // nuHosJeSlot: Slot-Index -> Variablen aus BaueSolverNuHo. Die Variablen
+        // sind nur nach unten begrenzt, das Maximieren der Zielfunktion drueckt
+        // sie auf den richtigen Wert.
+        internal static List<IntVar> BaueSolverFehlende(
+            CpModel model, List<ZeitSlot> slots, Dictionary<int, List<BoolVar>> nuHosJeSlot, int sollwert)
+        {
+            var fehlende = new List<IntVar>();
+            for (int s = 0; s < slots.Count; s++)
+            {
+                if (slots[s].Stunde < ErsterNuHoSlot || slots[s].Stunde > LetzterNuHoSlot) continue;
+                var fehlt = model.NewIntVar(0, sollwert, $"nuhoFehlt_{s}");
+                if (nuHosJeSlot.TryGetValue(s, out var nuHos) && nuHos.Count > 0)
+                    model.Add(fehlt + LinearExpr.Sum(nuHos) >= sollwert);
+                else
+                    model.Add(fehlt == sollwert);
+                fehlende.Add(fehlt);
+            }
+            return fehlende;
+        }
+
+        // Logzeilen vor dem Lauf: Was verlangt der Sollwert, und wie viele NuHos
+        // fehlen auf jeden Fall? Vorsichtig gerechnet (Untergrenze): je Lehrkraft
+        // hoechstens die harte Hohlstundengrenze, je Tag mit Unterricht davor und
+        // danach hoechstens die Stunden 2..5.
+        internal static void MeldeVorgabe(
+            Action<string>? log, List<UnterrichtsBlock> blocks, List<ZeitSlot> slots,
+            Dictionary<string, LehrerStammdaten>? stammdaten, int sollwert, int strafe, bool fixRelax)
+        {
+            if (log == null || sollwert <= 0 || strafe <= 0) return;
+            if (!ImZiel(sollwert, strafe, stammdaten))
+            {
+                log("NuHo-Strafe: In UV hat keine Lehrkraft das Fach „Vber“ – es kann keine NuHos geben, " +
+                    "die Strafe bleibt bei der Suche ohne Wirkung.");
+                return;
+            }
+
+            var nuHoSlots = slots.Where(s => s.Stunde >= ErsterNuHoSlot && s.Stunde <= LetzterNuHoSlot).ToList();
+            int maxProTag = nuHoSlots.Count == 0 ? 0 : nuHoSlots.GroupBy(s => s.WTag).Max(g => g.Count());
+            int tage = nuHoSlots.Select(s => s.WTag).Distinct().Count();
+            int bedarf = nuHoSlots.Count * sollwert;
+
+            int lehrkraefte = 0, moeglich = 0;
+            foreach (var kv in stammdaten!)
+            {
+                if (kv.Value == null || kv.Value.VberWstd <= 0) continue;
+                int stunden = blocks.Where(b => b.Teile.Any(t => t.Lehrer == kv.Key)).Sum(b => b.Wst);
+                // Eine NuHo braucht am selben Tag Unterricht davor und danach.
+                int hoechstens = maxProTag * Math.Min(tage, stunden / 2);
+                if (kv.Value.HohlWocheHart && kv.Value.HohlStdMax.HasValue)
+                    hoechstens = Math.Min(hoechstens, kv.Value.HohlStdMax.Value);
+                if (hoechstens <= 0) continue;
+                lehrkraefte++;
+                moeglich += hoechstens;
+            }
+
+            log($"NuHo-Strafe zählt bei der Suche mit: Sollwert {sollwert} in {nuHoSlots.Count} Zeitslots = " +
+                $"{bedarf} NuHos, Strafe {strafe} je fehlender NuHo, {lehrkraefte} Lehrkräfte mit Vber kommen in Frage.");
+            int fehltSicher = Math.Max(bedarf - moeglich, nuHoSlots.Count * Math.Max(0, sollwert - lehrkraefte));
+            if (fehltSicher > 0)
+                log($"⚠ NuHo-Sollwert nicht erreichbar: Es fehlen immer mindestens {fehltSicher} NuHos " +
+                    $"(höchstens {moeglich} möglich nach Zahl der Lehrkräfte mit Vber, ihren Stunden und der " +
+                    "Spalte „Hohlmax Woche hart“ in StD" +
+                    (fixRelax ? "; von Fix-Relax geduldete Hohlstunden nicht mitgerechnet" : "") + ").");
         }
 
         // Bequemer Einzelabruf fuer den Plan-Editor: NuHos genau eines Lehrers.

@@ -135,7 +135,10 @@ public static class GekoppelteVorplanung
             // Box pro (unvereinbarem) Anker wäre störend; wir überspringen
             // still und berichten am Ende zusammengefasst.
             fortschritt: null, abbruch: abbruch, darfDiagnose: null,
-            zeitlimitOverride: phase1Limit);
+            zeitlimitOverride: phase1Limit,
+            // Der Kern ist nur ein Teil des Plans: Seine Lücken füllt erst Phase 2,
+            // NuHos lassen sich hier noch nicht beurteilen.
+            mitNuHo: false);
 
         if (abbruch.IsCancellationRequested)
         {
@@ -326,7 +329,8 @@ public static class GekoppelteVorplanung
         Action<SolverFortschritt> fortschritt,
         CancellationToken abbruch,
         Func<bool> darfDiagnose,
-        int? zeitlimitOverride = null)
+        int? zeitlimitOverride = null,
+        bool mitNuHo = true)
     {
         return StundenplanEngine.Planen(
             input.ExcelPfad,
@@ -378,7 +382,9 @@ public static class GekoppelteVorplanung
             lehrerSpätFrühMinus3: input.LehrerSpätFrühMinus3,
             klassenGruppen: input.KlassenGruppen,
             schnell: schnell,
-            fixRelaxBeiFixInfeasible: fixRelax);
+            fixRelaxBeiFixInfeasible: fixRelax,
+            nuHoSollwert: mitNuHo ? input.NuHoSollwertProZeitslot : 0,
+            strafeNuHo: input.StrafeZuWenigNuHo);
     }
 
     // Kleiner Log-Präfix-Wrapper, damit Phasen-Ausgaben eingerückt erscheinen.

@@ -94,7 +94,9 @@ public class OrToolsSolverSchnell : ISolver
             fixRelaxBeiFixInfeasible: input.FixRelaxBeiFixInfeasible,
             // Nur für den Teilplan der Ursachensuche (der schnelle Solver rechnet
             // nie selbst einen Teilplan).
-            teilplanFixierteBehalten: input.TeilplanFixierteBehalten
+            teilplanFixierteBehalten: input.TeilplanFixierteBehalten,
+            nuHoSollwert: input.NuHoSollwertProZeitslot,
+            strafeNuHo: input.StrafeZuWenigNuHo
         );
     }
 }

@@ -3839,7 +3839,11 @@ namespace Stundenplan_V2
             int teilplanGapWst = 0,
             // Häkchen „Fixierte Unterrichte nie weglassen“: Teilplan und Teilplan
             // der Ursachensuche müssen alle fixierten UNrn verplanen. false = wie bisher.
-            bool teilplanFixierteBehalten = false)
+            bool teilplanFixierteBehalten = false,
+            // NuHo-Strafe in der Suche (PM „NuHo-Sollwert pro Zeitslot“ und „Strafe
+            // zu wenig NuHo“): wirkt nur, wenn beide größer als 0 sind.
+            int nuHoSollwert = 0,
+            int strafeNuHo = 0)
         {
             // Diagnose-Buffer für aktuellen Lauf zurücksetzen
             _infeasibleDetails.Clear();
@@ -3900,6 +3904,8 @@ namespace Stundenplan_V2
                     diagnoseErlaubtCache = darfDiagnose();
                 return diagnoseErlaubtCache.Value;
             };
+
+            NuHoAnalyse.MeldeVorgabe(log, blocks, slots, lehrerStammdaten, nuHoSollwert, strafeNuHo, _fixRelaxErlaubt);
 
             // Live-Export: schreibt während des Laufs periodisch den aktuell
             // besten Zwischenstand in eine eigene, nummerierte Excel-Datei im
@@ -4120,6 +4126,7 @@ namespace Stundenplan_V2
                     spätGrenzeFolgetag: spätGrenzeFolgetag,
                     frühGrenzeFolgetag: frühGrenzeFolgetag,
                     strafeSpätFrüh: strafeSpätFrüh,
+                    nuHoSollwert: nuHoSollwert, strafeNuHo: strafeNuHo,
                     schwelleStdTagVortag: schwelleStdTagVortag,
                     lehrerSpätFrühMinus2: lehrerSpätFrühMinus2,
                     lehrerSpätFrühMinus3: lehrerSpätFrühMinus3,
@@ -4237,6 +4244,7 @@ namespace Stundenplan_V2
                 spätGrenzeFolgetag: spätGrenzeFolgetag,
                 frühGrenzeFolgetag: frühGrenzeFolgetag,
                 strafeSpätFrüh: strafeSpätFrüh,
+                nuHoSollwert: nuHoSollwert, strafeNuHo: strafeNuHo,
                 schwelleStdTagVortag: schwelleStdTagVortag,
                 lehrerSpätFrühMinus2: lehrerSpätFrühMinus2,
                 lehrerSpätFrühMinus3: lehrerSpätFrühMinus3,
@@ -4299,6 +4307,7 @@ namespace Stundenplan_V2
                     spätGrenzeFolgetag: spätGrenzeFolgetag,
                     frühGrenzeFolgetag: frühGrenzeFolgetag,
                     strafeSpätFrüh: strafeSpätFrüh,
+                    nuHoSollwert: nuHoSollwert, strafeNuHo: strafeNuHo,
                     schwelleStdTagVortag: schwelleStdTagVortag,
                     lehrerSpätFrühMinus2: lehrerSpätFrühMinus2,
                     lehrerSpätFrühMinus3: lehrerSpätFrühMinus3,
@@ -5182,6 +5191,7 @@ namespace Stundenplan_V2
                     spätGrenzeFolgetag: spätGrenzeFolgetag,
                     frühGrenzeFolgetag: frühGrenzeFolgetag,
                     strafeSpätFrüh: strafeSpätFrüh,
+                    nuHoSollwert: nuHoSollwert, strafeNuHo: strafeNuHo,
                     schwelleStdTagVortag: schwelleStdTagVortag,
                     lehrerSpätFrühMinus2: lehrerSpätFrühMinus2,
                     lehrerSpätFrühMinus3: lehrerSpätFrühMinus3,
@@ -5416,6 +5426,7 @@ namespace Stundenplan_V2
                             spätGrenzeFolgetag: spätGrenzeFolgetag,
                             frühGrenzeFolgetag: frühGrenzeFolgetag,
                             strafeSpätFrüh: strafeSpätFrüh,
+                            nuHoSollwert: nuHoSollwert, strafeNuHo: strafeNuHo,
                             schwelleStdTagVortag: schwelleStdTagVortag,
                             lehrerSpätFrühMinus2: lehrerSpätFrühMinus2,
                             lehrerSpätFrühMinus3: lehrerSpätFrühMinus3,
@@ -5947,7 +5958,13 @@ namespace Stundenplan_V2
             // „Lösung verbessern“ mit LNS (LNS-2/3): gesetzt => KEIN Optimierungslauf
             // hier. Das fertige Modell geht an dieses Objekt, das darin Runde für
             // Runde Teile des Plans neu legt. null = normales Verhalten.
-            LnsLauf? lnsLauf = null)
+            LnsLauf? lnsLauf = null,
+            // NuHo-Strafe (weich): je Zeitslot (Stunden 2–5) kostet jede NuHo, die
+            // am Sollwert fehlt, strafeNuHo Punkte. Nur an die Läufe übergeben, die
+            // Qualität optimieren; Ursachensuche, Vorabprüfung und Zählung der
+            // Duldungen brauchen sie nicht. 0 = nicht im Modell.
+            int nuHoSollwert = 0,
+            int strafeNuHo = 0)
         {
             // Standard: nicht bewiesen unlösbar. Wird nur im Infeasible-Zweig auf
             // true gesetzt (Timeout/Unknown bleibt false).
@@ -6986,7 +7003,13 @@ namespace Stundenplan_V2
                                     strafeDreifachHohl != 0 || strafeStdFolge != 0 ||
                                     strafeEinzel != 0 || harteRegelnVorhanden;
 
-            if (hohlstundenAktiv)
+            // NuHo-Strafe: fehlende nutzbare Hohlstunden der Lehrkräfte mit Vber.
+            // Zählung und Formel stehen in NuHoAnalyse (eine Definition für
+            // Auswertung und Suche). Slot-Index -> „ist NuHo“-Variablen.
+            bool nuHoImZiel = NuHoAnalyse.ImZiel(nuHoSollwert, strafeNuHo, lehrerStammdaten);
+            var nuHosJeSlot = new Dictionary<int, List<BoolVar>>();
+
+            if (hohlstundenAktiv || nuHoImZiel)
             {
                 for (int l = 0; l < lehrerListe.Count; l++)
                 {
@@ -7010,6 +7033,7 @@ namespace Stundenplan_V2
                     bool hatStdTagBereich = stdTagMax.HasValue;
                     bool doppelHart   = (sd?.DoppelHohlHart ?? false) && !Entfällt(ProbenRegel.DoppelHohl, lName);
                     bool dreifachHart = (sd?.DreifachHohlHart ?? false) && !Entfällt(ProbenRegel.DreifachHohl, lName);
+                    bool nuHoLehrer   = nuHoImZiel && (sd?.VberWstd ?? 0) > 0;
                     // Sammelt ALLE einzelnen Hohlstunden-Variablen dieses Lehrers (ueber alle Tage),
                     // um spaeter die Wochensumme zu bilden und nur den Ueberschuss zu bestrafen.
                     var hohlVarsLehrer = new List<BoolVar>();
@@ -7077,11 +7101,10 @@ namespace Stundenplan_V2
                         //                noch Unterricht.
                         // "vorher[si]" = vor Index si (echt frueher) hatte er
                         //                schon Unterricht.
-                        // Beide werden von der Hohlstunden- UND der
-                        // Dreifach-Regel gebraucht, deshalb hier einmal gemeinsam
-                        // statt zweimal.
+                        // Beide werden von der Hohlstunden-, der Dreifach-Regel
+                        // und den NuHos gebraucht, deshalb hier einmal gemeinsam.
                         BoolVar[]? rest = null;
-                        if (brauchtHohl || brauchtDrei)
+                        if (brauchtHohl || brauchtDrei || nuHoLehrer)
                         {
                             rest = new BoolVar[n];
                             rest[n - 1] = u[n - 1];
@@ -7095,7 +7118,7 @@ namespace Stundenplan_V2
                         }
 
                         BoolVar[]? vorher = null;
-                        if (brauchtHohl)
+                        if (brauchtHohl || nuHoLehrer)
                         {
                             vorher = new BoolVar[n];
                             vorher[0] = model.NewBoolVar($"vorher_{l}_{dayIdx}_0");
@@ -7175,6 +7198,21 @@ namespace Stundenplan_V2
                                 }
                                 else if (doppelHart) model.Add(doppelVar == 0);
                                 else doppelHohlVars.Add(doppelVar);
+                            }
+                        }
+
+                        // Nutzbare Hohlstunden (NuHo) der Lehrkräfte mit Vber
+                        if (nuHoLehrer)
+                        {
+                            var nuHoStunden = tagesSlots.Select(ts => slots[ts].Stunde).ToArray();
+                            for (int si = 1; si < n - 1; si++)
+                            {
+                                var nuHoVar = NuHoAnalyse.BaueSolverNuHo(
+                                    model, $"nuho_{l}_{dayIdx}_{si}", si, nuHoStunden, u, vorher!, rest!, maxFolge);
+                                if (nuHoVar is null) continue;
+                                if (!nuHosJeSlot.TryGetValue(tagesSlots[si], out var nuHosHier))
+                                    nuHosJeSlot[tagesSlots[si]] = nuHosHier = new List<BoolVar>();
+                                nuHosHier.Add(nuHoVar);
                             }
                         }
 
@@ -7761,6 +7799,10 @@ namespace Stundenplan_V2
                 }
             }
 
+            var nuHoFehltVars = nuHoImZiel
+                ? NuHoAnalyse.BaueSolverFehlende(model, slots, nuHosJeSlot, nuHoSollwert)
+                : new List<IntVar>();
+
             var qualityExpr = ObjectiveBuilder.Build(
                 model, earlyVars, lateVars, badEinheiten, freeRewardVars,
                 hohlVars, doppelHohlVars, dreifachHohlVars, einzelVars, stdFolgeVars,
@@ -7771,7 +7813,9 @@ namespace Stundenplan_V2
                 doppelSelberTagVars: doppelSelberTagVars,
                 strafeDoppelSelberTag: strafeDoppelSelberTag,
                 spätFrühVars: spätFrühVars,
-                strafeSpätFrüh: strafeSpätFrüh);
+                strafeSpätFrüh: strafeSpätFrüh,
+                nuHoFehltVars: nuHoFehltVars,
+                strafeNuHo: strafeNuHo);
 
             // Fix-Relax: Summe der geduldeten Verstöße, die sich vielleicht
             // vermeiden lassen (für Schritt 1, siehe SOLVER). Die Zielfunktion
@@ -9238,8 +9282,21 @@ namespace Stundenplan_V2
                 return lösungen;
             }
 
-            int bestQuality = (int)solver.Value(qualityExpr);
+            // Die Zahl fehlender NuHos ist im Modell nur nach unten begrenzt. Endet
+            // die Suche vor dem Beweis, kann sie im letzten Plan noch zu hoch stehen;
+            // die Qualität wäre dann schlechter angegeben, als der Plan ist. Deshalb
+            // am fertigen Plan nachzählen.
+            int NuHoKorrektur(int[,] plan)
+            {
+                if (nuHoFehltVars.Count == 0) return 0;
+                long imModell = nuHoFehltVars.Sum(v => solver.Value(v));
+                int gezählt = NuHoAnalyse.Berechne(plan, blocks, slots, lehrerStammdaten,
+                    nuHoSollwert, strafeNuHo).FehlendeGesamt;
+                return (int)(imModell - gezählt) * strafeNuHo;
+            }
+
             var bestBelegung = ExtrahiereBelegung(solver, x, B, S);
+            int bestQuality = (int)solver.Value(qualityExpr) + NuHoKorrektur(bestBelegung);
             int bestBad = badEinheiten.Count(v => solver.Value(v) == 1);
 
             lösungen.Add((bestQuality, bestBad, bestBelegung, labelPrefix + "_1"));
@@ -9305,8 +9362,8 @@ namespace Stundenplan_V2
                 if (status != CpSolverStatus.Optimal && status != CpSolverStatus.Feasible)
                     break;
 
-                int quality = (int)solver.Value(qualityExpr);
                 var belegung = ExtrahiereBelegung(solver, x, B, S);
+                int quality = (int)solver.Value(qualityExpr) + NuHoKorrektur(belegung);
                 int badCount = badEinheiten.Count(v => solver.Value(v) == 1);
 
                 lösungen.Add((quality, badCount, belegung, labelPrefix + "_" + (k + 1)));
@@ -10642,7 +10699,10 @@ namespace Stundenplan_V2
             // (bisheriges Verhalten).
             Func<bool> darfDiagnose = null,
             // Häkchen „Fixierte Unterrichte nie weglassen“ (nur mit Teilplan).
-            bool teilplanFixierteBehalten = false)
+            bool teilplanFixierteBehalten = false,
+            // NuHo-Strafe in der Suche, wie in Planen().
+            int nuHoSollwert = 0,
+            int strafeNuHo = 0)
         {
             debug = "";
             _infeasibleDetails.Clear();
@@ -10771,6 +10831,8 @@ namespace Stundenplan_V2
 
             log?.Invoke($"Stabilitätsmodus: {ausgangsCompound.Count} belegte Ausgangsslots als Referenz, " +
                         $"Gewicht {stabilitaetsGewicht}.");
+            NuHoAnalyse.MeldeVorgabe(log, blocks, slots, lehrerStammdaten, nuHoSollwert, strafeNuHo,
+                fixRelaxBeiFixInfeasible);
 
             // Unterrichte mit unverplanten Stunden im (angepassten) Startplan,
             // z. B. aus einem Teilplan oder neu in der UV. Ohne Teilplan müssen
@@ -10928,6 +10990,7 @@ namespace Stundenplan_V2
                     spätGrenzeFolgetag: spätGrenzeFolgetag,
                     frühGrenzeFolgetag: frühGrenzeFolgetag,
                     strafeSpätFrüh: strafeSpätFrüh,
+                    nuHoSollwert: nuHoSollwert, strafeNuHo: strafeNuHo,
                     schwelleStdTagVortag: schwelleStdTagVortag,
                     lehrerSpätFrühMinus2: lehrerSpätFrühMinus2,
                     lehrerSpätFrühMinus3: lehrerSpätFrühMinus3,
@@ -11044,6 +11107,7 @@ namespace Stundenplan_V2
                 spätGrenzeFolgetag: input.SpätGrenzeFolgetag,
                 frühGrenzeFolgetag: input.FrühGrenzeFolgetag,
                 strafeSpätFrüh: input.StrafeSpätFrüh,
+                nuHoSollwert: input.NuHoSollwertProZeitslot, strafeNuHo: input.StrafeZuWenigNuHo,
                 schwelleStdTagVortag: input.SchwelleStdTagVortag,
                 lehrerSpätFrühMinus2: input.LehrerSpätFrühMinus2,
                 lehrerSpätFrühMinus3: input.LehrerSpätFrühMinus3,

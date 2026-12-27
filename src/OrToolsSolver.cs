@@ -73,7 +73,9 @@ public class OrToolsSolver : ISolver
             fixRelaxBeiFixInfeasible: input.FixRelaxBeiFixInfeasible,
             teilplanModus: input.TeilplanModus,
             teilplanGapWst: input.TeilplanGapWst,
-            teilplanFixierteBehalten: input.TeilplanFixierteBehalten
+            teilplanFixierteBehalten: input.TeilplanFixierteBehalten,
+            nuHoSollwert: input.NuHoSollwertProZeitslot,
+            strafeNuHo: input.StrafeZuWenigNuHo
         );
     }
 }

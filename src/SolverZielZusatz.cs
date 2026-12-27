@@ -5,9 +5,10 @@ using System.Linq;
 namespace Stundenplan_V2
 {
     /// <summary>
-    /// Die drei Posten der Solver-Zielfunktion, die in PlanBewertung (angezeigte
-    /// Qualität) fehlen: Belohnung freier Tage/Bänder, Strafe Std.-Folge und
-    /// „Fächer-Doppelstd. nicht am selben Tag“ (LNS-2, 519). „Lösung verbessern“
+    /// Die vier Posten der Solver-Zielfunktion, die in PlanBewertung (angezeigte
+    /// Qualität) fehlen: Belohnung freier Tage/Bänder, Strafe Std.-Folge,
+    /// „Fächer-Doppelstd. nicht am selben Tag“ (LNS-2, 519) und die Strafe für
+    /// fehlende NuHos (NH, 540). „Lösung verbessern“
     /// rechnet sie zur Gesamtqualität dazu und verfolgt damit dasselbe Ziel wie
     /// Button 10. Zählweise wie in StundenplanEngine.PlanenIntern.
     ///
@@ -24,17 +25,27 @@ namespace Stundenplan_V2
             public int[] BandSlots = Array.Empty<int>();  // leer = kein zählbares Band an dem Tag
             public bool TagBelohnt;                       // nicht in „NichtFreieTage“
             public int FolgeLimit;                        // 0 = keine Strafe für diese Lehrkraft
+            public int Tag;                               // Index des Wochentags
+            public int[] NuHoStunden = Array.Empty<int>(); // Stunden 2–5; leer = Lehrkraft ohne Vber
+            public int? StdFolge;                         // Grenze für die NuHo-Zählung
         }
 
         private readonly List<LehrerTag> _lehrerTage = new List<LehrerTag>();
         private readonly int _gewichtFrei, _strafeFolge, _strafeDoppel;
+        private readonly List<ZeitSlot> _slots;
+
+        // NuHos: Sollwert je Zeitslot, Strafe je fehlender NuHo und die
+        // vorhandenen Zeitslots als Platz in einem Zählfeld (Tag × Stunden 2–5).
+        private const int NuHoBreite = NuHoAnalyse.LetzterNuHoSlot - NuHoAnalyse.ErsterNuHoSlot + 1;
+        private readonly int _nuHoSoll, _strafeNuHo, _anzahlTage;
+        private readonly int[] _nuHoPlätze = Array.Empty<int>();
 
         // „Fächer-Doppelstd. nicht am selben Tag“: je Klasse die Gruppen der
         // gelisteten Fächer, dazu je Tag die möglichen Doppelstunden-Anfänge.
         private readonly List<List<DoppelGruppen.Gruppe>> _doppelKlassen = new List<List<DoppelGruppen.Gruppe>>();
         private readonly List<int[]> _doppelTage = new List<int[]>();
 
-        /// <summary>false = keiner der drei Posten ist in PM/StD aktiv.</summary>
+        /// <summary>false = keiner der vier Posten ist in PM/StD aktiv.</summary>
         public bool Aktiv { get; }
 
         public SolverZielZusatz(List<UnterrichtsBlock> blocks, List<ZeitSlot> slots, StundenplanInput input)
@@ -42,12 +53,24 @@ namespace Stundenplan_V2
             _gewichtFrei = Math.Max(0, input.GewichtFreieTage);
             _strafeFolge = input.StrafeStdFolge;
             _strafeDoppel = input.StrafeDoppelSelberTag;
+            _slots = slots;
+            _nuHoSoll = input.NuHoSollwertProZeitslot;
+            _strafeNuHo = input.StrafeZuWenigNuHo;
+            bool nuHoImZiel = NuHoAnalyse.ImZiel(_nuHoSoll, _strafeNuHo, input.LehrerStammdaten);
 
             int B = blocks.Count, S = slots.Count;
             var tage = slots.Select(z => z.WTag).Distinct().ToList();
             var tagSlots = tage.Select(tag => Enumerable.Range(0, S)
                 .Where(s => slots[s].WTag == tag)
                 .OrderBy(s => slots[s].Stunde).ToArray()).ToList();
+
+            _anzahlTage = tage.Count;
+            var nuHoStundenJeTag = tagSlots.Select(t => t.Select(s => slots[s].Stunde)
+                .Where(h => h >= NuHoAnalyse.ErsterNuHoSlot && h <= NuHoAnalyse.LetzterNuHoSlot)
+                .Distinct().ToArray()).ToList();
+            if (nuHoImZiel)
+                _nuHoPlätze = nuHoStundenJeTag
+                    .SelectMany((stunden, d) => stunden.Select(h => NuHoPlatz(d, h))).ToArray();
 
             var lehrerBlöcke = new Dictionary<string, List<int>>();
             for (int b = 0; b < B; b++)
@@ -93,7 +116,11 @@ namespace Stundenplan_V2
                         BandSlots = band,
                         TagBelohnt = _gewichtFrei != 0 &&
                                      (input.NichtFreieTage == null || !input.NichtFreieTage.Contains(tage[d])),
-                        FolgeLimit = limit
+                        FolgeLimit = limit,
+                        Tag = d,
+                        NuHoStunden = nuHoImZiel && sd != null && sd.VberWstd > 0
+                            ? nuHoStundenJeTag[d] : Array.Empty<int>(),
+                        StdFolge = sd?.StdFolge
                     });
                 }
             }
@@ -115,21 +142,29 @@ namespace Stundenplan_V2
                     .ToList();
             }
 
-            Aktiv = _gewichtFrei != 0 || _lehrerTage.Any(t => t.FolgeLimit > 0) || _doppelKlassen.Count > 0;
+            Aktiv = _gewichtFrei != 0 || _lehrerTage.Any(t => t.FolgeLimit > 0) || _doppelKlassen.Count > 0 ||
+                    nuHoImZiel;
         }
 
-        /// <summary>Summe der drei Posten: Belohnungen minus Strafen.</summary>
+        private static int NuHoPlatz(int tag, int stunde) =>
+            tag * NuHoBreite + stunde - NuHoAnalyse.ErsterNuHoSlot;
+
+        /// <summary>Summe der vier Posten: Belohnungen minus Strafen.</summary>
         public int Berechne(int[,] belegung)
         {
             if (!Aktiv) return 0;
             int wert = 0;
 
+            bool nuHoImZiel = _nuHoPlätze.Length > 0;
+            var nuHos = nuHoImZiel ? new int[_anzahlTage * NuHoBreite] : Array.Empty<int>();
+
             foreach (var t in _lehrerTage)
             {
-                if (!t.TagBelohnt && t.FolgeLimit == 0) continue;
+                if (!t.TagBelohnt && t.FolgeLimit == 0 && t.NuHoStunden.Length == 0) continue;
 
                 bool tagFrei = true, bandFrei = t.BandSlots.Length > 0;
                 int folge = 0;
+                long belegteStunden = 0;   // Bit n = Unterricht in Stunde n
                 foreach (int s in t.Slots)
                 {
                     bool belegt = false;
@@ -138,6 +173,7 @@ namespace Stundenplan_V2
 
                     if (!belegt) { folge = 0; continue; }
                     tagFrei = false;
+                    belegteStunden |= 1L << _slots[s].Stunde;
                     if (bandFrei && Array.IndexOf(t.BandSlots, s) >= 0) bandFrei = false;
 
                     // Der Solver zählt jedes Fenster aus Limit+1 belegten Stunden,
@@ -148,7 +184,13 @@ namespace Stundenplan_V2
 
                 // Ein Tag zählt höchstens einmal: als freier Tag oder als freies Band.
                 if (t.TagBelohnt && ((tagFrei && t.FreierTagZählt) || bandFrei)) wert += _gewichtFrei;
+
+                foreach (int h in t.NuHoStunden)
+                    if (NuHoAnalyse.IstNuHo(belegteStunden, h, t.StdFolge)) nuHos[NuHoPlatz(t.Tag, h)]++;
             }
+
+            foreach (int platz in _nuHoPlätze)
+                if (nuHos[platz] < _nuHoSoll) wert -= (_nuHoSoll - nuHos[platz]) * _strafeNuHo;
 
             foreach (var klasse in _doppelKlassen)
                 foreach (var anfänge in _doppelTage)

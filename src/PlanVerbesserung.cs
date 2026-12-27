@@ -148,9 +148,9 @@ namespace Stundenplan_V2
             // Ausgangsbelegung kopieren
             var belegung = KopiereBelegung(ausgangsBelegung, B, S);
 
-            // Gesamtqualität = Zielfunktion des Solvers (519): Belohnung freier Tage,
-            // Strafe Std.-Folge und „Doppel selber Tag“ stehen nicht in der
-            // angezeigten Qualität und kommen hier dazu.
+            // Gesamtqualität = Zielfunktion des Solvers (519, 540): Belohnung freier
+            // Tage, Strafe Std.-Folge, „Doppel selber Tag“ und fehlende NuHos stehen
+            // nicht in der angezeigten Qualität und kommen hier dazu.
             var zusatz = new SolverZielZusatz(blocks, slots, input);
             bool mitZusatz = optionen.Ziel == VerbesserungsZiel.Gesamt && zusatz.Aktiv;
             int Bewerte(int[,] plan) =>
@@ -164,8 +164,15 @@ namespace Stundenplan_V2
             log($"Ausgangsqualität: {ergebnis.AusgangsQualität}");
             log($"Algorithmus: {optionen.Algorithmus}, Ziel: {optionen.Ziel}");
             if (mitZusatz)
-                log("Gesamtqualität wie im Solver: mit freien Tagen, Std.-Folge und Fächer-Doppelstunden am selben Tag. " +
+                log("Gesamtqualität wie im Solver: mit freien Tagen, Std.-Folge, Fächer-Doppelstunden am selben Tag und NuHo-Strafe. " +
                     $"Ohne diese Posten (so rechnet die angezeigte Qualität): {ergebnis.AusgangsQualität - zusatz.Berechne(belegung)}.");
+
+            // Fehlende NuHos vor und nach dem Lauf, wenn sie zum Ziel gehören.
+            bool meldeNuHos = NuHoAnalyse.ImZiel(
+                input.NuHoSollwertProZeitslot, input.StrafeZuWenigNuHo, input.LehrerStammdaten);
+            int FehlendeNuHos(int[,] plan) => NuHoAnalyse.Berechne(plan, blocks, slots, input.LehrerStammdaten,
+                input.NuHoSollwertProZeitslot, input.StrafeZuWenigNuHo).FehlendeGesamt;
+            if (meldeNuHos) log($"Fehlende NuHos im Ausgangsplan: {FehlendeNuHos(belegung)}");
 
             // Fix-Slots ermitteln
             var fixSlots = new HashSet<(int b, int s)>();
@@ -236,8 +243,9 @@ namespace Stundenplan_V2
             log($"Endqualität: {ergebnis.EndQualität} " +
                 $"(Verbesserung: {ergebnis.Verbesserung:+0;-0;0})");
             if (mitZusatz)
-                log($"  ohne freie Tage, Std.-Folge und Fächer-Doppelstunden am selben Tag: " +
+                log($"  ohne freie Tage, Std.-Folge, Fächer-Doppelstunden am selben Tag und NuHo-Strafe: " +
                     $"{ergebnis.EndQualität - zusatz.Berechne(ergebnis.BesteBelegung)}");
+            if (meldeNuHos) log($"Fehlende NuHos im Endplan: {FehlendeNuHos(ergebnis.BesteBelegung)}");
             log($"Iterationen: {ergebnis.Iterationen}, " +
                 $"Akzeptierte Verbesserungen: {ergebnis.AkzeptierteVerbesserungen}");
 

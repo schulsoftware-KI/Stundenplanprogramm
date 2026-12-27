@@ -656,6 +656,9 @@ namespace Stundenplan_V2
             {
                 CpSolverStatus.Optimal =>
                     "Optimum bewiesen, Suche abgeschlossen — mehr Zeit würde nichts ändern",
+                // Auch ein Abbruch durch den Nutzer endet mit Feasible bzw. Unknown.
+                CpSolverStatus.Feasible when AbbruchAngefordert =>
+                    "abgebrochen, Optimum NICHT bewiesen — mehr Zeit kann die Qualität verbessern",
                 CpSolverStatus.Feasible =>
                     "Zeitlimit erreicht, Optimum NICHT bewiesen — mehr Zeit kann die Qualität verbessern",
                 CpSolverStatus.Infeasible when istFolgelösung =>
@@ -663,6 +666,8 @@ namespace Stundenplan_V2
                     "Mindestabstand — 'Mindestabstand Lösungen' in PM senken",
                 CpSolverStatus.Infeasible =>
                     "bewiesen unlösbar",
+                _ when AbbruchAngefordert =>
+                    "abgebrochen, bevor eine Lösung gefunden wurde",
                 _ =>
                     "Zeitlimit erreicht, ohne eine Lösung zu finden — Zeitlimit erhöhen"
             };

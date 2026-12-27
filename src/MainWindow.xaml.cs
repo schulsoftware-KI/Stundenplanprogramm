@@ -4044,7 +4044,7 @@ namespace Stundenplan_V2
                 return;
             }
 
-            Log($"Button 11: Minimale Änderungen basierend auf '{dialog.GewählterAusgangsLabel}' " +
+            Log($"Button 15: Minimale Änderungen basierend auf '{dialog.GewählterAusgangsLabel}' " +
                 $"(Stabilitätsgewicht {dialog.StabilitaetsGewicht}, " +
                 $"Zeitlimit {dialog.ZeitlimitSekunden}s, " +
                 $"{dialog.AnzahlLoesungen} Lösung(en)" +
@@ -4260,7 +4260,7 @@ namespace Stundenplan_V2
                     catch (Exception ex) { Log($"Abweichungsliste-Fehler: {ex.Message}"); }
                 }
 
-                Log($"Button 11 abgeschlossen: {ergebnisse.Count} Lösung(en) gefunden → " +
+                Log($"Button 15 abgeschlossen: {ergebnisse.Count} Lösung(en) gefunden → " +
                     string.Join(", ", ergebnisse.Select(s => $"[{s.label}] Q={s.quality}")));
 
                 // Teilplan: offene (nicht verplante) Unterrichte je Lösung melden.
@@ -4284,8 +4284,8 @@ namespace Stundenplan_V2
             catch (Exception ex)
             {
                 statusFenster.Close();
-                MessageBox.Show("Fehler bei Button 11:\n" + ex.Message);
-                Log($"Button 11 Fehler: {ex.Message}");
+                MessageBox.Show("Fehler bei Button 15:\n" + ex.Message);
+                Log($"Button 15 Fehler: {ex.Message}");
             }
         }
 

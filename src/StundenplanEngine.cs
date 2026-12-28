@@ -219,6 +219,29 @@ namespace Stundenplan_V2
         private static bool AbbruchAngefordert => _laufAbbruch.IsCancellationRequested;
 
         /// <summary>
+        /// Rückfrage „Mehr Laufzeit?“, wenn ein Auslass-Test der Ursachensuche im
+        /// Zeitlimit unentschieden endet (551–554). Parameter: Name des Tests und
+        /// gerechnete Sekunden. Rückgabe: neues Zeitlimit (0 = Test überspringen)
+        /// und ob bei weiteren Tests nicht mehr gefragt werden soll.
+        ///
+        /// Statisch aus demselben Grund wie _laufAbbruch: Die Auslass-Tests liegen
+        /// tief in der Diagnose, und pro Prozess ist immer nur EIN Lauf aktiv. Das
+        /// Hauptfenster setzt die Rückfrage vor dem Lauf und löscht sie danach.
+        /// null = keine Rückfrage (Verhalten wie früher).
+        /// </summary>
+        public static Func<string, int, (int sekunden, bool nichtMehrFragen)>? MehrZeitRückfrage { get; set; }
+
+        // Darf im laufenden Lauf nach mehr Zeit gefragt werden? Nur in Läufen, die
+        // auch vor der Ursachensuche fragen: Die Phasenläufe der gekoppelten
+        // Vorplanung laufen bewusst ohne Rückfragen. Wird zu Beginn jedes Laufs
+        // gesetzt und mit „Alle weiteren ohne Rückfrage“ ausgeschaltet.
+        private static bool _mehrZeitFragen = false;
+
+        // Kleinstes und größtes Zeitlimit je Auslass-Test in der Rückfrage.
+        public const int MehrZeitMinSekunden = 10;
+        public const int MehrZeitMaxSekunden = 3600;
+
+        /// <summary>
         /// Hängt einen CpSolver an das Abbruch-Token: bei Cancel wird sofort
         /// StopSearch() gerufen, unabhängig davon, ob CP-SAT gerade einen
         /// Lösungs-Callback feuert. Der zurückgegebene Registrierungs-Handle
@@ -2912,6 +2935,49 @@ namespace Stundenplan_V2
                 return true;
             }
 
+            // Ergebniszeile eines Einzeltests je Lehrkraft (556). Nur ins Log, nicht
+            // in die Meldung „Keine Lösung gefunden“: Es können über 100 Zeilen sein.
+            void EinzelErgebnis(string wer, CpSolverStatus st, int limit, List<string> offen)
+            {
+                if (IstOK(st))
+                    log?.Invoke($"  [Diagnose]    → {wer}: erfüllbar (nach {letzteDauer:F1}s).");
+                else if (IstBewiesenSchuldig(st))
+                    log?.Invoke($"  [Diagnose]    → {wer}: schon allein nicht erfüllbar (nach {letzteDauer:F1}s).");
+                else if (AbbruchAngefordert)
+                    log?.Invoke($"  [Diagnose]    → {wer}: abgebrochen.");
+                else
+                {
+                    offen.Add(wer);
+                    log?.Invoke($"  [Diagnose]    → {wer}: unentschieden nach {letzteDauer:F1}s (Limit {limit}s).");
+                }
+            }
+
+            // Zusammenfassung der Einzeltests je Lehrkraft (556). Ein Zeitlimit oder
+            // ein Abbruch ist kein Beweis, dass eine Lehrkraft nicht die Ursache ist:
+            // 'wennAlleErfüllbar' erscheint nur, wenn jeder Test entschieden ist.
+            void EinzelZusammenfassung(string titel, List<string> schuldige, List<string> offen,
+                int limit, string wennAlleErfüllbar)
+            {
+                if (schuldige.Count > 0)
+                {
+                    DiagLog(log, $"  [Diagnose]    {titel}:");
+                    foreach (var z in schuldige)
+                        DiagLog(log, "  [Diagnose]      • " + z);
+                }
+                else if (AbbruchAngefordert)
+                    DiagLog(log, "  [Diagnose]    Bis zum Abbruch keine Lehrkraft gefunden, die für sich allein unerfüllbar ist.");
+                else if (offen.Count > 0)
+                    DiagLog(log, "  [Diagnose]    Keine Lehrkraft gefunden, die nachweislich für sich allein unerfüllbar ist.");
+                else
+                    DiagLog(log, "  [Diagnose]    " + wennAlleErfüllbar);
+
+                if (offen.Count > 0)
+                    DiagLog(log, $"  [Diagnose]    Unentschieden (Limit {limit}s, könnten trotzdem Ursache sein): " +
+                                 string.Join(", ", offen));
+                if (AbbruchAngefordert)
+                    DiagLog(log, "  [Diagnose]    Einzeltests abgebrochen – nicht alle Lehrkräfte geprüft.");
+            }
+
             // Für die Stufe 6 nur Lehrer einbeziehen, deren StD-Regeln im echten
             // Solver auch HART erzwungen werden. Wer dort nur über die Strafe
             // läuft, gehört nicht ins Diagnose-Modell — sonst False-Positives,
@@ -3010,6 +3076,10 @@ namespace Stundenplan_V2
             // für jede Familie bereits einen Schalter.
             // ============================================================
 
+            // Zeitlimit des laufenden Auslass-Tests. Normal tVoll, nach der
+            // Rückfrage „Mehr Laufzeit?“ für diesen einen Test höher (552).
+            int tAuslass = tVoll;
+
             CpSolverStatus VollesModell(
                 bool mitKlassenSperren = true,
                 bool mitRäume = true,
@@ -3045,7 +3115,7 @@ namespace Stundenplan_V2
                     spätGrenzeFolgetag: spätGrenzeFolgetag,
                     frühGrenzeFolgetag: frühGrenzeFolgetag,
                     schwelleStdTagVortag: schwelleStdTagVortag,
-                    timeoutSekunden: tVoll);
+                    timeoutSekunden: tAuslass);
 
             // Kandidat für den Auslass-Test. 'Rang' sortiert die Ausgabe nach
             // Aufwand für den Anwender: ein einzelner Schalter in Tabelle PM
@@ -3113,6 +3183,31 @@ namespace Stundenplan_V2
                 "fest verdrahtete Regel",
                 () => VollesModell(mitKeine3InFolge: false)));
 
+            // Fragt nach mehr Zeit für einen unentschiedenen Auslass-Test.
+            // Rückgabe: neues Zeitlimit in Sekunden, 0 = Test bleibt unentschieden.
+            int FrageMehrZeit(string test, int bisherSekunden)
+            {
+                var frage = MehrZeitRückfrage;
+                if (!_mehrZeitFragen || frage == null || AbbruchAngefordert) return 0;
+                try
+                {
+                    var (sekunden, nichtMehrFragen) = frage(test, bisherSekunden);
+                    if (nichtMehrFragen)
+                    {
+                        _mehrZeitFragen = false;
+                        DiagLog(log, "  [Diagnose]    Weitere Auslass-Tests ohne Rückfrage.");
+                    }
+                    return sekunden <= 0
+                        ? 0
+                        : Math.Clamp(sekunden, MehrZeitMinSekunden, MehrZeitMaxSekunden);
+                }
+                catch (Exception ex)
+                {
+                    DiagLog(log, $"  [Diagnose]    Rückfrage nach mehr Laufzeit fehlgeschlagen: {ex.Message}");
+                    return 0;
+                }
+            }
+
             // Wird nach der ersten bewiesen infeasiblen Stufe aufgerufen.
             void MeldeStellhebel(string kippstufe)
             {
@@ -3126,10 +3221,13 @@ namespace Stundenplan_V2
                 DiagLog(log, $"  [Diagnose] Auslass-Test: '{kippstufe}' ist die erste Stufe, die kippt — " +
                              "das heißt aber NICHT, dass sie allein schuld ist.");
                 DiagLog(log, $"  [Diagnose] Rechne das vollständige Modell {stellhebel.Count}× mit je einer " +
-                             $"abgeschalteten Einstellung (je max. {tVoll}s)...");
+                             $"abgeschalteten Einstellung (je max. {tVoll}s" +
+                             (_mehrZeitFragen && MehrZeitRückfrage != null
+                                 ? ", mehr Zeit auf Rückfrage"
+                                 : "") + ")...");
 
                 var wirksam = new List<(int Rang, string Name, string Wo)>();
-                var unklar = new List<string>();
+                var unklar = new List<(string Name, int Sekunden)>();
 
                 int i = 0;
                 foreach (var h in stellhebel.OrderBy(h => h.Rang))
@@ -3141,7 +3239,32 @@ namespace Stundenplan_V2
                     }
 
                     i++;
-                    var st = Schritt($"Auslass-Test {i} von {stellhebel.Count}: ohne {h.Name}", tVoll, h.Test);
+                    int tTest = tVoll;
+                    var st = Schritt($"Auslass-Test {i} von {stellhebel.Count}: ohne {h.Name}", tTest, h.Test);
+
+                    // Im Zeitlimit unentschieden: auf Wunsch denselben Test mit mehr
+                    // Zeit von vorn rechnen, bis er entschieden ist oder der Nutzer
+                    // ihn überspringt (551, 552).
+                    while (st == CpSolverStatus.Unknown && !AbbruchAngefordert)
+                    {
+                        int mehr = FrageMehrZeit(
+                            $"Auslass-Test {i} von {stellhebel.Count}: ohne {h.Name}", tTest);
+                        if (mehr <= 0) break;
+
+                        DiagLog(log, $"  [Diagnose]    unentschieden nach {letzteDauer:F1}s — " +
+                                     $"neuer Versuch mit max. {mehr}s.");
+                        tTest = mehr;
+                        tAuslass = mehr;
+                        try
+                        {
+                            st = Schritt($"Auslass-Test {i} von {stellhebel.Count} (erneut): ohne {h.Name}",
+                                tTest, h.Test);
+                        }
+                        finally
+                        {
+                            tAuslass = tVoll;   // gilt nur für diesen Test
+                        }
+                    }
 
                     if (IstOK(st))
                     {
@@ -3150,7 +3273,7 @@ namespace Stundenplan_V2
                     }
                     else if (!IstBewiesenSchuldig(st))
                     {
-                        unklar.Add(h.Name);
+                        unklar.Add((h.Name, tTest));
                         DiagLog(log, $"  [Diagnose]    → ohne '{h.Name}': unentschieden nach {letzteDauer:F1}s.");
                     }
                     else
@@ -3170,6 +3293,13 @@ namespace Stundenplan_V2
                         DiagLog(log, "  [Diagnose]    Es genügt EINE davon; die oberste ist in der Regel " +
                                      "die mit dem geringsten Pflegeaufwand.");
                 }
+                else if (unklar.Count > 0)
+                {
+                    // Ein Zeitlimit beweist nichts: Die unentschiedenen Einstellungen
+                    // könnten jede für sich genügen (555).
+                    DiagLog(log, "  [Diagnose] ? Keine einzelne Einstellung gefunden, die genügt — " +
+                                 "aber nicht alle Tests sind entschieden.");
+                }
                 else
                 {
                     DiagLog(log, "  [Diagnose] ✘ Keine einzelne Einstellung genügt — es blockiert das " +
@@ -3177,8 +3307,10 @@ namespace Stundenplan_V2
                 }
 
                 if (unklar.Count > 0)
-                    DiagLog(log, $"  [Diagnose]    Unentschieden nach {tVoll}s (könnte zusätzlich helfen): " +
-                                 string.Join(", ", unklar));
+                    DiagLog(log, (wirksam.Count > 0
+                                     ? "  [Diagnose]    Unentschieden (könnte zusätzlich helfen): "
+                                     : "  [Diagnose]    Unentschieden (könnte allein genügen): ") +
+                                 string.Join(", ", unklar.Select(u => $"{u.Name} (Limit {u.Sekunden}s)")));
 
                 DiagLog(log, "  [Diagnose] ──────────────────────────────────────────────");
             }
@@ -3422,6 +3554,7 @@ namespace Stundenplan_V2
                 if (extraFreieTageHart != null)
                 {
                     var schuldigeFt = new List<string>();
+                    var offen = new List<string>();
                     int ftNr = 0;
                     foreach (var kv in extraFreieTageHart)
                     {
@@ -3438,19 +3571,12 @@ namespace Stundenplan_V2
                             timeoutSekunden: tStufe));
                         if (sx == CpSolverStatus.Infeasible)
                             schuldigeFt.Add($"{kv.Key} ({kv.Value} freie(r) Tag(e))");
+                        EinzelErgebnis(kv.Key, sx, tStufe, offen);
                     }
 
-                    if (schuldigeFt.Count > 0)
-                    {
-                        DiagLog(log, "  [Diagnose]    Schon allein nicht erfüllbar (freie Tage):");
-                        foreach (var z in schuldigeFt)
-                            DiagLog(log, "  [Diagnose]      • " + z);
-                    }
-                    else
-                    {
-                        DiagLog(log, "  [Diagnose]    Kein Lehrer ist für sich allein unerfüllbar — erst die " +
-                                      "Kombination mehrerer freier Tage blockiert.");
-                    }
+                    EinzelZusammenfassung("Schon allein nicht erfüllbar (freie Tage)", schuldigeFt, offen, tStufe,
+                        "Kein Lehrer ist für sich allein unerfüllbar — erst die " +
+                        "Kombination mehrerer freier Tage blockiert.");
                 }
 
                 MeldeStellhebel("FreeDay-Constraint");
@@ -3480,6 +3606,7 @@ namespace Stundenplan_V2
                     // Schuldigen suchen: jeden betroffenen Lehrer EINZELN testen.
                     // Nur Lehrer mit Flag kommen in Frage, das sind wenige Solves.
                     var schuldige = new List<string>();
+                    var offen = new List<string>();
                     int lehrerNr = 0;
                     foreach (var kv in stdRegelnHart)
                     {
@@ -3495,22 +3622,15 @@ namespace Stundenplan_V2
                             mitFachProKlasseProTag: true,
                             stdRegelnHart: einzeln,
                             timeoutSekunden: tVoll));
-                        // Timeout liefert 'Unknown' -> konservativ NICHT als Ursache melden.
+                        // Timeout liefert 'Unknown' -> nicht als Ursache melden, aber als unentschieden.
                         if (sx == CpSolverStatus.Infeasible)
                             schuldige.Add(BeschreibeHarteRegeln(kv.Value));
+                        EinzelErgebnis(kv.Key, sx, tVoll, offen);
                     }
 
-                    if (schuldige.Count > 0)
-                    {
-                        DiagLog(log, "  [Diagnose]    Schon allein nicht erfüllbar:");
-                        foreach (var z in schuldige)
-                            DiagLog(log, "  [Diagnose]      • " + z);
-                    }
-                    else
-                    {
-                        DiagLog(log, "  [Diagnose]    Kein Lehrer ist für sich allein unerfüllbar — erst die " +
-                                      "Kombination mehrerer harter Regeln blockiert.");
-                    }
+                    EinzelZusammenfassung("Schon allein nicht erfüllbar", schuldige, offen, tVoll,
+                        "Kein Lehrer ist für sich allein unerfüllbar — erst die " +
+                        "Kombination mehrerer harter Regeln blockiert.");
                     DiagLog(log, "  [Diagnose]    Prüfen: Spalten 'Hohlmax Woche hart' bis 'DreifachHohl hart' im Sheet StD.");
                     MeldeStellhebel("Harte StD-Regeln");
                     return;
@@ -3538,6 +3658,7 @@ namespace Stundenplan_V2
 
                     // Schuldigen suchen: jeden gesperrten Lehrer EINZELN testen.
                     var schuldige = new List<string>();
+                    var offen = new List<string>();
                     int lehrerNr = 0;
                     foreach (var lehrer in verbotBadUnitsLehrer)
                     {
@@ -3556,19 +3677,12 @@ namespace Stundenplan_V2
                             timeoutSekunden: tVoll));
                         if (sx == CpSolverStatus.Infeasible)
                             schuldige.Add(lehrer);
+                        EinzelErgebnis(lehrer, sx, tVoll, offen);
                     }
 
-                    if (schuldige.Count > 0)
-                    {
-                        DiagLog(log, "  [Diagnose]    Schon allein nicht erfüllbar (Verbot Bad units):");
-                        foreach (var z in schuldige)
-                            DiagLog(log, "  [Diagnose]      • " + z);
-                    }
-                    else
-                    {
-                        DiagLog(log, "  [Diagnose]    Kein gesperrter Lehrer ist für sich allein unerfüllbar — " +
-                                      "erst die Kombination mit anderen Vorgaben blockiert.");
-                    }
+                    EinzelZusammenfassung("Schon allein nicht erfüllbar (Verbot Bad units)", schuldige, offen, tVoll,
+                        "Kein gesperrter Lehrer ist für sich allein unerfüllbar — " +
+                        "erst die Kombination mit anderen Vorgaben blockiert.");
                     DiagLog(log, "  [Diagnose]    Prüfen: Spalte 'Verbot Bad units' im Sheet StD.");
                     MeldeStellhebel("Verbot Bad units");
                     return;
@@ -3597,6 +3711,7 @@ namespace Stundenplan_V2
 
                     // Schuldigen suchen: jeden gesperrten Lehrer EINZELN testen.
                     var schuldige = new List<string>();
+                    var offen = new List<string>();
                     int lehrerNr = 0;
                     foreach (var kv in extraFreieStundenHart)
                     {
@@ -3623,19 +3738,12 @@ namespace Stundenplan_V2
                             timeoutSekunden: tVoll));
                         if (sx == CpSolverStatus.Infeasible)
                             schuldige.Add($"{kv.Key} (Band {bandTxt}, {kv.Value} Tag(e))");
+                        EinzelErgebnis(kv.Key, sx, tVoll, offen);
                     }
 
-                    if (schuldige.Count > 0)
-                    {
-                        DiagLog(log, "  [Diagnose]    Schon allein nicht erfüllbar (freies Band):");
-                        foreach (var z in schuldige)
-                            DiagLog(log, "  [Diagnose]      • " + z);
-                    }
-                    else
-                    {
-                        DiagLog(log, "  [Diagnose]    Kein Lehrer ist für sich allein unerfüllbar — erst die " +
-                                      "Kombination mit anderen Vorgaben blockiert.");
-                    }
+                    EinzelZusammenfassung("Schon allein nicht erfüllbar (freies Band)", schuldige, offen, tVoll,
+                        "Kein Lehrer ist für sich allein unerfüllbar — erst die " +
+                        "Kombination mit anderen Vorgaben blockiert.");
                     DiagLog(log, "  [Diagnose]    Prüfen: Spalten 'Freie Stunden' / 'Tage freie Stunden' / " +
                                  "'Gewicht freie Stunden' im Sheet StD.");
                     MeldeStellhebel("Harte freie Stunden (Band)");
@@ -3670,6 +3778,7 @@ namespace Stundenplan_V2
                                  "Folgetag' (-3) ist für mind. einen Lehrer nicht erfüllbar.");
 
                     var schuldige = new List<string>();
+                    var offen = new List<string>();
                     int lehrerNr = 0;
                     foreach (var lehrer in spätFrühHart)
                     {
@@ -3694,19 +3803,12 @@ namespace Stundenplan_V2
                             timeoutSekunden: tVoll));
                         if (sx == CpSolverStatus.Infeasible)
                             schuldige.Add(lehrer);
+                        EinzelErgebnis(lehrer, sx, tVoll, offen);
                     }
 
-                    if (schuldige.Count > 0)
-                    {
-                        DiagLog(log, "  [Diagnose]    Schon allein nicht erfüllbar (Spät-Früh, -3):");
-                        foreach (var z in schuldige)
-                            DiagLog(log, "  [Diagnose]      • " + z);
-                    }
-                    else
-                    {
-                        DiagLog(log, "  [Diagnose]    Kein Lehrer ist für sich allein unerfüllbar — erst die " +
-                                     "Kombination mit anderen Vorgaben blockiert.");
-                    }
+                    EinzelZusammenfassung("Schon allein nicht erfüllbar (Spät-Früh, -3)", schuldige, offen, tVoll,
+                        "Kein Lehrer ist für sich allein unerfüllbar — erst die " +
+                        "Kombination mit anderen Vorgaben blockiert.");
                     DiagLog(log, "  [Diagnose]    Prüfen: Spalte 'Gewicht Spät-Früh' (-3) im Sheet StD sowie " +
                                  "'Spätgrenze/Frühgrenze/Schwelle Std./Tag Vortag' in Tabelle PM.");
                     MeldeStellhebel("Harte Spät-Früh-Regel");
@@ -3890,6 +3992,9 @@ namespace Stundenplan_V2
             // bleibt es nach einer Ausnahme stehen, ist das folgenlos, weil
             // der nächste Lauf es hier ohnehin überschreibt.
             _laufAbbruch = abbruch;
+
+            // Rückfrage „Mehr Laufzeit?“ nur in Läufen mit Rückfragen (siehe dort).
+            _mehrZeitFragen = darfDiagnose != null;
 
             // Ein "Block-Umzug" ändert i.d.R. 2 Zellen (alter Slot 0, neuer Slot 1),
             // daher Umrechnung Blöcke -> Bits für die Hamming-Abstands-Constraints.
@@ -10725,6 +10830,9 @@ namespace Stundenplan_V2
             // trotzdem zurücksetzen, damit ein zuvor abgebrochener Planen()-Lauf
             // die Diagnose-Hilfsmethoden hier nicht sofort aussteigen lässt.
             _laufAbbruch = System.Threading.CancellationToken.None;
+
+            // Rückfrage „Mehr Laufzeit?“ wie in Planen().
+            _mehrZeitFragen = darfDiagnose != null;
 
             int B = blocks.Count;
             int S = slots.Count;

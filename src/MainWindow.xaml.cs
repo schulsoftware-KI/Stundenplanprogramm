@@ -1162,6 +1162,34 @@ namespace Stundenplan_V2
                 }
             });
 
+            // Rückfrage „Mehr Laufzeit?“, wenn ein Auslass-Test der Ursachensuche im
+            // Zeitlimit unentschieden endet (551–554). Gleiche Fensterlogik wie oben.
+            StundenplanEngine.MehrZeitRückfrage = (test, bisher) => Dispatcher.Invoke(() =>
+            {
+                bool warTopmost = fenster.Topmost;
+                try
+                {
+                    fenster.Topmost = false;
+                    fenster.Activate();
+                    fenster.Title = "Rückfrage – bitte antworten";
+                    fenster.SetzeHinweis(
+                        "Rückfrage offen: Soll der Auslass-Test mehr Laufzeit bekommen? "
+                        + "Solange die Antwort aussteht, rechnet die Engine nicht weiter. "
+                        + "Falls das Fragefenster nicht zu sehen ist: über die Taskleiste nach vorn holen.");
+                    return MehrZeitDialog.Frage(fenster, test, bisher, abbrechbar: true);
+                }
+                finally
+                {
+                    try
+                    {
+                        fenster.Topmost = warTopmost;
+                        fenster.Title = "Engine sucht …";
+                        fenster.SetzeHinweis("");
+                    }
+                    catch { }
+                }
+            });
+
             string debug = "";
             List<(int quality, int badUnits, int[,] belegung, string label, List<UnterrichtsBlock> blocks)> solutions = null;
 
@@ -1217,6 +1245,7 @@ namespace Stundenplan_V2
             }
             finally
             {
+                StundenplanEngine.MehrZeitRückfrage = null;
                 fenster.Close();
                 cts.Dispose();
 
@@ -4109,6 +4138,17 @@ namespace Stundenplan_V2
                     return suchen;
                 };
 
+                // Rückfrage „Mehr Laufzeit?“ bei unentschiedenen Auslass-Tests (wie
+                // bei Knopf 10). Nach der Antwort das Statusfenster neu zeichnen,
+                // weil der UI-Thread danach wieder rechnet.
+                StundenplanEngine.MehrZeitRückfrage = (test, bisher) =>
+                {
+                    var antwort = MehrZeitDialog.Frage(statusFenster, test, bisher, abbrechbar: false);
+                    System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(
+                        System.Windows.Threading.DispatcherPriority.Render, new Action(() => { }));
+                    return antwort;
+                };
+
                 // Tauschlösung als Ausgangsplan? Button 11 rechnet mit den Lehrern
                 // aus der UV (input.Blocks), nicht mit den getauschten Lehrern der
                 // Lösung. Der Startplan passt dann meist nicht zu den harten Regeln
@@ -4172,6 +4212,7 @@ namespace Stundenplan_V2
                     nuHoSollwert: input.NuHoSollwertProZeitslot,
                     strafeNuHo: input.StrafeZuWenigNuHo);
 
+                StundenplanEngine.MehrZeitRückfrage = null;
                 statusFenster.Close();
 
                 if (ergebnisse.Count == 0)
@@ -4283,6 +4324,7 @@ namespace Stundenplan_V2
             }
             catch (Exception ex)
             {
+                StundenplanEngine.MehrZeitRückfrage = null;
                 statusFenster.Close();
                 MessageBox.Show("Fehler bei Button 15:\n" + ex.Message);
                 Log($"Button 15 Fehler: {ex.Message}");

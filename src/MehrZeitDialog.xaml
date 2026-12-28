@@ -1,0 +1,34 @@
+<Window x:Class="Stundenplan_V2.MehrZeitDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Ursachensuche – mehr Laufzeit?"
+        Width="520" SizeToContent="Height"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize" ShowInTaskbar="True">
+
+    <StackPanel Margin="15">
+        <TextBlock x:Name="LblTest" TextWrapping="Wrap" FontWeight="Bold" FontSize="14"/>
+        <TextBlock x:Name="LblStand" TextWrapping="Wrap" Margin="0,8,0,0"/>
+
+        <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+            <TextBlock Text="Neue Laufzeit für diesen Test (Sek.):" VerticalAlignment="Center"/>
+            <TextBox x:Name="TxtSekunden" Width="70" Margin="8,0,0,0"
+                     VerticalContentAlignment="Center" TextAlignment="Center"/>
+            <TextBlock x:Name="LblBereich" Margin="8,0,0,0" VerticalAlignment="Center"
+                       FontSize="12" Foreground="#555"/>
+        </StackPanel>
+        <TextBlock x:Name="LblFehler" TextWrapping="Wrap" Margin="0,6,0,0"
+                   Foreground="#C62828" Visibility="Collapsed"/>
+
+        <TextBlock x:Name="LblHinweis" TextWrapping="Wrap" Margin="0,10,0,0"
+                   FontSize="12" Foreground="#555"/>
+
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,15,0,0">
+            <Button Content="Weiterrechnen" Padding="12,6" IsDefault="True"
+                    Click="BtnWeiterrechnen_Click"/>
+            <Button Content="Überspringen" Padding="12,6" Margin="8,0,0,0" IsCancel="True"/>
+            <Button Content="Alle weiteren ohne Rückfrage" Padding="12,6" Margin="8,0,0,0"
+                    Click="BtnOhneRueckfrage_Click"/>
+        </StackPanel>
+    </StackPanel>
+</Window>

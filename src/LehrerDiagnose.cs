@@ -249,9 +249,12 @@ namespace Stundenplan_V2
                     diag.MaxStdFolge = Math.Max(diag.MaxStdFolge, maxFolge);
                 }
 
-                // Strafe berechnen
+                // Strafe berechnen. Hohlstunden kosten nur ueber dem Wochen-
+                // Freibetrag (StD: HohlStdMax, kein Limit -> 0) – wie in
+                // PlanBewertung und im Solver.
+                int hohlÜberschuss = Math.Max(0, diag.HohlstundenGesamt - (sd?.HohlStdMax ?? 0));
                 diag.StrafeGesamt =
-                    diag.HohlstundenGesamt  * strafeHohl +
+                    hohlÜberschuss          * strafeHohl +
                     diag.DoppelHohlstunden  * strafeDoppelHohl +
                     diag.DreifachHohlstunden * strafeDreifachHohl +
                     (diag.StdFolgeÜberschritten ? strafeStdFolge : 0);

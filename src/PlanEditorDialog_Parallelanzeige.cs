@@ -473,9 +473,11 @@ namespace Stundenplan_V2
 
             SetStatus("UNr " + _blocks[blockIdx].UNr + " entplant (" + slots.Count + " Stunde(n)).", false);
 
+            // Erst prüfen, dann zeichnen – sonst zeigen die Kacheln noch die Warnungen
+            // (gelb, „!“) des Plans vor dem Entplanen.
+            PruefeUndZeigeWarnungen();
             ZeichneBeideGrids();
             ZeichneParkbereich();
-            PruefeUndZeigeWarnungen();
         }
     }
 }

@@ -109,6 +109,7 @@ namespace Stundenplan_V2
             public HashSet<string> LehrerFreieStundenMinus2 = new();
             public HashSet<string> LehrerFreieStundenMinus3 = new();
             public bool VerbotMinus2 = false;
+            public bool VerbotSpäteDoppel = false;   // PM „Verbot später Doppelstunden“
             public bool MeldeMinus2 = false;
             // Klassengruppen (Untis-Konzept). Leer = kein Feature.
             public KlassenGruppen KlassenGruppen = KlassenGruppen.Leer;
@@ -250,6 +251,7 @@ namespace Stundenplan_V2
             _bewParam = bewParam ?? new BewertungsParameter();
             _ignorierteUnterrichte = ignorierteUnterrichte ?? new List<IgnorierterUnterricht>();
             _excelPfad = excelPfad;
+            RichteRegelMenueEin();   // Klappmenü „Regeln“ (PlanEditorDialog_Regeln.cs)
 
             // Schluessel fuer die beiden reinen Ansichts-Plaene (Fachgruppen-
             // und Faecherplan). Beide teilen sich denselben Zell-/Badge-/Popup-
@@ -360,6 +362,7 @@ namespace Stundenplan_V2
             ChkRaeume.IsChecked              = cfg.RaeumeZeigen;
             _raumStartAuswahl                = cfg.Raum;
             TglHinweise.IsChecked            = cfg.HinweiseZeigen;
+            SetzeRegelauswahl(cfg.RegelnAus, cfg.StdWeich);
 
             _parkKontextLehrer = cfg.ParkkontextLehrer;
 
@@ -538,6 +541,8 @@ namespace Stundenplan_V2
                     RaeumeZeigen       = ChkRaeume.IsChecked == true,
                     Raumplan           = ChkRaumPlan.IsChecked == true,
                     HinweiseZeigen     = TglHinweise.IsChecked == true,
+                    RegelnAus          = _regeln.Where(r => _regelnAus.Contains(r.Key)).Select(r => r.Key).ToList(),
+                    StdWeich           = _stdWeich,
                     Raum               = CboRaum.SelectedItem as string ?? _raumStartAuswahl ?? "",
                     ParkkontextLehrer  = _parkKontextLehrer,
                     DiagFilter         = _diagFilterKriterien != null ? new List<int>(_diagFilterKriterien) : new List<int>(),
@@ -625,7 +630,7 @@ namespace Stundenplan_V2
             // festhalten. Ohne das bleibt _aktuelleVerletzungen bis zur ersten
             // Aenderung leer, und alles, was diesen Stand als Vergleichsbasis
             // nimmt (gelbe Drag-Warnung in FindeNeueWeicheVerletzung, Filter
-            // ueber ErmittleVergleichsbasis), haelt bereits vorhandene
+            // der Vorschlagslisten), haelt bereits vorhandene
             // Verletzungen faelschlich fuer neu.
             // BEWUSST vor dem Zeichnen: nur so werden bereits im geladenen Plan
             // enthaltene harte Kollisionen (Lehrer-/Klassen-Konflikt) schon beim
@@ -3278,7 +3283,9 @@ namespace Stundenplan_V2
             // Oben rechts: Raum-Abzeichen (R2, PlanEditorDialog_Raeume.cs) und das kleine
             // blaue "F" für Stunden im Fix-UNr-Plan (nur im Plan-Editor-Grid sichtbar).
             var raumAbzeichen = raeume ? BaueRaumAbzeichen(blockIdx, slotIdx, raumAuswahl, lehrerAnsicht) : null;
-            FrameworkElement inhalt = BaueTeilInhaltMitEcke(tb, istFixiert, raumAbzeichen);
+            // Das „!“ zeigt einen Regelverstoß auch dort, wo Rot (späte päd. Einheit) das
+            // Gelb verdeckt.
+            FrameworkElement inhalt = BaueTeilInhaltMitEcke(tb, istFixiert, raumAbzeichen, konflikt || warnung);
 
             // Zweizonig: Textflaeche als eigene Border (Fachfarbe) INNERHALB der
             // Teilbereich-Border, deren Padding als Klassenfarbe stehen bleibt.
@@ -3448,6 +3455,8 @@ namespace Stundenplan_V2
                 SetStatus("Fehler bei Fixierung: " + ex.Message, true);
                 return;
             }
+            // Die Verbote später Doppelstunden und Einheiten nehmen fixierte Stunden aus.
+            PruefeUndZeigeWarnungen();
             ZeichneBeideGrids();
             AktualisiereUvFenster();
         }
@@ -3541,8 +3550,8 @@ namespace Stundenplan_V2
             _letzterDragOverSlot = -2;
             // Eine ausstehende Kollisions-Option gilt immer nur fuer den letzten
             // Zug — bei neuem Drag/Reset/nach Ausfuehren eines Vorschlags verfaellt sie.
-            _kollisionProbe = null;
-            _kollisionInfo = null;
+            // Samt rotem Kasten: sonst bliebe er stehen, ein Klick bewirkte aber nichts.
+            LoescheKollisionsOption();
             if (PnlTausch != null) PnlTausch.Children.Clear();
             LeereLehrerVergleich();
             LeereKlassenVergleich();
@@ -3571,7 +3580,7 @@ namespace Stundenplan_V2
             ZeichneTauschliste(null);
         }
 
-        // Checkbox "ohne Tagesregel-/Freie-Tage-Verletzungen": beide Vorschlags-
+        // Checkbox "ohne neue Regelverstöße": beide Vorschlags-
         // listen fuer die zuletzt getroffene Auswahl neu berechnen. Der Filter
         // greift schon in den Such-Methoden, damit auch die Anzahl im Kopf der
         // jeweiligen Liste stimmt.
@@ -3945,6 +3954,9 @@ namespace Stundenplan_V2
 
             _belegung = (int[,])kette.ProbeBelegung.Clone();
             LeereTauschvorschlaege();
+            // Die rechte Liste gehoert noch zum Plan VOR dem Tausch: Ein Doppelklick
+            // darauf setzte den alten Stand wieder ein und machte den Tausch rueckgaengig.
+            LeereVerschiebungen();
             SetStatus("Tausch ausgefuehrt (" + kette.Glieder.Count + " Beteiligte).", false);
 
             // Verletzungen zum neuen _belegung VOR jedem Neuzeichnen berechnen —
@@ -6844,7 +6856,7 @@ namespace Stundenplan_V2
                 }
 
             // Optionaler Filter (Checkbox ueber der Liste): Ketten aussortieren,
-            // die eine neue Tagesregel- oder Freie-Tage-Verletzung einfuehren.
+            // die einen neuen Verstoß gegen eine angehakte Regel einfuehren.
             // Bewusst erst hier und nicht in BaueUndPruefeKette: dort liefe der
             // Validator ueber jede einzelne Permutation, hier nur ueber die
             // wenigen Ketten, die die harte Konfliktpruefung ueberlebt haben.
@@ -6855,7 +6867,7 @@ namespace Stundenplan_V2
         }
 
         // =====================================================
-        // Filter "ohne Tagesregel-/Freie-Tage-Verletzungen"
+        // Filter "ohne neue Regelverstöße" (Regeln: Klappmenü „Regeln“)
         // Sortiert alle Vorschlaege aus, die gegenueber dem AKTUELLEN Plan eine
         // NEUE Verletzung einfuehren wuerden. Bereits vorher bestehende
         // Verletzungen filtern bewusst nicht: sonst bliebe fuer einen ohnehin
@@ -6869,12 +6881,11 @@ namespace Stundenplan_V2
         private List<Tauschkette> FiltereVerletzungsketten(List<Tauschkette> ketten)
         {
             if (ketten.Count == 0) return ketten;
-            if (!ErmittleVergleichsbasis(out int trVor, out var freiVorCache)) return ketten;
+            if (!_verletzungenGueltig) return ketten;
 
             return ketten.Where(k => !BringtNeueVerletzung(
                                     k.ProbeBelegung,
-                                    k.Glieder.Select(g => g.blockIdx),
-                                    trVor, freiVorCache))
+                                    k.Glieder.Select(g => g.blockIdx)))
                          .ToList();
         }
 
@@ -6882,104 +6893,27 @@ namespace Stundenplan_V2
             List<VerschiebungMitAusweich> verschiebungen)
         {
             if (verschiebungen.Count == 0) return verschiebungen;
-            if (!ErmittleVergleichsbasis(out int trVor, out var freiVorCache)) return verschiebungen;
+            if (!_verletzungenGueltig) return verschiebungen;
 
             return verschiebungen.Where(v => !BringtNeueVerletzung(
                                         v.ProbeBelegung,
-                                        new[] { v.HauptBlock }.Concat(v.Ausweiche.Select(a => a.block)),
-                                        trVor, freiVorCache))
+                                        new[] { v.HauptBlock }.Concat(v.Ausweiche.Select(a => a.block))))
                                  .ToList();
         }
 
-        // Vergleichsbasis des aktuellen Plans: Anzahl der Tagesregel-Verletzungen
-        // plus ein (zunaechst leerer) Cache fuer die freien Tage je Lehrer - die
-        // sind "vorher" konstant und wuerden sonst pro Vorschlag neu ueber alle
-        // Bloecke und Slots gezaehlt.
-        // false = Validator hat versagt -> im Zweifel lieber alles anzeigen als nichts.
-        //
-        // Die Verletzungen des AKTUELLEN Plans stehen bereits in
-        // _aktuelleVerletzungen (PruefeUndZeigeWarnungen laeuft nach jeder
-        // Aenderung von _belegung). Hier nochmal PlanValidator.Pruefe auf
-        // dieselbe unveraenderte Belegung zu werfen, war reine Doppelarbeit —
-        // und zwar bei jeder ueberfahrenen Zelle, aus beiden Filtermethoden.
-        private bool ErmittleVergleichsbasis(out int trVor, out Dictionary<string, int> freiVorCache)
-        {
-            freiVorCache = new Dictionary<string, int>();
-            trVor = 0;
-            if (!_verletzungenGueltig) return false;
-            trVor = _aktuelleVerletzungen.Count(v => v.Kategorie == "Tagesregel");
-            return true;
-        }
-
-        private bool BringtNeueVerletzung(int[,] probe, IEnumerable<int> beteiligteBloecke,
-                                          int trVor, Dictionary<string, int> freiVorCache)
+        // Vergleichsbasis ist der Stand der letzten Prüfung des aktuellen Plans
+        // (_verstossVorher, siehe PlanEditorDialog_Regeln.cs) – er wird nicht je
+        // Vorschlag neu gerechnet. Validator-Fehler: Vorschlag nicht ausfiltern.
+        private bool BringtNeueVerletzung(int[,] probe, IEnumerable<int> beteiligteBloecke)
         {
             if (probe == null) return false;
-
-            // --- Tagesregel: die plan-weite Anzahl darf nicht steigen ---
-            try
-            {
-                int trNach = PrüfeMitRegeln(probe)
-                                          .Count(v => v.Kategorie == "Tagesregel");
-                if (trNach > trVor) return true;
-            }
-            catch { /* Validator-Fehler: Vorschlag nicht ausfiltern */ }
-
-            // --- Freie Tage: nur die Lehrer der beteiligten Bloecke koennen
-            //     betroffen sein, denn nur deren Stunden wandern ueberhaupt. ---
-            var betroffeneLehrer = beteiligteBloecke
+            var lehrer = beteiligteBloecke
                          .Where(b => b >= 0 && b < _blocks.Count)
                          .SelectMany(b => _blocks[b].Teile.Select(t => t.Lehrer))
                          .Where(l => !string.IsNullOrWhiteSpace(l))
-                         .Distinct()
-                         .ToList();
-
-            if (_bewParam?.ExtraFreieTage != null && _bewParam.ExtraFreieTage.Count > 0)
-            {
-                foreach (var lehrer in betroffeneLehrer)
-                {
-                    if (!_bewParam.ExtraFreieTage.TryGetValue(lehrer, out int gefordert) || gefordert <= 0)
-                        continue;
-
-                    if (!freiVorCache.TryGetValue(lehrer, out int vor))
-                    {
-                        vor = ZaehleGewaehrteFreieTage(lehrer, _belegung);
-                        freiVorCache[lehrer] = vor;
-                    }
-
-                    int nach = ZaehleGewaehrteFreieTage(lehrer, probe);
-                    if (nach < gefordert && nach < vor) return true;
-                }
-            }
-
-            // --- Freie Stunden (Teilband): analog. Der "vorher"-Wert wird im
-            //     selben Cache unter einem eigenen Schluessel-Praefix "FS::"
-            //     gehalten, damit keine zweite Cache-Struktur noetig ist. ---
-            if (_bewParam?.ExtraFreieStunden != null && _bewParam.ExtraFreieStunden.Count > 0 &&
-                _bewParam.FreieStundenBereich != null)
-            {
-                foreach (var lehrer in betroffeneLehrer)
-                {
-                    if (!_bewParam.ExtraFreieStunden.TryGetValue(lehrer, out int gefordert) || gefordert <= 0)
-                        continue;
-                    if (!_bewParam.FreieStundenBereich.TryGetValue(lehrer, out var bereich))
-                        continue;
-
-                    // FS (465–467): Band-Tage zusaetzlich zu den harten freien Tagen (wie der Solver).
-                    int harteFt = HarteFreieTageEditor(lehrer);
-                    string cacheKey = "FS::" + lehrer;
-                    if (!freiVorCache.TryGetValue(cacheKey, out int vor))
-                    {
-                        vor = FreieStunden.ZaehleFreieBandTageZusaetzlich(lehrer, _belegung, _blocks, _slots, _tage, bereich.von, bereich.bis, harteFt);
-                        freiVorCache[cacheKey] = vor;
-                    }
-
-                    int nach = FreieStunden.ZaehleFreieBandTageZusaetzlich(lehrer, probe, _blocks, _slots, _tage, bereich.von, bereich.bis, harteFt);
-                    if (nach < gefordert && nach < vor) return true;
-                }
-            }
-
-            return false;
+                         .ToHashSet();
+            try { return NeueVerstoesse(probe, lehrer).Count > 0; }
+            catch { return false; }
         }
 
         // Baut die Probe-Belegung einer Kette und prüft alle Glieder auf harte Konflikte.
@@ -7480,70 +7414,39 @@ namespace Stundenplan_V2
             zelle.ToolTip = tooltip;
         }
 
-        // Prueft, ob eine Verschiebung/Einplanung fuer den betroffenen Block (UNr)
-        // eine bislang NICHT vorhandene Tagesregel- oder Doppelstunden-Verletzung
-        // einfuehren wuerde. Bereits vorher bestehende Verletzungen (die durch den
-        // Zug nicht neu entstehen) werden dabei ignoriert, damit nicht staendig
-        // gewarnt wird, obwohl sich an dieser Verletzung nichts aendert.
-        // Gibt den konkreten Verletzungstext zurueck, oder null wenn keine neue
-        // weiche Verletzung entsteht.
+        // Entsteht durch die Verschiebung/Einplanung ein Verstoß gegen eine im Menü
+        // „Regeln“ angehakte Regel neu, oder wird ein bestehender schlimmer? Bereits
+        // vorhandene Verstöße werden nicht gemeldet, damit nicht staendig gewarnt
+        // wird, obwohl sich daran nichts aendert. Gibt die Texte zurueck, sonst null.
         //
-        // Mehrere UNrn: bei einem Tausch bewegen sich ZWEI Bloecke, und der
-        // Tauschpartner kann sich an seinem neuen Platz genauso eine Verletzung
-        // einhandeln wie der gezogene Block. Alle UNrn laufen bewusst ueber
-        // EINEN gemeinsamen PlanValidator-Durchlauf: die Methode haengt am
-        // DragOver und wird bei jeder neu ueberfahrenen Zelle aufgerufen.
+        // Die Methode haengt am DragOver und laeuft bei jeder neu ueberfahrenen
+        // Zelle: EIN Prüflauf für alle bewegten UNrn, StD-Vorgaben nur für deren
+        // Lehrkräfte.
         private string FindeNeueWeicheVerletzung(int[,] probe, params int[] unrn)
         {
-            List<PlanValidator.Verletzung> nachher;
+            if (!_verletzungenGueltig) return null;
+
+            var bewegteLehrer = _blocks
+                .Where(b => unrn.Contains(b.UNr))
+                .SelectMany(b => b.Teile.Select(t => t.Lehrer))
+                .Where(l => !string.IsNullOrWhiteSpace(l))
+                .ToHashSet();
+
+            List<string> texte;
             try
             {
-                nachher = PrüfeMitRegeln(probe);
+                texte = GruppiereVerletzungen(NeueVerstoesse(probe, bewegteLehrer))
+                    .Select(g => VerletzungsText(g.v, g.weitere)).Distinct().ToList();
             }
             catch
             {
                 return null;
             }
 
-            // Lehrer der bewegten Blöcke — für "Spät-Früh", das nicht an einer
-            // UNr, sondern am Lehrer/Tagespaar hängt (Verletzung trägt UNr=0).
-            var bewegteLehrer = _blocks
-                .Where(b => unrn.Contains(b.UNr))
-                .SelectMany(b => b.Teile.Select(t => t.Lehrer))
-                .ToHashSet();
-
-            bool IstRelevant(PlanValidator.Verletzung v) =>
-                ((v.Kategorie == "Doppelstunden" || v.Kategorie == "Tagesregel") && unrn.Contains(v.UNr))
-                || (v.Kategorie == "Spät-Früh" && bewegteLehrer.Contains(v.Lehrer))
-                // "Pausen-Verletzung" traegt UNr=0; Zuordnung ueber BetroffeneUNrn,
-                // damit auch eine erst durch die Verschiebung entstehende
-                // (ggf. UNr-uebergreifende) Doppelstunde ueber die Pause gemeldet wird.
-                || (v.Kategorie == "Pausen-Verletzung" && v.BetroffeneUNrn != null
-                    && v.BetroffeneUNrn.Any(u => unrn.Contains(u)));
-
-            // UNr UND Lehrer gehoeren in den Schluessel: bei mehreren UNrn (Tausch)
-            // wuerde sonst eine schon vorher bestehende Verletzung des einen Blocks
-            // eine gleichlautende neue des anderen verdecken; der Lehrer trennt
-            // zusaetzlich die (UNr-losen) Spät-Früh-Verletzungen verschiedener Lehrer.
-            string Key(PlanValidator.Verletzung v) =>
-                v.Kategorie + "|" + v.UNr + "|" + v.Lehrer + "|" + v.Tag + "|" + v.Details;
-
-            var vorherKeys = (_aktuelleVerletzungen ?? new List<PlanValidator.Verletzung>())
-                .Where(IstRelevant)
-                .Select(Key)
-                .ToHashSet();
-
-            // ALLE neuen relevanten Verletzungen sammeln (nicht nur die erste),
-            // damit z.B. eine Verschiebung, die gleichzeitig eine Doppelstunden-
-            // UND eine Spät-Früh-Verletzung auslöst, beide meldet. Duplikate
-            // (gleiche Kategorie+Details) werden zusammengefasst.
-            var neueAlle = nachher
-                .Where(v => IstRelevant(v) && !vorherKeys.Contains(Key(v)))
-                .Select(v => v.Kategorie + ": " + v.Details)
-                .Distinct()
-                .ToList();
-
-            return neueAlle.Count == 0 ? null : string.Join("\n", neueAlle);
+            if (texte.Count == 0) return null;
+            if (texte.Count > MaxWarnZeilen)
+                texte = texte.Take(MaxWarnZeilen).Append("… und " + (texte.Count - MaxWarnZeilen) + " weitere").ToList();
+            return string.Join("\n", texte);
         }
 
         private void EntferneKonfliktMarkierung()
@@ -8119,7 +8022,8 @@ namespace Stundenplan_V2
         {
             try
             {
-                _aktuelleVerletzungen = PrüfeMitRegeln(_belegung);
+                _aktuelleVerletzungen = PrüfeAusgewählteRegeln(_belegung);
+                MerkeVerstossStand();
                 _verletzungenGueltig = true;
             }
             catch
@@ -8127,6 +8031,7 @@ namespace Stundenplan_V2
                 _aktuelleVerletzungen = new List<PlanValidator.Verletzung>();
                 _verletzungenGueltig = false;
             }
+            AktualisiereRegelMenue();
         }
 
         // Ermittelt alle (weichen) Verletzungen, die zu diesem Block/Slot gehören.
@@ -8141,6 +8046,9 @@ namespace Stundenplan_V2
 
             return _aktuelleVerletzungen.Where(v =>
             {
+                // StD-Vorgaben, Fachraum und die beiden Verbote (PlanEditorDialog_Regeln.cs).
+                if (KachelBetroffen(v, block, slotIdx) is bool betroffen) return betroffen;
+
                 // Nicht an eine einzelne UNr gebundene Verletzung (UNr = 0),
                 // z.B. "Fach pro Klasse pro Tag": über Fach + Klasse + Tag zuordnen,
                 // damit sie auch bei Aufteilung auf mehrere UNrn markiert wird.
@@ -8246,7 +8154,7 @@ namespace Stundenplan_V2
         {
             var warnungen = ErmittleWarnungen(blockIdx, slotIdx);
             if (warnungen.Count == 0) return null;
-            return string.Join("\n", warnungen.Select(v => v.Kategorie + ": " + v.Details));
+            return string.Join("\n", GruppiereVerletzungen(warnungen).Select(g => VerletzungsText(g.v, g.weitere)));
         }
 
         // HARTE Kollisionen (Lehrer- bzw. Klassen-Konflikt) an diesem Block/Slot.
@@ -8551,11 +8459,11 @@ namespace Stundenplan_V2
                     _belegung[b, s] = _belegungOriginal[b, s];
 
             VerwerfeRaumAenderungen();   // Räume von Hand (R2) gehören zum Zurücksetzen dazu
+            PruefeUndZeigeWarnungen();   // Verstöße des Originals, sonst gälten sie danach als neu
             ZeichneBeideGrids();
             ZeichneParkbereich();
             LeereTauschvorschlaege();
             LeereVerschiebungen();
-            _aktuelleVerletzungen = new();
             _highlightBloecke = new();
             _highlightUnrn = new();
             _rotBlockIdx = -1;

@@ -473,9 +473,9 @@ namespace Stundenplan_V2
         /// Inhalt eines Teilbereichs mit den Kennzeichen oben rechts: Raum-Abzeichen und „F"
         /// (fixierte UNr). Ohne beides bleibt es beim reinen Text.
         /// </summary>
-        private FrameworkElement BaueTeilInhaltMitEcke(TextBlock tb, bool istFixiert, Border raumAbzeichen)
+        private FrameworkElement BaueTeilInhaltMitEcke(TextBlock tb, bool istFixiert, Border raumAbzeichen, bool regelverstoss = false)
         {
-            if (!istFixiert && raumAbzeichen == null) return tb;
+            if (!istFixiert && raumAbzeichen == null && !regelverstoss) return tb;
 
             var grid = new Grid();
             grid.Children.Add(tb);
@@ -496,6 +496,26 @@ namespace Stundenplan_V2
                     FontWeight = FontWeights.Bold,
                     Foreground = new SolidColorBrush(Color.FromRgb(0x10, 0x4A, 0xE0)),
                     Margin = new Thickness(raumAbzeichen != null ? 2 : 0, -2, 1, 0)
+                });
+            }
+            if (regelverstoss)
+            {
+                // „!“: Verstoß gegen eine angehakte Regel (Grund im Tooltip).
+                ecke.Children.Add(new Border
+                {
+                    Background = new SolidColorBrush(Color.FromRgb(0xFF, 0xF3, 0x99)),
+                    BorderBrush = Brushes.Black,
+                    BorderThickness = new Thickness(0.5),
+                    CornerRadius = new CornerRadius(2),
+                    Padding = new Thickness(3, 0, 3, 0),
+                    Margin = new Thickness(ecke.Children.Count > 0 ? 2 : 0, 0, 0, 0),
+                    VerticalAlignment = VerticalAlignment.Top,
+                    // Negativ darf nur Margin sein – Padding nimmt WPF so nicht an.
+                    Child = new TextBlock
+                    {
+                        Text = "!", FontSize = 11, FontWeight = FontWeights.Bold, Foreground = Brushes.Black,
+                        Margin = new Thickness(0, -2, 0, -1)
+                    }
                 });
             }
             grid.Children.Add(ecke);

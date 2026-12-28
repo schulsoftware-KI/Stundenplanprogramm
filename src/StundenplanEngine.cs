@@ -10544,6 +10544,10 @@ namespace Stundenplan_V2
             bool FixBedingt(PlanValidator.Verletzung v)
             {
                 if (!fixRelaxAktiv) return false;
+                // Beide Verbote meldet die Prüfung nur, wenn mindestens eine nicht
+                // fixierte Stunde beteiligt ist – also nie fixierungsbedingt.
+                if (v.Kategorie == PlanValidator.KatSpäteDoppel ||
+                    v.Kategorie == PlanValidator.KatBadUnits) return false;
                 if (v.Kategorie == "DoppelHohl" || v.Kategorie == "DreifachHohl") return LückeFixBedingt(v);
                 // Wochen- bzw. Tagesregeln ohne Slot (Doppelstunden, Hohlstunden,
                 // Std./Tag …): eigene Prüfung über die Stunden der betroffenen UNrn.
@@ -11049,7 +11053,8 @@ namespace Stundenplan_V2
                     lehrerFreieStundenMinus2: lehrerFreieStundenMinus2,
                     lehrerFreieStundenMinus3: lehrerFreieStundenMinus3,
                     lehrerStammdaten: lehrerStammdaten,
-                    gruppen: klassenGruppen);
+                    gruppen: klassenGruppen,
+                    verbotSpäteDoppel: verbotSpäteDoppel);
 
                 BerichteStartplanPrüfung(excelPfad, blocks, slots, prüfErg, regelVerstöße, fixRelaxAktiv, log,
                     startBelegung: startBelegung,

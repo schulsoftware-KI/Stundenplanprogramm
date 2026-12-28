@@ -1749,7 +1749,8 @@ namespace Stundenplan_V2
                     lehrerFreieStundenMinus2: input.LehrerFreieStundenMinus2,
                     lehrerFreieStundenMinus3: input.LehrerFreieStundenMinus3,
                     lehrerStammdaten: input.LehrerStammdaten,
-                    gruppen: input.KlassenGruppen);
+                    gruppen: input.KlassenGruppen,
+                    verbotSpäteDoppel: input.VerbotSpäteDoppel);
 
                 PlanValidator.SchreibeTabelle(excelPfad, verletzungen);
 
@@ -3184,6 +3185,7 @@ namespace Stundenplan_V2
                 LehrerFreieStundenMinus2 = input.LehrerFreieStundenMinus2,
                 LehrerFreieStundenMinus3 = input.LehrerFreieStundenMinus3,
                 VerbotMinus2 = input.VerbotMinus2Verletzungen,
+                VerbotSpäteDoppel = input.VerbotSpäteDoppel,
                 MeldeMinus2 = input.VerbotMinus2Verletzungen || input.StrafeMinus2Verletzungen > 0,
                 KlassenGruppen = input.KlassenGruppen
             };

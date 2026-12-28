@@ -54,6 +54,11 @@ namespace Stundenplan_V2
         public bool Raumplan = false;
         // Kopfleiste: Hinweise zur Bedienung unter der Leiste (Knopf „?“), Standard zu.
         public bool HinweiseZeigen = false;
+        // Klappmenü „Regeln“: ABGEWÄHLTE Regeln. Leer bzw. Zeile fehlt = alle an, damit
+        // später ergänzte Regeln von selbst mitgeprüft werden.
+        public List<string> RegelnAus = new();
+        // StD-Vorgaben auch ohne Kreuz „hart“ melden.
+        public bool StdWeich = false;
 
         // ---- Zuletzt gewaehlte Ansicht (datenabhaengig!) ----
         // Diese drei haengen an den geladenen Daten. Beim Oeffnen werden sie nur
@@ -146,6 +151,9 @@ namespace Stundenplan_V2
                 cfg.RaeumeZeigen      = LiesBool(w, "RaeumeZeigen", cfg.RaeumeZeigen);
                 cfg.Raumplan          = LiesBool(w, "Raumplan", cfg.Raumplan);
                 cfg.HinweiseZeigen    = LiesBool(w, "HinweiseZeigen", cfg.HinweiseZeigen);
+                cfg.RegelnAus         = LiesText(w, "RegelnAus", "")
+                                            .Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries).ToList();
+                cfg.StdWeich          = LiesBool(w, "StdWeich", cfg.StdWeich);
 
                 cfg.LoesungName = LiesText(w, "LoesungName", cfg.LoesungName);
                 cfg.Lehrer      = LiesText(w, "Lehrer", cfg.Lehrer);
@@ -229,6 +237,8 @@ namespace Stundenplan_V2
             Schreibe("RaeumeZeigen", RaeumeZeigen ? "1" : "0");
             Schreibe("Raumplan", Raumplan ? "1" : "0");
             Schreibe("HinweiseZeigen", HinweiseZeigen ? "1" : "0");
+            Schreibe("RegelnAus", string.Join(",", RegelnAus ?? new List<string>()));
+            Schreibe("StdWeich", StdWeich ? "1" : "0");
 
             Schreibe("LoesungName", LoesungName ?? "");
             Schreibe("Lehrer", Lehrer ?? "");

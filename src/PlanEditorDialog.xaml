@@ -7,8 +7,8 @@
     <!-- Wurzel: Kopfleiste und Hinweise oben – sie zoomen NICHT mit –, darunter das gezoomte Grid. -->
     <DockPanel Margin="10">
 
-        <!-- Kopfleiste: eine feste Zeile, bricht nicht um. Links Lösung, Modus und drei
-             Klappmenüs (Ansicht, Farben, Vergleich), rechts – rechtsbündig – die Werkzeuge.
+        <!-- Kopfleiste: eine feste Zeile, bricht nicht um. Links Lösung, Modus und vier
+             Klappmenüs (Ansicht, Farben, Regeln, Vergleich), rechts – rechtsbündig – die Werkzeuge.
              Die Häkchen und Auswahlknöpfe liegen mit unveränderten Namen und Ereignissen in
              den Klappmenüs (Popups); die Knöpfe zeigen den Zustand an
              (PlanEditorDialog_Kopfleiste.cs). -->
@@ -133,6 +133,45 @@
                     </Border>
                 </Popup>
 
+                <!-- Klappmenü „Regeln": welche harten Solver-Regeln der Editor mitprüft, und die Liste
+                     der Verstöße. Häkchen und Liste baut PlanEditorDialog_Regeln.cs auf. -->
+                <ToggleButton x:Name="TglRegeln" MinWidth="150" Padding="8,2" Margin="0,0,6,0" VerticalAlignment="Center"
+                              HorizontalContentAlignment="Left"
+                              ToolTip="Welche Regeln beim Ziehen und in den Plänen mitgeprüft werden; Liste der Verstöße im Plan">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock x:Name="LblRegeln" Text="Regeln"/>
+                        <TextBlock Text=" &#9662;"/>
+                    </StackPanel>
+                </ToggleButton>
+                <Popup x:Name="PopRegeln" PlacementTarget="{Binding ElementName=TglRegeln}" Placement="Bottom"
+                       StaysOpen="False" IsOpen="{Binding IsChecked, ElementName=TglRegeln, Mode=TwoWay}"
+                       Opened="PopRegeln_Opened" Closed="Klappmenue_Closed">
+                    <Border Style="{StaticResource KlappRahmen}" PreviewKeyDown="Klappmenue_PreviewKeyDown">
+                        <StackPanel x:Name="PnlRegeln" Width="600">
+                            <TextBlock Text="Immer geprüft: Lehrer- und Klassenkollision, Sperren −3 (mit PM „Verbot -2“ auch −2)"
+                                       Style="{StaticResource KlappKopf}"/>
+                            <Grid Margin="0,4,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel x:Name="PnlRegelnUnterricht" Grid.Column="0" Margin="0,0,12,0"/>
+                                <StackPanel x:Name="PnlRegelnLehrkraefte" Grid.Column="1"/>
+                            </Grid>
+                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                <Button Content="Wie Solver" Padding="8,2" Margin="0,0,6,0" Click="BtnRegelnSolver_Click"
+                                        ToolTip="Alle Regeln an; StD-Vorgaben nur mit Kreuz „hart“"/>
+                                <Button Content="Wie bisher" Padding="8,2" Click="BtnRegelnBisher_Click"
+                                        ToolTip="Nur die Regeln, die der Plan-Editor bis Version 1.2.15 gelb markiert hat"/>
+                            </StackPanel>
+                            <TextBlock x:Name="LblVerstoesse" Style="{StaticResource KlappKopf}" Margin="0,10,0,4" TextWrapping="Wrap"/>
+                            <ScrollViewer MaxHeight="260" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                <StackPanel x:Name="PnlVerstoesse"/>
+                            </ScrollViewer>
+                        </StackPanel>
+                    </Border>
+                </Popup>
+
                 <!-- Klappmenü „Vergleich": Vergleichsmodus und seine Optionen; die Auswahl der
                      2. Lösung steht bei eingeschaltetem Modus direkt hinter dem Knopf. -->
                 <ToggleButton x:Name="TglVergleich" MinWidth="104" Padding="8,2" Margin="0,0,6,0" VerticalAlignment="Center"
@@ -192,7 +231,7 @@
         <!-- Hinweise zur Bedienung: mit „?" ein-/ausklappbar, Zustand in EdCfg (HinweiseZeigen). -->
         <TextBlock x:Name="TxtHinweise" DockPanel.Dock="Top" Margin="0,0,0,8" TextWrapping="Wrap" Foreground="#555"
                    Visibility="Collapsed">
-            <Run Text="Links Lehrerplan, rechts Klassenplan. Klick auf eine Zelle zeigt im anderen Plan die zugehoerige Klasse bzw. den Lehrer. Ziehen: leere Zelle = verschieben, belegte Zelle gleicher Stundenzahl = tauschen, Parkbereich = entplanen. Ressourcenkonflikte werden hart gesperrt; Qualitaetsprobleme gelb gewarnt."/>
+            <Run Text="Links Lehrerplan, rechts Klassenplan. Klick auf eine Zelle zeigt im anderen Plan die zugehoerige Klasse bzw. den Lehrer. Ziehen: leere Zelle = verschieben, belegte Zelle gleicher Stundenzahl = tauschen, Parkbereich = entplanen. Ressourcenkonflikte werden hart gesperrt; Regelverstoesse gelb und mit „!“ gewarnt (Auswahl: Klappmenue „Regeln“)."/>
             <LineBreak/>
             <Run FontWeight="SemiBold" Foreground="#333"
                  Text="Rechtsklick auf eine Stunde (nur im Modus &quot;Einzelstunde&quot;): fixieren bzw. Fixierung entfernen. Das wird sofort in die Tabelle &quot;Fix UNrn&quot; und in die UV-Spalte &quot;Fix (X)&quot; geschrieben; die Excel-Datei wird nach dem Schliessen des Editors automatisch neu eingelesen. Mit &quot;Räume zeigen&quot; zusaetzlich: Raum ändern. Verschobene Stunden bekommen erst mit &quot;Räume verteilen&quot; einen Raum; gespeichert wird mit &quot;Räume speichern&quot; bzw. &quot;Uebernehmen&quot;."/>
@@ -607,8 +646,8 @@
                         <TextBlock DockPanel.Dock="Top" Text="Tauschvorschlaege:" FontWeight="Bold" Margin="0,0,0,4"/>
                         <CheckBox DockPanel.Dock="Top" x:Name="ChkFilterVerletzungen" Margin="0,0,0,4"
                                   Checked="ChkFilterVerletzungen_Changed" Unchecked="ChkFilterVerletzungen_Changed"
-                                  ToolTip="Gilt für beide Listen (Tauschvorschläge und Verschiebung mit Ausweich): blendet Vorschläge aus, die gegenüber dem aktuellen Plan eine neue Tagesregel-Verletzung erzeugen oder einem Lehrer einen geforderten freien Tag nehmen würden. Bereits vorher bestehende Verletzungen filtern nicht.">
-                            <TextBlock Text="ohne Tagesregel-/Freie-Tage-Verletzungen (beide Listen)" TextWrapping="Wrap" FontSize="11"/>
+                                  ToolTip="Gilt für beide Listen (Tauschvorschläge und Verschiebung mit Ausweich): blendet Vorschläge aus, die gegenüber dem aktuellen Plan einen neuen Verstoß gegen eine im Klappmenü „Regeln“ angehakte Regel bringen oder einen bestehenden verschlimmern. Bereits vorhandene Verstöße filtern nicht.">
+                            <TextBlock Text="ohne neue Regelverstöße (beide Listen)" TextWrapping="Wrap" FontSize="11"/>
                         </CheckBox>
                         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                             <StackPanel x:Name="PnlTausch"/>

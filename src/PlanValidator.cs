@@ -41,7 +41,16 @@ namespace Stundenplan_V2
             // Konflikt, UNr = 0): die UNrn ALLER am Konflikt beteiligten Bloecke.
             // Erlaubt dem Plan-Editor, exakt diese Zellen zu markieren, statt
             // ueber Lehrer-/Klassennamen zu raten. null = nicht gesetzt.
-            IReadOnlyList<int> BetroffeneUNrn = null);
+            IReadOnlyList<int> BetroffeneUNrn = null,
+            // Wie weit ist die Vorgabe verfehlt (z. B. 7 statt höchstens 6 = 1)?
+            // Der Plan-Editor erkennt daran, ob ein bestehender Verstoß durch
+            // einen Zug schlimmer wird. 0 = Verstoß ohne Abstufung.
+            int Maß = 0);
+
+        // Namen der beiden Verbote (Abschnitte 10 und 11), auch für Plan-Editor
+        // und Startplan-Prüfung.
+        public const string KatSpäteDoppel = "Späte Doppelstunde (Verbot)";
+        public const string KatBadUnits = "Späte päd. Einheit (Verbot)";
 
         public static List<Verletzung> Prüfe(
             int[,] belegung,
@@ -60,7 +69,12 @@ namespace Stundenplan_V2
             HashSet<string> lehrerFreieStundenMinus3 = null,
             Dictionary<string, LehrerStammdaten> lehrerStammdaten = null,
             // Klassengruppen (Untis-Konzept). null => Leer = kein Feature.
-            KlassenGruppen gruppen = null)
+            KlassenGruppen gruppen = null,
+            // PM "Verbot später Doppelstunden" (false = nicht prüfen).
+            bool verbotSpäteDoppel = false,
+            // Nur für das Ziehen im Plan-Editor: StD-Vorgaben und Verbot später
+            // päd. Einheiten nur für diese Lehrkräfte rechnen. null = alle.
+            HashSet<string> nurStdLehrer = null)
         {
             int B = blocks.Count;
             int S = slots.Count;
@@ -290,7 +304,11 @@ namespace Stundenplan_V2
 
                 int minD = g.MinDoppel;
                 int maxD = g.MaxDoppel;
-                if (minD == 0 && maxD == 0) continue;
+                // Ohne Dopp.Std.-Angabe gibt es bei EINER UNr nichts zu zählen: Zwei
+                // Stunden am Tag meldet dann schon die Tagesregel. Teilen sich
+                // mehrere UNrn Klasse und Fach, verbietet der Solver auch die
+                // Doppelstunde aus zwei verschiedenen UNrn (Maximum 0).
+                if (minD == 0 && maxD == 0 && g.Mitglieder.Count < 2) continue;
 
                 bool alleVollständig = g.Mitglieder.All(b =>
                 {
@@ -325,7 +343,8 @@ namespace Stundenplan_V2
                         g.Fach,
                         $"Klasse {g.Klasse}/{g.Fach}: minD={minD}, maxD={maxD}, tatsächlich={doppelCount} | UNr: {string.Join(", ", betroffene)}",
                         Klasse: g.Klasse,
-                        BetroffeneUNrn: betroffene));
+                        BetroffeneUNrn: betroffene,
+                        Maß: doppelCount < minD ? minD - doppelCount : doppelCount - maxD));
                 }
             }
 
@@ -349,7 +368,8 @@ namespace Stundenplan_V2
                     $"UNr {blocks[b].UNr}: {eigene} eigene Doppelstunde(n), verlangt mind. {doppelG.EigenMinimum[b]} (Dopp.Std.)",
                     Klasse: blocks[b].Teile.SelectMany(t => t.Klassen).FirstOrDefault() ?? "",
                     ZeilenText: blocks[b].Zeilentext,
-                    BetroffeneUNrn: new List<int> { blocks[b].UNr }));
+                    BetroffeneUNrn: new List<int> { blocks[b].UNr },
+                    Maß: doppelG.EigenMinimum[b] - eigene));
             }
 
             // =====================================================
@@ -434,7 +454,8 @@ namespace Stundenplan_V2
                                 + " | " + string.Join(", ", blocks[b].Teile.SelectMany(t => t.Klassen).Distinct()),
                             FachWert(blocks[b]),
                             $"{anzahl} Stunden an {kv.Key} (max {limit})",
-                            ZeilenText: blocks[b].Zeilentext));
+                            ZeilenText: blocks[b].Zeilentext,
+                            Maß: anzahl - limit + 1));
                         continue;
                     }
 
@@ -498,7 +519,8 @@ namespace Stundenplan_V2
                                 verletzungen.Add(new Verletzung(
                                     "Fachraum-Limit", slots[s].WTag, slots[s].Stunde, 0,
                                     "", kv.Key,
-                                    $"{anzahlA} Fachraum-Belegungen der Fachgruppe '{kv.Key}' gleichzeitig in {TagStunde(s)} (max {kv.Value})"));
+                                    $"{anzahlA} Fachraum-Belegungen der Fachgruppe '{kv.Key}' gleichzeitig in {TagStunde(s)} (max {kv.Value})",
+                                    Maß: anzahlA - kv.Value));
                             continue;
                         }
 
@@ -506,12 +528,14 @@ namespace Stundenplan_V2
                             verletzungen.Add(new Verletzung(
                                 "Fachraum-Limit", slots[s].WTag, slots[s].Stunde, 0,
                                 "", kv.Key,
-                                $"{anzahlA} Fachraum-Belegungen der Fachgruppe '{kv.Key}' gleichzeitig in {TagStunde(s)} (A-Woche, max {kv.Value})"));
+                                $"{anzahlA} Fachraum-Belegungen der Fachgruppe '{kv.Key}' gleichzeitig in {TagStunde(s)} (A-Woche, max {kv.Value})",
+                                Maß: anzahlA - kv.Value));
                         if (anzahlB > kv.Value)
                             verletzungen.Add(new Verletzung(
                                 "Fachraum-Limit", slots[s].WTag, slots[s].Stunde, 0,
                                 "", kv.Key,
-                                $"{anzahlB} Fachraum-Belegungen der Fachgruppe '{kv.Key}' gleichzeitig in {TagStunde(s)} (B-Woche, max {kv.Value})"));
+                                $"{anzahlB} Fachraum-Belegungen der Fachgruppe '{kv.Key}' gleichzeitig in {TagStunde(s)} (B-Woche, max {kv.Value})",
+                                Maß: anzahlB - kv.Value));
                     }
             }
 
@@ -607,7 +631,8 @@ namespace Stundenplan_V2
                             "Fach pro Klasse pro Tag", kv.Key.tag, 0, 0,
                             "", kv.Key.fach,
                             $"Klasse {kv.Key.klasse}: {kv.Value}x {kv.Key.fach} an {kv.Key.tag} (max 2)",
-                            Klasse: kv.Key.klasse));
+                            Klasse: kv.Key.klasse,
+                            Maß: kv.Value - 2));
                 }
             }
 
@@ -720,7 +745,8 @@ namespace Stundenplan_V2
                                 lehrer,
                                 fach,
                                 $"Klasse {klasse}: {count}x {fach} an {tag} — {erlaubtTxt} | UNr: {unrs}",
-                                Klasse: klasse));
+                                Klasse: klasse,
+                                Maß: count - limit));
                         }
                     }
                 }
@@ -777,12 +803,14 @@ namespace Stundenplan_V2
                         verletzungen.Add(new Verletzung(
                             istMinus3 ? "Freie Tage -3" : "Freie Tage -2 (Verbot)",
                             "", 0, 0, lehrer, "",
-                            $"Freie Tage: gefordert {gewünscht}, vorhanden {freieTage} (−{fehlend}); komplett ZWL-gesperrte Tage zählen nicht."));
+                            $"Freie Tage: gefordert {gewünscht}, vorhanden {freieTage} (−{fehlend}); komplett ZWL-gesperrte Tage zählen nicht.",
+                            Maß: fehlend));
                     else
                         verletzungen.Add(new Verletzung(
                             "Hinweis: freie Tage -2 (weich)",
                             "", 0, 0, lehrer, "",
-                            $"Wunsch: {gewünscht} freie Tage, vorhanden {freieTage} (−{fehlend}). Im Solver nur weiche Strafe."));
+                            $"Wunsch: {gewünscht} freie Tage, vorhanden {freieTage} (−{fehlend}). Im Solver nur weiche Strafe.",
+                            Maß: fehlend));
                 }
             }
 
@@ -826,13 +854,108 @@ namespace Stundenplan_V2
                         verletzungen.Add(new Verletzung(
                             istMinus3 ? "Freie Stunden -3" : "Freie Stunden -2 (Verbot)",
                             "", 0, 0, lehrer, "",
-                            $"Freie Stunden (Band {bandTxt}): gefordert {gewünscht} Tag(e), vorhanden {freieBandTage} (−{fehlend}){zusatzTxt}; komplett ZWL-gesperrte Bänder zählen nicht."));
+                            $"Freie Stunden (Band {bandTxt}): gefordert {gewünscht} Tag(e), vorhanden {freieBandTage} (−{fehlend}){zusatzTxt}; komplett ZWL-gesperrte Bänder zählen nicht.",
+                            Maß: fehlend));
                     else
                         verletzungen.Add(new Verletzung(
                             "Hinweis: freie Stunden -2 (weich)",
                             "", 0, 0, lehrer, "",
-                            $"Wunsch: Band {bandTxt} an {gewünscht} Tag(en) frei, vorhanden {freieBandTage} (−{fehlend}){zusatzTxt}. Im Solver nur weiche Strafe."));
+                            $"Wunsch: Band {bandTxt} an {gewünscht} Tag(en) frei, vorhanden {freieBandTage} (−{fehlend}){zusatzTxt}. Im Solver nur weiche Strafe.",
+                            Maß: fehlend));
                 }
+            }
+
+            // =====================================================
+            // 10. VERBOT SPÄTER DOPPELSTUNDEN (PM): wie im Solver keine
+            //     Doppelstunde ab der ersten späten Stunde (Blatt „SpätSchwelle“,
+            //     C2). Ausnahme wie dort: Beide Stunden sind durch Unterrichte
+            //     dieser Klasse und dieses Fachs fixiert.
+            // =====================================================
+            if (verbotSpäteDoppel)
+            {
+                foreach (var g in doppelG.Gruppen)
+                    for (int s = 0; s < S - 1; s++)
+                    {
+                        if (slots[s].WTag != slots[s + 1].WTag) continue;
+                        if (slots[s].Stunde + 1 != slots[s + 1].Stunde) continue;
+                        if (slots[s].Stunde < PlanBewertung.ErsteSpaeteStunde) continue;
+                        if (!DoppelGruppen.IstDoppel(g, belegung, s)) continue;
+
+                        bool beideFixiert =
+                            g.Mitglieder.Any(b => slots[s].FixUNrn.Contains(blocks[b].UNr)) &&
+                            g.Mitglieder.Any(b => slots[s + 1].FixUNrn.Contains(blocks[b].UNr));
+                        if (beideFixiert) continue;
+
+                        var betroffene = g.Mitglieder
+                            .Where(b => belegung[b, s] == 1 || belegung[b, s + 1] == 1)
+                            .Select(b => blocks[b].UNr).Distinct().ToList();
+                        string lehrer = string.Join(", ", g.Mitglieder
+                            .SelectMany(b => blocks[b].Teile
+                                .Where(t => t.Fach == g.Fach && t.Klassen.Contains(g.Klasse))
+                                .Select(t => t.Lehrer))
+                            .Where(x => !string.IsNullOrWhiteSpace(x)).Distinct());
+
+                        verletzungen.Add(new Verletzung(
+                            KatSpäteDoppel,
+                            slots[s].WTag, slots[s].Stunde, 0,
+                            lehrer,
+                            g.Fach,
+                            $"Klasse {g.Klasse}: Doppelstunde {slots[s].Stunde}/{slots[s + 1].Stunde}, " +
+                            $"laut PM ab Stunde {PlanBewertung.ErsteSpaeteStunde} verboten | UNr: {string.Join(", ", betroffene)}",
+                            Klasse: g.Klasse,
+                            BetroffeneUNrn: betroffene));
+                    }
+            }
+
+            // =====================================================
+            // 11. VERBOT SPÄTER PÄD. EINHEITEN (StD „Verbot Bad units“): dieselbe
+            //     Rechnung wie PlanBewertung.AddVerbotBadUnits im Solver –
+            //     Einheiten, Ausnahmefächer und Schwelle (volle Wst) gleich.
+            //     Fixierte späte Slots sind unvermeidbar: Erreichen sie allein
+            //     die Schwelle, ist die Einheit vom Verbot ausgenommen.
+            // =====================================================
+            if (lehrerStammdaten != null)
+            {
+                var gesperrt = new HashSet<string>(lehrerStammdaten
+                    .Where(kv => kv.Value != null && kv.Value.VerbotBadUnits &&
+                                 (nurStdLehrer == null || nurStdLehrer.Contains(kv.Key)))
+                    .Select(kv => kv.Key));
+
+                if (gesperrt.Count > 0)
+                    foreach (var einheit in PlanBewertung.BauePaedEinheiten(blocks))
+                    {
+                        if (PlanBewertung.IstAusgenommen(einheit)) continue;
+
+                        var betroffeneLehrer = einheit.BlockIds
+                            .SelectMany(b => blocks[b].Teile.Select(t => t.Lehrer))
+                            .Where(l => l != null && gesperrt.Contains(l)).Distinct().ToList();
+                        if (betroffeneLehrer.Count == 0) continue;
+
+                        int fix = 0;
+                        var beweglich = new List<int>();
+                        for (int s = 0; s < S; s++)
+                        {
+                            if (slots[s].Stunde < PlanBewertung.ErsteSpaeteStunde) continue;
+                            if (einheit.BlockIds.Any(b => slots[s].FixUNrn.Contains(blocks[b].UNr))) fix++;
+                            else if (einheit.BlockIds.Any(b => belegung[b, s] == 1)) beweglich.Add(s);
+                        }
+
+                        int schwelle = PlanBewertung.SchwelleFuerWst(einheit.Wst);
+                        if (fix >= schwelle || beweglich.Count == 0 || fix + beweglich.Count < schwelle) continue;
+
+                        string klassen = string.Join(", ", einheit.Bestandteile.Select(x => x.klasse).Distinct());
+                        verletzungen.Add(new Verletzung(
+                            KatBadUnits,
+                            "", 0, einheit.RepUnr,
+                            string.Join(", ", betroffeneLehrer) + " | " + klassen,
+                            string.Join(" / ", einheit.Faecher),
+                            $"{fix + beweglich.Count} späte Stunden (ab Stunde {PlanBewertung.ErsteSpaeteStunde}), " +
+                            $"höchstens {schwelle - 1} erlaubt: " +
+                            string.Join(", ", beweglich.Select(TagStunde)) +
+                            (fix > 0 ? $" und {fix} fixierte" : ""),
+                            BetroffeneUNrn: einheit.BlockIds.Select(b => blocks[b].UNr).Distinct().ToList(),
+                            Maß: fix + beweglich.Count - schwelle + 1));
+                    }
             }
 
             // =====================================================
@@ -854,14 +977,14 @@ namespace Stundenplan_V2
             // =====================================================
             if (lehrerStammdaten != null)
             {
-                void AddStd(bool hart, string kat, string tag, string lehrer, string details)
+                void AddStd(bool hart, string kat, string tag, string lehrer, string details, int maß)
                 {
                     if (hart)
-                        verletzungen.Add(new Verletzung(kat, tag, 0, 0, lehrer, "", details));
+                        verletzungen.Add(new Verletzung(kat, tag, 0, 0, lehrer, "", details, Maß: maß));
                     else
                         verletzungen.Add(new Verletzung(
                             "Hinweis: " + kat + " (weich)", tag, 0, 0, lehrer, "",
-                            details + " Im Solver nur weiche Strafe."));
+                            details + " Im Solver nur weiche Strafe.", Maß: maß));
                 }
 
                 var alleLehrerSD = blocks
@@ -871,6 +994,7 @@ namespace Stundenplan_V2
 
                 foreach (var lehrer in alleLehrerSD)
                 {
+                    if (nurStdLehrer != null && !nurStdLehrer.Contains(lehrer)) continue;
                     if (!lehrerStammdaten.TryGetValue(lehrer, out var sd) || sd == null) continue;
 
                     bool hatStdTag = sd.StdTagMax.HasValue;
@@ -920,7 +1044,8 @@ namespace Stundenplan_V2
                             if (unter || ueber)
                                 AddStd(sd.StdTagHart, "Std./Tag", tag, lehrer,
                                     $"{tag}: {anzahl} Std unterrichtet, Vorgabe Std./Tag {mn}-{mx} " +
-                                    $"({(unter ? "unterschritten" : "überschritten")}).");
+                                    $"({(unter ? "unterschritten" : "überschritten")}).",
+                                    unter ? mn - anzahl : anzahl - mx);
                         }
 
                         // ---- HohlWoche: Hohlstunden je Tag sammeln (frei mit
@@ -941,7 +1066,8 @@ namespace Stundenplan_V2
                             }
                             if (maxRun > limit)
                                 AddStd(sd.FolgeHart, "Std.Folge", tag, lehrer,
-                                    $"{tag}: {maxRun} Std am Stück, erlaubt max {limit} (Std.Folge).");
+                                    $"{tag}: {maxRun} Std am Stück, erlaubt max {limit} (Std.Folge).",
+                                    maxRun - limit);
                         }
 
                         // ---- DoppelHohl: Muster U,frei,frei,U (nur hart) ----
@@ -951,7 +1077,7 @@ namespace Stundenplan_V2
                                 {
                                     AddStd(true, "DoppelHohl", tag, lehrer,
                                         $"{tag}: 2 Hohlstunden in Folge " +
-                                        $"(Std {slots[tagesSlots[si - 1]].Stunde}-{slots[tagesSlots[si]].Stunde}).");
+                                        $"(Std {slots[tagesSlots[si - 1]].Stunde}-{slots[tagesSlots[si]].Stunde}).", 1);
                                     break;   // eine Meldung pro Tag genuegt
                                 }
 
@@ -967,7 +1093,7 @@ namespace Stundenplan_V2
                                 {
                                     AddStd(true, "DreifachHohl", tag, lehrer,
                                         $"{tag}: 3 Hohlstunden in Folge " +
-                                        $"(Std {slots[tagesSlots[si]].Stunde}-{slots[tagesSlots[si + 2]].Stunde}).");
+                                        $"(Std {slots[tagesSlots[si]].Stunde}-{slots[tagesSlots[si + 2]].Stunde}).", 1);
                                     break;
                                 }
                             }
@@ -976,7 +1102,8 @@ namespace Stundenplan_V2
                     // ---- HohlWoche-Summe der Woche gegen HohlStdMax ----
                     if (hatHohl && hohlWoche > sd.HohlStdMax.Value)
                         AddStd(sd.HohlWocheHart, "HohlWoche", "", lehrer,
-                            $"Hohlstunden/Woche: {hohlWoche}, erlaubt {sd.HohlStdMax.Value} (HohlStd. soll).");
+                            $"Hohlstunden/Woche: {hohlWoche}, erlaubt {sd.HohlStdMax.Value} (HohlStd. soll).",
+                            hohlWoche - sd.HohlStdMax.Value);
                 }
             }
 
@@ -1244,6 +1371,8 @@ namespace Stundenplan_V2
                     ["DreifachHohl"]    = XLColor.PeachPuff,
                     ["Spät-Früh"]       = XLColor.LightSalmon,
                     ["Zeitwunsch Lehrer -2 (Verbot)"] = XLColor.LightYellow,
+                    [KatSpäteDoppel]    = XLColor.LightBlue,
+                    [KatBadUnits]       = XLColor.LightSalmon,
                     ["Fachraum-Limit"]  = XLColor.LightSteelBlue,
                     // Checkup FixUNrn: was der Fix-Relax-Lauf dulden würde (FR-3).
                     ["Fix-Relax-Duldung"] = XLColor.LightCyan,

@@ -2,7 +2,7 @@
 // Kopfleiste des Plan-Editors – erweitert die partielle Klasse PlanEditorDialog.
 //
 //  Eine feste Zeile (bricht beim Ändern der Fensterbreite nicht mehr um und zoomt
-//  nicht mit): links Lösung, Modus und drei Klappmenüs, rechts Diag-Werte,
+//  nicht mit): links Lösung, Modus und vier Klappmenüs, rechts Diag-Werte,
 //  UV anzeigen und „?“ (Hinweise). Die Häkchen und Auswahlknöpfe liegen mit
 //  unveränderten Namen und Ereignissen in den Klappmenüs (Popups) – ihre Logik und
 //  das Merken in EdCfg bleiben, wie sie waren. Hier nur:
@@ -11,6 +11,7 @@
 //   - Öffnen/Schließen der Klappmenüs (Klick auf den Knopf bei offenem Menü schließt
 //     es, statt es sofort wieder zu öffnen; Esc schließt);
 //   - „?“ blendet die Hinweise unter der Leiste ein und aus.
+//  Inhalt und Anzeige des Klappmenüs „Regeln“ stehen in PlanEditorDialog_Regeln.cs.
 // ============================================================================
 
 #nullable disable
@@ -103,6 +104,7 @@ namespace Stundenplan_V2
             TglAnsicht.IsChecked = false;
             TglFarben.IsChecked = false;
             TglVergleich.IsChecked = false;
+            TglRegeln.IsChecked = false;
             e.Handled = true;
         }
 

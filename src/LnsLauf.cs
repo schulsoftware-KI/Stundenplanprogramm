@@ -57,6 +57,9 @@ namespace Stundenplan_V2
         private readonly Dictionary<string, List<int>> _vonKlasse = new Dictionary<string, List<int>>();
         private readonly List<int[]> _tagSlots;
 
+        /// <summary>Der Plan, von dem der Lauf ausgeht.</summary>
+        public int[,] Ausgangsplan => _start;
+
         // ---- Ergebnis ----
         public bool Gestartet { get; private set; }
         public string Hinderungsgrund { get; private set; } = "";

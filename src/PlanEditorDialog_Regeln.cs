@@ -106,6 +106,11 @@ namespace Stundenplan_V2
                   "PM „Verbot später Doppelstunden“; vollständig fixierte Doppelstunden sind ausgenommen.",
                   () => _bewParam.VerbotSpäteDoppel ? null : "in PM aus", PlanValidator.KatSpäteDoppel);
 
+            Regel("Bereitschaft", Bereitschaft.Name, false, false,
+                  "PM „Bereitschaften 1. Stunde“ mit „hart“ = ja: so viele UV-/Vber-Stunden liegen mindestens in der 1. Stunde.",
+                  () => !Bereitschaft.Aktuell.Aktiv ? "in PM aus" : Bereitschaft.Aktuell.Hart ? null : "in PM nicht hart",
+                  Bereitschaft.Name);
+
             StdRegel("StdFolge", "Std.Folge", "Std.Folge", "Höchstzahl Stunden am Stück (StD).",
                      () => StdGrund(x => x.FolgeHart, x => x.StdFolge.HasValue));
             StdRegel("StdTag", "Std./Tag", "Std./Tag", "Erlaubte Stundenzahl je Unterrichtstag (StD).",
@@ -132,6 +137,10 @@ namespace Stundenplan_V2
             Regel("BadUnits", "Verbot Bad units", true, false,
                   "StD „Verbot Bad units“: keine späten päd. Einheiten dieser Lehrkraft; fixierte Stunden sind ausgenommen.",
                   () => sd.Any(x => x.VerbotBadUnits) ? null : "in StD nicht gesetzt", PlanValidator.KatBadUnits);
+            Regel("VberHoechstzahl", Bereitschaft.NameHöchstzahl, true, false,
+                  "PM „Höchstzahl Vber 1. Stunde je Lehrkraft“: so oft darf eine Lehrkraft pro Woche mit Vber in der 1. Stunde liegen.",
+                  () => Bereitschaft.Aktuell.Aktiv && Bereitschaft.Aktuell.HöchstzahlVber.HasValue ? null : "in PM aus",
+                  Bereitschaft.NameHöchstzahl);
 
             foreach (var r in _regeln)
                 foreach (var k in r.Kategorien)
@@ -523,6 +532,10 @@ namespace Stundenplan_V2
                 return stunde >= PlanBewertung.ErsteSpaeteStunde &&
                        v.BetroffeneUNrn != null && v.BetroffeneUNrn.Contains(block.UNr) &&
                        !_slots[slotIdx].FixUNrn.Contains(block.UNr);
+
+            if (v.Kategorie == Bereitschaft.Name || v.Kategorie == Bereitschaft.NameHöchstzahl)
+                return stunde == Bereitschaft.Stunde && (v.Tag == "" || v.Tag == tag) &&
+                       v.BetroffeneUNrn != null && v.BetroffeneUNrn.Contains(block.UNr);
 
             return null;
         }

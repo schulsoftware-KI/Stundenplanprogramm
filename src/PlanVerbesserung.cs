@@ -148,9 +148,10 @@ namespace Stundenplan_V2
             // Ausgangsbelegung kopieren
             var belegung = KopiereBelegung(ausgangsBelegung, B, S);
 
-            // Gesamtqualität = Zielfunktion des Solvers (519, 540): Belohnung freier
-            // Tage, Strafe Std.-Folge, „Doppel selber Tag“ und fehlende NuHos stehen
-            // nicht in der angezeigten Qualität und kommen hier dazu.
+            // Gesamtqualität = Zielfunktion des Solvers (519, 540, 570): Belohnung freier
+            // Tage, Strafe Std.-Folge, „Doppel selber Tag“, fehlende NuHos und die
+            // Bereitschaften in der 1. Stunde stehen nicht in der angezeigten Qualität
+            // und kommen hier dazu.
             var zusatz = new SolverZielZusatz(blocks, slots, input);
             bool mitZusatz = optionen.Ziel == VerbesserungsZiel.Gesamt && zusatz.Aktiv;
             int Bewerte(int[,] plan) =>
@@ -164,7 +165,8 @@ namespace Stundenplan_V2
             log($"Ausgangsqualität: {ergebnis.AusgangsQualität}");
             log($"Algorithmus: {optionen.Algorithmus}, Ziel: {optionen.Ziel}");
             if (mitZusatz)
-                log("Gesamtqualität wie im Solver: mit freien Tagen, Std.-Folge, Fächer-Doppelstunden am selben Tag und NuHo-Strafe. " +
+                log("Gesamtqualität wie im Solver: mit freien Tagen, Std.-Folge, Fächer-Doppelstunden am selben Tag, NuHo-Strafe " +
+                    "und Bereitschaften in der 1. Stunde. " +
                     $"Ohne diese Posten (so rechnet die angezeigte Qualität): {ergebnis.AusgangsQualität - zusatz.Berechne(belegung)}.");
 
             // Fehlende NuHos vor und nach dem Lauf, wenn sie zum Ziel gehören.
@@ -173,6 +175,10 @@ namespace Stundenplan_V2
             int FehlendeNuHos(int[,] plan) => NuHoAnalyse.Berechne(plan, blocks, slots, input.LehrerStammdaten,
                 input.NuHoSollwertProZeitslot, input.StrafeZuWenigNuHo).FehlendeGesamt;
             if (meldeNuHos) log($"Fehlende NuHos im Ausgangsplan: {FehlendeNuHos(belegung)}");
+
+            // Bereitschaften in der 1. Stunde vor und nach dem Lauf.
+            var bereitschaft = new BereitschaftsPlan(Bereitschaft.Aktuell, blocks, slots);
+            if (bereitschaft.Aktiv) log($"Ausgangsplan – {bereitschaft.ErgebnisText(belegung)}");
 
             // Fix-Slots ermitteln
             var fixSlots = new HashSet<(int b, int s)>();
@@ -243,9 +249,10 @@ namespace Stundenplan_V2
             log($"Endqualität: {ergebnis.EndQualität} " +
                 $"(Verbesserung: {ergebnis.Verbesserung:+0;-0;0})");
             if (mitZusatz)
-                log($"  ohne freie Tage, Std.-Folge, Fächer-Doppelstunden am selben Tag und NuHo-Strafe: " +
+                log($"  ohne freie Tage, Std.-Folge, Fächer-Doppelstunden am selben Tag, NuHo-Strafe und Bereitschaften: " +
                     $"{ergebnis.EndQualität - zusatz.Berechne(ergebnis.BesteBelegung)}");
             if (meldeNuHos) log($"Fehlende NuHos im Endplan: {FehlendeNuHos(ergebnis.BesteBelegung)}");
+            if (bereitschaft.Aktiv) log($"Endplan – {bereitschaft.ErgebnisText(ergebnis.BesteBelegung)}");
             log($"Iterationen: {ergebnis.Iterationen}, " +
                 $"Akzeptierte Verbesserungen: {ergebnis.AkzeptierteVerbesserungen}");
 

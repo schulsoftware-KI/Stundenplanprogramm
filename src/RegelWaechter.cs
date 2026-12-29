@@ -13,7 +13,8 @@ namespace Stundenplan_V2
     /// Vorbild ist StundenplanEngine.PlanenIntern. Abgedeckt sind:
     ///   Tagesregel, Keine 3 in Folge, Fach pro Klasse und Tag, Doppelstunden-
     ///   Minimum/-Maximum (je Klasse und Fach, Minimum auch je UNr), große Pause,
-    ///   Verbot später Doppelstunden, Fachraum (FGR) und Spät-Früh (-3).
+    ///   Verbot später Doppelstunden, Fachraum (FGR), Spät-Früh (-3) und die
+    ///   Bereitschaften in der 1. Stunde (Mindestzahl nur mit „hart“, Höchstzahl Vber).
     /// „Fächer beliebig oft am Tag“ (PM) sind wie im Solver ausgenommen: ganze
     /// UNrn von Tagesregel und „Keine 3 in Folge“ (PlanValidator.IstBeliebigOft),
     /// einzelne Fächer von „Fach pro Klasse und Tag“ und Doppelstunden-Min/Max.
@@ -97,6 +98,11 @@ namespace Stundenplan_V2
         private readonly List<string>[] _spätFrühVonBlock;
         private readonly HashSet<(string lehrer, int tag)> _spätFrühErlaubt = new HashSet<(string lehrer, int tag)>();
         private readonly int _spätGrenze, _frühGrenze, _schwelle;
+
+        // Bereitschaften in der 1. Stunde; die Grenzen enthalten die Duldung.
+        private readonly BereitschaftsPlan _bereitschaft;
+        private readonly BereitschaftsPlan.Grenzen _bereitschaftGrenzen;
+        private readonly int[,] _start;
 
         /// <summary>Regel -> Anzahl der im Ausgangsplan verletzten, geduldeten Stellen.</summary>
         public SortedDictionary<string, int> Geduldet { get; } =
@@ -265,6 +271,12 @@ namespace Stundenplan_V2
                         Dulde("Spät-Früh (-3)");
                     }
             }
+
+            // ---- Bereitschaften in der 1. Stunde ----
+            _bereitschaft = new BereitschaftsPlan(Bereitschaft.Aktuell, blocks, slots);
+            _bereitschaftGrenzen = _bereitschaft.BaueGrenzen(start);
+            _start = (int[,])start.Clone();   // der Aufrufer tauscht im Original weiter
+            foreach (var v in _bereitschaft.Verstöße(start)) Dulde(v.Kategorie);
         }
 
         private void Dulde(string regel) =>
@@ -296,7 +308,8 @@ namespace Stundenplan_V2
                 foreach (int g in _gruppenVonBlock[b2])
                     if (!GruppeOk(belegung, _gruppen[g], d1, d2)) return false;
 
-            return SpätFrühOk(belegung, b1) && (b2 == b1 || SpätFrühOk(belegung, b2));
+            return SpätFrühOk(belegung, b1) && (b2 == b1 || SpätFrühOk(belegung, b2)) &&
+                   BereitschaftOk(belegung, b1, s1, b2, s2);
         }
 
         private bool TagesregelOk(int[,] belegung, int b, int d) =>
@@ -357,6 +370,14 @@ namespace Stundenplan_V2
                     if (!_spätFrühErlaubt.Contains((lehrer, d)) &&
                         VerletztSpätFrüh(belegung, _spätFrühBlöcke[lehrer], d)) return false;
             return true;
+        }
+
+        private bool BereitschaftOk(int[,] belegung, int b1, int s1, int b2, int s2)
+        {
+            if (!_bereitschaft.Aktiv) return true;
+            if (!_bereitschaft.IstBereitschaft(b1) && !_bereitschaft.IstBereitschaft(b2)) return true;
+            if (!_bereitschaft.IstErsteStunde(s1) && !_bereitschaft.IstErsteStunde(s2)) return true;
+            return _bereitschaft.HältEin(belegung, _bereitschaftGrenzen);
         }
 
         // ---------------------------------------------------------------
@@ -530,6 +551,10 @@ namespace Stundenplan_V2
                     new HashSet<string>(_spätFrühBlöcke.Keys),
                     _spätGrenze, _frühGrenze, _schwelle,
                     dulden: (lehrer, tag) => _spätFrühErlaubt.Contains((lehrer, tag)));
+
+            // Bereitschaften in der 1. Stunde
+            _bereitschaft.BaueModell(model, x, mindestzahl: true, höchstzahl: true,
+                ausgangsplan: _start, mitStrafen: false);
         }
     }
 }

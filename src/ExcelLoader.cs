@@ -413,6 +413,13 @@ namespace Stundenplan_V2
             int strafeHohl = 1;
             int nuHoSollwertProZeitslot = 0;   // PM: NuHo-Sollwert je Zeitslot (Stunden 2..5)
             int strafeZuWenigNuHo = 0;         // PM: Strafe pro fehlender NuHo
+            // PM: Bereitschaften (UV/Vber) in der 1. Stunde, siehe Bereitschaft.cs
+            int[]? bereitschaftProTag = null;
+            bool bereitschaftHart = false;
+            int strafeBereitschaftFehlt = Bereitschaft.StandardStrafeFehlt;
+            int strafeBereitschaftÜber = Bereitschaft.StandardStrafeÜber;
+            int strafeVberStattUv = Bereitschaft.StandardStrafeVber;
+            int? höchstzahlVber = null;        // leer = keine Grenze
             int strafeDoppelHohl = 5;
             int strafeDreifachHohl = 5;
             int strafeStdFolge = 5;
@@ -484,6 +491,42 @@ namespace Stundenplan_V2
                             pmWarnungen.Add($"PM '{labelRoh}': Wert '{wert}' nicht erkannt (erlaubt: ja/nein) " +
                                             "-> es gilt 'ja' (harte StD-Regeln wie in StD angekreuzt).");
                         }
+                    }
+                    // Bereitschaften (UV/Vber) in der 1. Stunde: sechs Zeilen. Früh
+                    // geprüft; „bereitschaft“ und „vber“ kommen in keiner anderen
+                    // PM-Beschriftung vor. Die Zahl selbst steht zuletzt, weil auch
+                    // die Zeile „… hart“ mit „Bereitschaften 1. Stunde“ beginnt.
+                    else if (label.Contains("vber") && label.Contains("statt"))
+                        LiesPmInt(wert, labelRoh, ref strafeVberStattUv, pmWarnungen);
+                    else if (label.Contains("vber") &&
+                             (label.Contains("höchst") || label.Contains("hoechst")))
+                    {
+                        if (!string.IsNullOrWhiteSpace(wert))
+                        {
+                            int gelesen = -1;
+                            LiesPmInt(wert, labelRoh, ref gelesen, pmWarnungen);
+                            höchstzahlVber = gelesen >= 0 ? gelesen : (int?)null;
+                        }
+                    }
+                    else if (label.Contains("bereitschaft") && label.Contains("strafe") && label.Contains("fehl"))
+                        LiesPmInt(wert, labelRoh, ref strafeBereitschaftFehlt, pmWarnungen);
+                    else if (label.Contains("bereitschaft") && label.Contains("strafe") &&
+                             (label.Contains("überz") || label.Contains("ueberz")))
+                        LiesPmInt(wert, labelRoh, ref strafeBereitschaftÜber, pmWarnungen);
+                    else if (label.Contains("bereitschaft") && label.Contains("hart"))
+                    {
+                        string w = wert.ToLower();
+                        bereitschaftHart = w == "ja" || w == "j";
+                        if (!bereitschaftHart && w != "" && w != "nein" && w != "n")
+                            pmWarnungen.Add($"PM '{labelRoh}': Wert '{wert}' nicht erkannt (erlaubt: ja/nein) -> es gilt 'nein'.");
+                    }
+                    else if (label.Contains("bereitschaft") && !label.Contains("strafe"))
+                    {
+                        if (Bereitschaft.TryLiesAnzahl(wert, out int[] gelesen))
+                            bereitschaftProTag = gelesen;
+                        else
+                            pmWarnungen.Add($"PM '{labelRoh}': Wert '{wert}' nicht lesbar -> keine Vorgabe. Erlaubt: eine " +
+                                            "Zahl für alle Tage (z.B. '3') oder fünf Zahlen für Mo bis Fr (z.B. '3,3,2,3,3').");
                     }
                     // Fächer ohne Spätzählung: kommaseparierte Liste exakter
                     // Fach-Strings. Früh geprüft, damit kein anderes PM-Label
@@ -1159,6 +1202,12 @@ namespace Stundenplan_V2
             // Spät-Statics oben), damit erlaubte Mehrfach-Verplanung und Prüfung
             // garantiert konsistent bleiben.
             PlanValidator.BeliebigOftFaecher = beliebigOftFaecher;
+
+            // Bereitschaften in der 1. Stunde: ebenso zentral für Solver, Prüfung
+            // und Plan-Editor. Ohne Zahl in PM ist die Vorgabe aus.
+            Bereitschaft.Aktuell = new Bereitschaft(
+                bereitschaftProTag, bereitschaftHart,
+                strafeBereitschaftFehlt, strafeBereitschaftÜber, strafeVberStattUv, höchstzahlVber);
 
             // Spät-Früh-Regel: Schwellen + Marker-Sets für die parallele Zählung
             // in PlanBewertung.Berechne (damit angezeigte Qualität und Solver-Ziel

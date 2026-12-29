@@ -27,6 +27,8 @@ namespace Stundenplan_V2
         public class PMZeile : INotifyPropertyChanged
         {
             public int ExcelZeile { get; set; }
+            // Zeile gibt es in der Datei noch nicht; sie entsteht erst beim Speichern.
+            public bool Neu { get; set; }
             public string Beschriftung { get; set; } = "";
 
             private string _wert = "";
@@ -98,12 +100,41 @@ namespace Stundenplan_V2
                         Bemerkung = row.Cell(3).GetString().Trim()
                     });
                 }
+
+                ErgänzeBereitschaft(sheet.LastRowUsed()?.RowNumber() ?? 0);
             }
             catch (Exception ex)
             {
                 MessageBox.Show("Konnte 'PM' nicht lesen: " + ex.Message,
                     "Fehler", MessageBoxButton.OK, MessageBoxImage.Error);
             }
+        }
+
+        // Ältere Dateien kennen die Zeilen für die Bereitschaften in der 1. Stunde
+        // nicht. Sie erscheinen hier am Ende und kommen mit „Speichern“ in die Datei.
+        // Ohne Zahl in der ersten Zeile bleibt die Vorgabe aus.
+        private void ErgänzeBereitschaft(int letzteZeile)
+        {
+            foreach (var z in Zeilen)
+                if (z.Beschriftung.IndexOf("bereitschaft", StringComparison.OrdinalIgnoreCase) >= 0) return;
+
+            var neu = new (string beschriftung, string wert, string bemerkung)[]
+            {
+                ("Bereitschaften 1. Stunde", "",
+                 "so viele Lehrkräfte mit UV oder Vber je Tag in der 1. Stunde: eine Zahl (3) oder Mo–Fr (3,3,2,3,3); leer = aus"),
+                ("Bereitschaften 1. Stunde hart", "nein", "ja = die Zahl darf nie unterschritten werden"),
+                ("Strafe fehlende Bereitschaft", Bereitschaft.StandardStrafeFehlt.ToString(), "je fehlender, nur bei hart = nein"),
+                ("Strafe überzählige Bereitschaft", Bereitschaft.StandardStrafeÜber.ToString(), "je Bereitschaft über der Zahl"),
+                ("Strafe Vber statt UV", Bereitschaft.StandardStrafeVber.ToString(), "je Platz bis zur Zahl, den nicht UV füllt (bevorzugt UV)"),
+                ("Höchstzahl Vber 1. Stunde je Lehrkraft", "1", "pro Woche; leer = keine Grenze"),
+            };
+            int zeile = letzteZeile + 1;   // eine Leerzeile Abstand
+            foreach (var (beschriftung, wert, bemerkung) in neu)
+                Zeilen.Add(new PMZeile
+                {
+                    ExcelZeile = ++zeile, Neu = true,
+                    Beschriftung = beschriftung, Wert = wert, Bemerkung = bemerkung
+                });
         }
 
         private void BtnSpeichern_Click(object sender, RoutedEventArgs e)
@@ -153,6 +184,7 @@ namespace Stundenplan_V2
 
                 foreach (var z in Zeilen)
                 {
+                    if (z.Neu) sheet.Cell(z.ExcelZeile, 1).Value = z.Beschriftung;
                     sheet.Cell(z.ExcelZeile, 2).Value = z.Wert;
                     sheet.Cell(z.ExcelZeile, 3).Value = z.Bemerkung;
                 }

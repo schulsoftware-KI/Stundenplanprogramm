@@ -38,7 +38,10 @@ namespace Stundenplan_V2
             // Fehlende NuHos je Zeitslot (NuHoAnalyse.BaueSolverFehlende);
             // null/leer = die NuHo-Strafe gehört nicht zum Ziel.
             List<IntVar> nuHoFehltVars = null,
-            int strafeNuHo = 0)
+            int strafeNuHo = 0,
+            // Strafpunkte der Bereitschaften in der 1. Stunde
+            // (BereitschaftsPlan.BaueModell); null = keine Vorgabe.
+            LinearExpr? bereitschaftStrafe = null)
         {
             doppelSelberTagVars ??= new List<BoolVar>();
             spätFrühVars ??= new List<BoolVar>();
@@ -64,6 +67,8 @@ namespace Stundenplan_V2
 
             if (nuHoFehltVars != null && nuHoFehltVars.Count > 0)
                 ziel = ziel - LinearExpr.Sum(nuHoFehltVars) * strafeNuHo;
+            if (bereitschaftStrafe is not null)
+                ziel = ziel - bereitschaftStrafe;
             return ziel;
         }
     }

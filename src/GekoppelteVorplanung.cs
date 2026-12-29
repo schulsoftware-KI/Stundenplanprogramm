@@ -137,7 +137,8 @@ public static class GekoppelteVorplanung
             fortschritt: null, abbruch: abbruch, darfDiagnose: null,
             zeitlimitOverride: phase1Limit,
             // Der Kern ist nur ein Teil des Plans: Seine Lücken füllt erst Phase 2,
-            // NuHos lassen sich hier noch nicht beurteilen.
+            // NuHos und Bereitschaften in der 1. Stunde lassen sich hier noch nicht
+            // beurteilen.
             mitNuHo: false);
 
         if (abbruch.IsCancellationRequested)
@@ -384,7 +385,8 @@ public static class GekoppelteVorplanung
             schnell: schnell,
             fixRelaxBeiFixInfeasible: fixRelax,
             nuHoSollwert: mitNuHo ? input.NuHoSollwertProZeitslot : 0,
-            strafeNuHo: input.StrafeZuWenigNuHo);
+            strafeNuHo: input.StrafeZuWenigNuHo,
+            ohneBereitschaft: !mitNuHo);
     }
 
     // Kleiner Log-Präfix-Wrapper, damit Phasen-Ausgaben eingerückt erscheinen.

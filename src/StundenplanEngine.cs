@@ -111,6 +111,7 @@ namespace Stundenplan_V2
         {
             SpäteDoppel, GrossePausen, Doppelstunden, Fachraum, KlassenSperren,
             FachProKlasseTag, DreiInFolge, Tagesregel,
+            Bereitschaft, VberHöchstzahl,
             LehrerSperren, FreieTage, FreieStunden,
             HohlWoche, Folge, StdTag, DoppelHohl, DreifachHohl,
             BadUnits, SpätFrüh
@@ -181,6 +182,19 @@ namespace Stundenplan_V2
         // =====================================================
         private static SchnellSolverOptionen _schnell = null;
         private static bool _schnellCapsAus = false;
+
+        // Bereitschaften in der 1. Stunde (PM, siehe Bereitschaft.cs). Aus nur für
+        // Läufe, die nicht den ganzen Plan legen (Phase 1 der gekoppelten
+        // Vorplanung). Jeder Einstiegspunkt setzt den Schalter neu.
+        private static bool _bereitschaftAus = false;
+        private static Bereitschaft BereitschaftImLauf =>
+            _bereitschaftAus ? Bereitschaft.Aus : Bereitschaft.Aktuell;
+
+        // Dieselbe Vorgabe für das Diagnosemodell, falls ein Teil davon hart gilt;
+        // sonst null.
+        private static Bereitschaft? HarteBereitschaft() =>
+            BereitschaftImLauf.Aktiv && (BereitschaftImLauf.Hart || BereitschaftImLauf.HöchstzahlVber.HasValue)
+                ? BereitschaftImLauf : null;
 
         // Fix-Relax: erlaubt den einmaligen Wiederholungslauf mit toleranten
         // Fixierungs-Konflikten, wenn der Grundlauf allein an den FixUNrn
@@ -908,7 +922,10 @@ namespace Stundenplan_V2
             HashSet<string> lehrerSpätFrühMinus3Hart = null,
             int spätGrenzeFolgetag = 8,
             int frühGrenzeFolgetag = 1,
-            int schwelleStdTagVortag = 0)
+            int schwelleStdTagVortag = 0,
+            // Bereitschaften in der 1. Stunde (eigene Diagnosestufe); null = nicht
+            // im Modell. Eingebaut werden nur die harten Teile.
+            Bereitschaft? bereitschaftHart = null)
         {
             // Abbruch VOR dem Modellbau: die Diagnose-Kaskade ruft diese Methode
             // reihum mit über einem Dutzend Flag-Kombinationen auf. Ohne diese
@@ -1339,6 +1356,11 @@ namespace Stundenplan_V2
             // === OPTIONAL: Verbot Bad units (späte päd. Einheiten je Lehrer) ===
             if (verbotBadUnitsLehrer != null && verbotBadUnitsLehrer.Count > 0)
                 PlanBewertung.AddVerbotBadUnits(model, x, blocks, slots, verbotBadUnitsLehrer);
+
+            // === OPTIONAL: Bereitschaften in der 1. Stunde (Mindest- und Höchstzahl) ===
+            if (bereitschaftHart != null)
+                new BereitschaftsPlan(bereitschaftHart, blocks, slots).BaueModell(
+                    model, x, mindestzahl: true, höchstzahl: true, mitStrafen: false);
 
             var solver = new CpSolver();
             solver.StringParameters = $"max_time_in_seconds:{timeoutSekunden}";
@@ -3047,6 +3069,9 @@ namespace Stundenplan_V2
             if (lehrerSpätFrühMinus3 != null && lehrerSpätFrühMinus3.Count > 0)
                 spätFrühHart = new HashSet<string>(lehrerSpätFrühMinus3);
 
+            // Bereitschaften in der 1. Stunde: nur, wenn etwas davon hart gilt.
+            var bereitschaftHart = HarteBereitschaft();
+
             // Jetzt steht fest, welche Stufen überhaupt laufen.
             stufenGesamt = 6
                 + ((grossePausen != null && grossePausen.Count > 0) ? 1 : 0)
@@ -3054,6 +3079,7 @@ namespace Stundenplan_V2
                 + ((stdRegelnHart != null && stdRegelnHart.Count > 0) ? 1 : 0)
                 + (extraFreieStundenHart != null ? 1 : 0)
                 + (spätFrühHart != null ? 1 : 0)
+                + (bereitschaftHart != null ? 1 : 0)
                 + (verbotBadUnitsLehrer != null ? 1 : 0);
 
             // ============================================================
@@ -3093,7 +3119,8 @@ namespace Stundenplan_V2
                 bool mitKeine3InFolge = true,
                 bool mitVerbotBadUnits = true,
                 bool mitFreeHourHart = true,
-                bool mitSpätFrüh = true)
+                bool mitSpätFrüh = true,
+                bool mitBereitschaft = true)
                 => LöseModellMitFlags(blocks, slots, B, S, ignoriereLehrerSperren,
                     mitKlassenSperren: mitKlassenSperren,
                     fachraumLimit: fachraumLimit, mitRäume: mitRäume,
@@ -3115,6 +3142,7 @@ namespace Stundenplan_V2
                     spätGrenzeFolgetag: spätGrenzeFolgetag,
                     frühGrenzeFolgetag: frühGrenzeFolgetag,
                     schwelleStdTagVortag: schwelleStdTagVortag,
+                    bereitschaftHart: mitBereitschaft ? bereitschaftHart : null,
                     timeoutSekunden: tAuslass);
 
             // Kandidat für den Auslass-Test. 'Rang' sortiert die Ausgabe nach
@@ -3131,6 +3159,11 @@ namespace Stundenplan_V2
                 stellhebel.Add((2, "Große Pausen (keine Doppelstunde über die Pause)",
                     "Tabelle PM; Ausnahme je Unterricht über Spalte (E)",
                     () => VollesModell(mitGrossePausen: false)));
+
+            if (bereitschaftHart != null)
+                stellhebel.Add((2, "Bereitschaften in der 1. Stunde (Mindestzahl bzw. Höchstzahl Vber)",
+                    "Tabelle PM",
+                    () => VollesModell(mitBereitschaft: false)));
 
             if (extraFreieTageHart != null)
                 stellhebel.Add((3, $"Harte freie Tage ({extraFreieTageHart.Count} Lehrer)",
@@ -3816,6 +3849,20 @@ namespace Stundenplan_V2
                 }
             }
 
+            // Letzte Stufe: + Bereitschaften in der 1. Stunde = volles Modell.
+            if (bereitschaftHart != null)
+            {
+                var sBe = Schritt(StufenName(Bereitschaft.Name), tVoll, () => VollesModell());
+                if (StufeIstUrsache(sBe, Bereitschaft.Name, tVoll))
+                {
+                    DiagLog(log, "  [Diagnose]    → Die Bereitschaften in der 1. Stunde sind zusammen mit den übrigen Vorgaben nicht erfüllbar.");
+                    DiagLog(log, "  [Diagnose]    Prüfen in Tabelle PM: Zahl senken, „Bereitschaften 1. Stunde hart“ = nein oder " +
+                                 "„Höchstzahl Vber 1. Stunde je Lehrkraft“ erhöhen. In der UV: mehr Zeilen UV/Vber.");
+                    MeldeStellhebel(Bereitschaft.Name);
+                    return;
+                }
+            }
+
             if (gabUnentschieden)
             {
                 DiagLog(log, "  [Diagnose] ⚠ Keine Stufe konnte als bewiesen unlösbar nachgewiesen werden, " +
@@ -3950,8 +3997,13 @@ namespace Stundenplan_V2
             // NuHo-Strafe in der Suche (PM „NuHo-Sollwert pro Zeitslot“ und „Strafe
             // zu wenig NuHo“): wirkt nur, wenn beide größer als 0 sind.
             int nuHoSollwert = 0,
-            int strafeNuHo = 0)
+            int strafeNuHo = 0,
+            // Lauf nur über einen Teil der Unterrichte: ohne die Vorgabe
+            // „Bereitschaften 1. Stunde“ aus PM.
+            bool ohneBereitschaft = false)
         {
+            _bereitschaftAus = ohneBereitschaft;
+
             // Diagnose-Buffer für aktuellen Lauf zurücksetzen
             _infeasibleDetails.Clear();
             UrsacheGefunden = false;
@@ -4016,6 +4068,7 @@ namespace Stundenplan_V2
             };
 
             NuHoAnalyse.MeldeVorgabe(log, blocks, slots, lehrerStammdaten, nuHoSollwert, strafeNuHo, _fixRelaxErlaubt);
+            MeldeBereitschaft(blocks, slots, verbotMinus2Lehrer, _fixRelaxErlaubt, teilplanModus, log);
 
             // Live-Export: schreibt während des Laufs periodisch den aktuell
             // besten Zwischenstand in eine eigene, nummerierte Excel-Datei im
@@ -4762,6 +4815,11 @@ namespace Stundenplan_V2
                     var allgemein = new List<(ProbenRegel regel, string name, string wo, bool aktiv)>
                     {
                         (ProbenRegel.SpäteDoppel, "Verbot später Doppelstunden", "Tabelle PM", verbotSpäteDoppel),
+                        (ProbenRegel.Bereitschaft, "Mindestzahl Bereitschaften in der 1. Stunde",
+                            "Tabelle PM, „Bereitschaften 1. Stunde“ bzw. „… hart“",
+                            BereitschaftImLauf.Aktiv && BereitschaftImLauf.Hart),
+                        (ProbenRegel.VberHöchstzahl, "Höchstzahl Vber in der 1. Stunde je Lehrkraft", "Tabelle PM",
+                            BereitschaftImLauf.Aktiv && BereitschaftImLauf.HöchstzahlVber.HasValue),
                         (ProbenRegel.GrossePausen, "Große Pausen (keine Doppelstunde über die Pause)",
                             "Tabelle PM; Ausnahme je Unterricht: Spalte (E) in der UV", grossePausen != null && grossePausen.Count > 0),
                         (ProbenRegel.Doppelstunden, "Doppelstunden-Vorgaben", "Spalte „Dopp.Std.“ in der UV", true),
@@ -5807,6 +5865,11 @@ namespace Stundenplan_V2
                     .Where(v => !(v.Kategorie == "Wochenstunden" && offeneUNrn.Contains(v.UNr)))
                     // „Spät-Früh“ meldet die Prüfung auch für den weichen -2-Wunsch.
                     .Where(v => !(v.Kategorie == "Spät-Früh" && v.Details.Contains("-2 (Wunsch)")))
+                    // Im Teilplan gilt die Mindestzahl nur als Strafe; was fehlt, steht
+                    // in der Zeile „Bereitschaften 1. Stunde“ und hängt nicht an Fixierungen.
+                    .Where(v => !(v.Kategorie == Bereitschaft.Name &&
+                                  (welcherPlan.StartsWith("Teil", StringComparison.Ordinal) ||
+                                   welcherPlan.StartsWith("NKT", StringComparison.Ordinal))))
                     .ToList();
 
                 // Die Prüfung meldet nur -3-Sperren; mit „Verbot -2“ sind auch die
@@ -5915,6 +5978,24 @@ namespace Stundenplan_V2
                 log($"  ⚠ {SlotPruefung.Klassentext(k)}.");
             if (klassen.Count(k => k.Knapp) > maxKnapp)
                 log($"  ⚠ … und {klassen.Count(k => k.Knapp) - maxKnapp} weitere Klassen ohne Spielraum.");
+        }
+
+        // Bereitschaften in der 1. Stunde: Vorgabe und Erreichbarkeit vor dem Lauf.
+        // Fehler hier dürfen den Lauf nie verhindern.
+        private static void MeldeBereitschaft(
+            List<UnterrichtsBlock> blocks, List<ZeitSlot> slots,
+            bool verbotMinus2Lehrer, bool fixRelax, bool teilplan, Action<string>? log)
+        {
+            if (log == null || !BereitschaftImLauf.Aktiv) return;
+            try
+            {
+                new BereitschaftsPlan(BereitschaftImLauf, blocks, slots).MeldeVorgabe(
+                    log, zeile => DiagLog(log, zeile), _klassenGruppen, verbotMinus2Lehrer, fixRelax, teilplan);
+            }
+            catch (Exception ex)
+            {
+                log($"Prüfung der Bereitschaften in der 1. Stunde fehlgeschlagen: {ex.Message}");
+            }
         }
 
         // Harte Forderung „Freie Tage“ je Lehrkraft, genau wie im Solver
@@ -7049,6 +7130,31 @@ namespace Stundenplan_V2
             }
 
             // =====================================================
+            // BEREITSCHAFTEN IN DER 1. STUNDE (PM, siehe Bereitschaft.cs)
+            // Mindestzahl hart nur mit „hart“ = ja. Im Teilplan bleibt es bei der
+            // Strafe: Fällt eine UV-/Vber-Zeile weg, wäre er sonst unlösbar. Die
+            // Höchstzahl Vber je Lehrkraft gilt immer.
+            // Fix-Relax duldet so viele leere Plätze, wie allein die Fixierungen
+            // verursachen. „Lösung verbessern“ duldet den Stand des Ausgangsplans.
+            // =====================================================
+            var bereitschaftPlan = new BereitschaftsPlan(BereitschaftImLauf, blocks, slots);
+            LinearExpr? bereitschaftStrafe = null;
+            if (bereitschaftPlan.Aktiv)
+            {
+                bool mindestzahl = BereitschaftImLauf.Hart && !teilplanModus && !Entfällt(ProbenRegel.Bereitschaft);
+                int geduldetFehlend = mindestzahl && fixRelax && lnsLauf == null
+                    ? bereitschaftPlan.VerlustDurchFixierungen(_klassenGruppen, verbotMinus2Lehrer) : 0;
+                if (geduldetFehlend > 0)
+                    Gelockert(Bereitschaft.Name,
+                        $"{geduldetFehlend} von {bereitschaftPlan.Plätze} Plätzen durch Fixierungen nicht zu füllen");
+                bereitschaftStrafe = bereitschaftPlan.BaueModell(model, x,
+                    mindestzahl: mindestzahl,
+                    höchstzahl: !Entfällt(ProbenRegel.VberHöchstzahl),
+                    ausgangsplan: lnsLauf?.Ausgangsplan,
+                    erlaubteFehlende: geduldetFehlend);
+            }
+
+            // =====================================================
             // ZIELFUNKTION
             // =====================================================
             var earlyVars = new List<BoolVar>();
@@ -7925,7 +8031,8 @@ namespace Stundenplan_V2
                 spätFrühVars: spätFrühVars,
                 strafeSpätFrüh: strafeSpätFrüh,
                 nuHoFehltVars: nuHoFehltVars,
-                strafeNuHo: strafeNuHo);
+                strafeNuHo: strafeNuHo,
+                bereitschaftStrafe: bereitschaftStrafe);
 
             // Fix-Relax: Summe der geduldeten Verstöße, die sich vielleicht
             // vermeiden lassen (für Schritt 1, siehe SOLVER). Die Zielfunktion
@@ -9245,6 +9352,7 @@ namespace Stundenplan_V2
                                     mitDoppelstunden: true,
                                     mitFachProKlasseProTag: true,
                                     stdRegelnHart: stdRegelnHartDiag,
+                                    bereitschaftHart: HarteBereitschaft(),
                                     timeoutSekunden: timeout > 0 ? timeout : diagTimeout);
 
                             // Alle Lehrer mit Sperren sammeln
@@ -9410,6 +9518,8 @@ namespace Stundenplan_V2
             int bestBad = badEinheiten.Count(v => solver.Value(v) == 1);
 
             lösungen.Add((bestQuality, bestBad, bestBelegung, labelPrefix + "_1"));
+            if (bereitschaftPlan.Aktiv)
+                log?.Invoke($"  {labelPrefix}_1 – {bereitschaftPlan.ErgebnisText(bestBelegung)}");
 
             // Ein "Block-Umzug" ändert i.d.R. 2 Zellen (alter Slot 0, neuer Slot 1),
             // daher Umrechnung Blöcke -> Bits für die Hamming-Abstands-Constraint.
@@ -9477,6 +9587,8 @@ namespace Stundenplan_V2
                 int badCount = badEinheiten.Count(v => solver.Value(v) == 1);
 
                 lösungen.Add((quality, badCount, belegung, labelPrefix + "_" + (k + 1)));
+                if (bereitschaftPlan.Aktiv)
+                    log?.Invoke($"  {labelPrefix}_{k + 1} – {bereitschaftPlan.ErgebnisText(belegung)}");
                 bestBelegung = belegung;
             }
 
@@ -10548,6 +10660,10 @@ namespace Stundenplan_V2
                 // fixierte Stunde beteiligt ist – also nie fixierungsbedingt.
                 if (v.Kategorie == PlanValidator.KatSpäteDoppel ||
                     v.Kategorie == PlanValidator.KatBadUnits) return false;
+                // Höchstzahl Vber ebenso; bei der Mindestzahl fehlen Stunden, dafür
+                // ist keine der vorhandenen fixierten der Grund.
+                if (v.Kategorie == Bereitschaft.Name ||
+                    v.Kategorie == Bereitschaft.NameHöchstzahl) return false;
                 if (v.Kategorie == "DoppelHohl" || v.Kategorie == "DreifachHohl") return LückeFixBedingt(v);
                 // Wochen- bzw. Tagesregeln ohne Slot (Doppelstunden, Hohlstunden,
                 // Std./Tag …): eigene Prüfung über die Stunden der betroffenen UNrn.
@@ -10827,6 +10943,7 @@ namespace Stundenplan_V2
             _klassenGruppen = klassenGruppen ?? KlassenGruppen.Leer;
 
             // Stabilitätsmodus nutzt den schnellen Solver NICHT (eigenes Feature).
+            _bereitschaftAus = false;
             _schnell = null;
             _schnellCapsAus = false;
 
@@ -10950,6 +11067,7 @@ namespace Stundenplan_V2
                         $"Gewicht {stabilitaetsGewicht}.");
             NuHoAnalyse.MeldeVorgabe(log, blocks, slots, lehrerStammdaten, nuHoSollwert, strafeNuHo,
                 fixRelaxBeiFixInfeasible);
+            MeldeBereitschaft(blocks, slots, verbotMinus2Lehrer, fixRelaxAktiv, teilplanModus, log);
 
             // Unterrichte mit unverplanten Stunden im (angepassten) Startplan,
             // z. B. aus einem Teilplan oder neu in der UV. Ohne Teilplan müssen
@@ -11192,6 +11310,7 @@ namespace Stundenplan_V2
             // Statischen Laufzustand setzen wie im Stabilitätsmodus: eigene
             // Klassengruppen, kein schneller Solver, kein altes Abbruch-Token.
             _klassenGruppen = input.KlassenGruppen ?? KlassenGruppen.Leer;
+            _bereitschaftAus = false;
             _schnell = null;
             _schnellCapsAus = false;
             _laufAbbruch = System.Threading.CancellationToken.None;

@@ -1185,6 +1185,13 @@ namespace Stundenplan_V2
                 }
             }
 
+            // =====================================================
+            // 14. BEREITSCHAFTEN IN DER 1. STUNDE (PM)
+            // Mindestzahl UV/Vber je Tag (nur mit „hart“ = ja) und Höchstzahl Vber
+            // je Lehrkraft. Vorgabe und Zählung: Bereitschaft.cs.
+            // =====================================================
+            verletzungen.AddRange(new BereitschaftsPlan(Bereitschaft.Aktuell, blocks, slots).Verstöße(belegung));
+
             return verletzungen;
         }
 
@@ -1249,7 +1256,9 @@ namespace Stundenplan_V2
                 .Where(v => !v.Kategorie.StartsWith("Hinweis", StringComparison.OrdinalIgnoreCase))
                 .Where(v => !(v.Kategorie == "Spät-Früh" && v.Details.Contains("-2 (Wunsch)")))
                 .Where(v => v.Kategorie != "HohlWoche" && v.Kategorie != "DoppelHohl" &&
-                            v.Kategorie != "DreifachHohl")
+                            v.Kategorie != "DreifachHohl" &&
+                            // Zu wenige Bereitschaften: Nicht fixierte füllen noch auf.
+                            v.Kategorie != Bereitschaft.Name)
                 .Where(v => !(v.Kategorie == "Std./Tag" && v.Details.Contains("(unterschritten)")))
                 .ToList();
 
@@ -1374,6 +1383,8 @@ namespace Stundenplan_V2
                     [KatSpäteDoppel]    = XLColor.LightBlue,
                     [KatBadUnits]       = XLColor.LightSalmon,
                     ["Fachraum-Limit"]  = XLColor.LightSteelBlue,
+                    [Bereitschaft.Name] = XLColor.LightGoldenrodYellow,
+                    [Bereitschaft.NameHöchstzahl] = XLColor.LightGoldenrodYellow,
                     // Checkup FixUNrn: was der Fix-Relax-Lauf dulden würde (FR-3).
                     ["Fix-Relax-Duldung"] = XLColor.LightCyan,
                 };

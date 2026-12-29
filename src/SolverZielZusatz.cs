@@ -5,10 +5,11 @@ using System.Linq;
 namespace Stundenplan_V2
 {
     /// <summary>
-    /// Die vier Posten der Solver-Zielfunktion, die in PlanBewertung (angezeigte
+    /// Die fünf Posten der Solver-Zielfunktion, die in PlanBewertung (angezeigte
     /// Qualität) fehlen: Belohnung freier Tage/Bänder, Strafe Std.-Folge,
-    /// „Fächer-Doppelstd. nicht am selben Tag“ (LNS-2, 519) und die Strafe für
-    /// fehlende NuHos (NH, 540). „Lösung verbessern“
+    /// „Fächer-Doppelstd. nicht am selben Tag“ (LNS-2, 519), die Strafe für
+    /// fehlende NuHos (NH, 540) und die Bereitschaften in der 1. Stunde (BE, 570).
+    /// „Lösung verbessern“
     /// rechnet sie zur Gesamtqualität dazu und verfolgt damit dasselbe Ziel wie
     /// Button 10. Zählweise wie in StundenplanEngine.PlanenIntern.
     ///
@@ -45,7 +46,10 @@ namespace Stundenplan_V2
         private readonly List<List<DoppelGruppen.Gruppe>> _doppelKlassen = new List<List<DoppelGruppen.Gruppe>>();
         private readonly List<int[]> _doppelTage = new List<int[]>();
 
-        /// <summary>false = keiner der vier Posten ist in PM/StD aktiv.</summary>
+        // Bereitschaften in der 1. Stunde (PM); zählt selbst, siehe Bereitschaft.cs.
+        private readonly BereitschaftsPlan _bereitschaft;
+
+        /// <summary>false = keiner der fünf Posten ist in PM/StD aktiv.</summary>
         public bool Aktiv { get; }
 
         public SolverZielZusatz(List<UnterrichtsBlock> blocks, List<ZeitSlot> slots, StundenplanInput input)
@@ -142,18 +146,20 @@ namespace Stundenplan_V2
                     .ToList();
             }
 
+            _bereitschaft = new BereitschaftsPlan(Bereitschaft.Aktuell, blocks, slots);
+
             Aktiv = _gewichtFrei != 0 || _lehrerTage.Any(t => t.FolgeLimit > 0) || _doppelKlassen.Count > 0 ||
-                    nuHoImZiel;
+                    nuHoImZiel || _bereitschaft.Aktiv;
         }
 
         private static int NuHoPlatz(int tag, int stunde) =>
             tag * NuHoBreite + stunde - NuHoAnalyse.ErsterNuHoSlot;
 
-        /// <summary>Summe der vier Posten: Belohnungen minus Strafen.</summary>
+        /// <summary>Summe der fünf Posten: Belohnungen minus Strafen.</summary>
         public int Berechne(int[,] belegung)
         {
             if (!Aktiv) return 0;
-            int wert = 0;
+            int wert = -_bereitschaft.Strafe(belegung);
 
             bool nuHoImZiel = _nuHoPlätze.Length > 0;
             var nuHos = nuHoImZiel ? new int[_anzahlTage * NuHoBreite] : Array.Empty<int>();

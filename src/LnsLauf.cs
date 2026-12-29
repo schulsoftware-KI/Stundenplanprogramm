@@ -474,9 +474,13 @@ namespace Stundenplan_V2
                     break;
 
                 case VerbesserungsZiel.Hohlstunden:
-                    foreach (var u in BelegtJeLehrerTag(model, x))
+                    foreach (var (u, vber) in BelegtJeLehrerTag(model, x, vberErlaubt: true))
                     {
                         int n = u.Length;
+                        // Jede Vber-Stunde ist eine Hohlstunde, auch am Tagesrand.
+                        // Liegt sie in einer Lücke, zählt der Platz nur einmal: Dort
+                        // ist u = 1, die Lückenformel unten ergibt also 0.
+                        strafen.AddRange(vber);
                         if (n < 3) continue;
                         // vor[i] = Unterricht vor Stunde i, nach[i] = Unterricht nach Stunde i
                         var vor = new BoolVar[n];
@@ -503,7 +507,7 @@ namespace Stundenplan_V2
                     break;
 
                 case VerbesserungsZiel.Einzelstunden:
-                    foreach (var u in BelegtJeLehrerTag(model, x))
+                    foreach (var (u, _) in BelegtJeLehrerTag(model, x, vberErlaubt: false))
                     {
                         // Genau eine Stunde am Tag: belegt[i] minus alle anderen = 1.
                         var einzel = model.NewBoolVar("lns_einzel");
@@ -554,23 +558,46 @@ namespace Stundenplan_V2
             return strafen.Count == 0 ? LinearExpr.Constant(0) : LinearExpr.Sum(strafen) * -1;
         }
 
-        // Je Lehrkraft und Tag: belegt[i] = Unterricht in der i-ten Stunde. Alle
-        // Unterrichte zählen, auch die nicht verschiebbaren.
-        private List<BoolVar[]> BelegtJeLehrerTag(CpModel model, BoolVar[,] x)
+        // Je Lehrkraft und Tag: belegt[i] = Unterricht oder Vber in der i-ten Stunde.
+        // Alle Unterrichte zählen, auch die nicht verschiebbaren. vber (nur mit
+        // vberErlaubt) = je Platz „hier liegt nur Vber“, nur nach unten begrenzt.
+        private List<(BoolVar[] belegt, List<BoolVar> vber)> BelegtJeLehrerTag(
+            CpModel model, BoolVar[,] x, bool vberErlaubt)
         {
-            var ergebnis = new List<BoolVar[]>();
+            var ergebnis = new List<(BoolVar[] belegt, List<BoolVar> vber)>();
             foreach (var name in _blocks.SelectMany(b => b.Teile.Select(t => t.Lehrer)).Distinct())
             {
                 var seine = Enumerable.Range(0, _B)
                     .Where(b => _blocks[b].Teile.Any(t => t.Lehrer == name)).ToList();
+                var vberBlöcke = vberErlaubt
+                    ? seine.Where(b => Hohlstunden.NurVber(_blocks[b], name)).ToList()
+                    : new List<int>();
+                var unterricht = seine.Except(vberBlöcke).ToList();
+
                 foreach (var tag in _tagSlots)
-                    ergebnis.Add(tag.Select(s =>
+                {
+                    var vber = new List<BoolVar>();
+                    var belegt = tag.Select(s =>
                     {
                         var u = model.NewBoolVar("lns_u");
                         foreach (int b in seine) model.Add(u >= x[b, s]);
                         model.Add(LinearExpr.Sum(seine.Select(b => x[b, s])) >= u);
                         return u;
-                    }).ToArray());
+                    }).ToArray();
+
+                    if (vberBlöcke.Count > 0)
+                        foreach (int s in tag)
+                        {
+                            var v = model.NewBoolVar("lns_vber");
+                            foreach (int b in vberBlöcke)
+                            {
+                                if (unterricht.Count == 0) model.Add(v >= x[b, s]);
+                                else model.Add(v >= x[b, s] - LinearExpr.Sum(unterricht.Select(k => x[k, s])));
+                            }
+                            vber.Add(v);
+                        }
+                    ergebnis.Add((belegt, vber));
+                }
             }
             return ergebnis;
         }

@@ -459,6 +459,10 @@ namespace Stundenplan_V2
             // (Spalte B). Diese Fächer dürfen pro Klasse mehrfach pro Tag liegen.
             var beliebigOftFaecher = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
+            // "Fächer, die nicht als Unterricht zählen": kommaseparierte Liste, siehe
+            // VberErsteStunde.cs. null = Zeile fehlt, dann gilt der Standard dort.
+            string? keinUnterricht = null;
+
             // Hinweise auf PM-Werte, die sich nicht sauber lesen ließen.
             var pmWarnungen = new List<string>();
 
@@ -553,6 +557,11 @@ namespace Stundenplan_V2
                                 wert.Split(',').Select(t => t.Trim()).Where(t => !string.IsNullOrEmpty(t)),
                                 StringComparer.OrdinalIgnoreCase);
                     }
+                    // "Fächer, die nicht als Unterricht zählen". Das Wort "unterricht"
+                    // kommt in keiner anderen PM-Beschriftung vor. Leer = nur Vber.
+                    else if (label.Contains("unterricht") &&
+                             (label.Contains("fächer") || label.Contains("faecher")))
+                        keinUnterricht = wert;
                     // "Später Tag (Vortag) -> späterer Beginn am Folgetag": PM-Zeilen.
                     // Semantik der Tag-Bezeichnung:
                     //   Spätgrenze  gilt am VORTAG   (Tag mit den späten Stunden)
@@ -755,6 +764,9 @@ namespace Stundenplan_V2
             }
 
             PlanBewertung.ErsteSpaeteStunde = ersteSpaeteStunde;
+
+            // Wird IMMER gesetzt, damit nicht der Stand der zuvor geladenen Datei bleibt.
+            VberErsteStunde.SetzeKeinUnterricht(keinUnterricht);
 
             // =====================================================
             // AUSNAHMEN ZWK – Sheet "Ausnahmen ZWK" (direkt hinter SpätSchwelle)

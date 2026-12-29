@@ -17,7 +17,7 @@ namespace Stundenplan_V2
         /// <summary>Bei weiteren Tests nicht mehr fragen.</summary>
         private bool _nichtMehrFragen;
 
-        private MehrZeitDialog(string test, int bisherSekunden, bool abbrechbar)
+        private MehrZeitDialog(string test, int bisherSekunden)
         {
             InitializeComponent();
 
@@ -28,9 +28,7 @@ namespace Stundenplan_V2
             LblHinweis.Text =
                 "Der Test beginnt mit der neuen Laufzeit von vorn. Sie gilt nur für diesen Test. " +
                 "Überspringen: Der Test bleibt unentschieden, die Suche geht mit dem nächsten weiter." +
-                (abbrechbar
-                    ? "\nDie Rechnung lässt sich im Suchfenster jederzeit über „Abbrechen“ beenden."
-                    : "\nDas Programm reagiert während der Rechnung nicht, der Test lässt sich hier nicht vorzeitig abbrechen.");
+                "\nDie Rechnung lässt sich im Statusfenster jederzeit über „Abbrechen“ beenden.";
 
             // Vorgabe: doppelte bisherige Zeit.
             int vorgabe = (int)Math.Min((long)bisherSekunden * 2, StundenplanEngine.MehrZeitMaxSekunden);
@@ -48,9 +46,9 @@ namespace Stundenplan_V2
         /// StundenplanEngine.MehrZeitRückfrage. Auf dem UI-Thread aufrufen.
         /// </summary>
         public static (int sekunden, bool nichtMehrFragen) Frage(
-            Window besitzer, string test, int bisherSekunden, bool abbrechbar)
+            Window besitzer, string test, int bisherSekunden)
         {
-            var dialog = new MehrZeitDialog(test, bisherSekunden, abbrechbar) { Owner = besitzer };
+            var dialog = new MehrZeitDialog(test, bisherSekunden) { Owner = besitzer };
             dialog.ShowDialog();
             return (dialog._sekunden, dialog._nichtMehrFragen);
         }

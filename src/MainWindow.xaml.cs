@@ -45,6 +45,9 @@ namespace Stundenplan_V2
         // Statusfenster von „14. Lösung verbessern“ (null = es läuft keine Verbesserung)
         private VerbesserungsStatusFenster? _verbesserungsFenster;
 
+        // Statusfenster von „15. Minimale Änderungen“ (null = es läuft keine)
+        private MinimalAenderungStatusFenster? _minimalFenster;
+
         public MainWindow()
         {
             InitializeComponent();
@@ -75,6 +78,14 @@ namespace Stundenplan_V2
             {
                 e.Cancel = true;
                 Dispatcher.BeginInvoke(new Action(FrageVerbesserungAbbrechen));
+                return;
+            }
+
+            // Ebenso „15. Minimale Änderungen“ (574).
+            if (_minimalFenster != null)
+            {
+                e.Cancel = true;
+                Dispatcher.BeginInvoke(new Action(FrageMinimalAenderungAbbrechen));
                 return;
             }
 
@@ -135,6 +146,23 @@ namespace Stundenplan_V2
 
             if (antwort == MessageBoxResult.Yes)
                 fenster.FordereAbbruchAn(); // wirkungslos, falls der Lauf inzwischen fertig ist
+        }
+
+        private void FrageMinimalAenderungAbbrechen()
+        {
+            var fenster = _minimalFenster;
+            if (fenster == null) return; // inzwischen fertig
+
+            var antwort = MessageBox.Show(
+                fenster,
+                "„15. Minimale Änderungen“ rechnet noch.\n\n" +
+                "Soll der Lauf abgebrochen werden? Bis dahin gefundene Pläne werden " +
+                "gespeichert. Danach lässt sich das Programm beenden.",
+                "Programm beenden",
+                MessageBoxButton.YesNo, MessageBoxImage.Question);
+
+            if (antwort == MessageBoxResult.Yes)
+                fenster.FordereAbbruchAn();
         }
 
         // =====================================================
@@ -1176,7 +1204,7 @@ namespace Stundenplan_V2
                         "Rückfrage offen: Soll der Auslass-Test mehr Laufzeit bekommen? "
                         + "Solange die Antwort aussteht, rechnet die Engine nicht weiter. "
                         + "Falls das Fragefenster nicht zu sehen ist: über die Taskleiste nach vorn holen.");
-                    return MehrZeitDialog.Frage(fenster, test, bisher, abbrechbar: true);
+                    return MehrZeitDialog.Frage(fenster, test, bisher);
                 }
                 finally
                 {
@@ -4023,11 +4051,20 @@ namespace Stundenplan_V2
         // =====================================================
         // BUTTON 11 – MINIMALE ÄNDERUNGEN (SOLVER)
         // =====================================================
-        private void BtnMinimalAenderung_Click(object sender, RoutedEventArgs e)
+        private async void BtnMinimalAenderung_Click(object sender, RoutedEventArgs e)
         {
             if (input == null)
             {
                 MessageBox.Show("Bitte zuerst Excel-Datei laden (Button 1).");
+                return;
+            }
+
+            // Läuft noch eine Suche (Button 10), nicht gleichzeitig rechnen: Die Engine
+            // verträgt nur einen Lauf, und beide schreiben am Ende dieselben Blätter.
+            if (OwnedWindows.OfType<SucheStatusFenster>().Any())
+            {
+                MessageBox.Show("Es läuft noch eine Suche. Bitte erst abwarten oder dort „Abbrechen“ drücken.",
+                    "Minimale Änderungen", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
 
@@ -4083,27 +4120,7 @@ namespace Stundenplan_V2
                 (dialog.TeilplanFixierteBehalten ? ", fixierte Unterrichte nie weglassen" : "") +
                 ")");
 
-            var statusFenster = new Window
-            {
-                Title = "Bitte warten", Width = 300, Height = 120,
-                WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                Owner = this, ResizeMode = ResizeMode.NoResize,
-                WindowStyle = WindowStyle.ToolWindow, Topmost = true
-            };
-            statusFenster.Content = new System.Windows.Controls.TextBlock
-            {
-                Text = dialog.TeilplanAktiv
-                    ? "Solver läuft (Minimale Änderungen, Teilplan)..."
-                    : "Solver läuft (Minimale Änderungen)...",
-                FontSize = 14, HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-                TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center,
-                Margin = new Thickness(10, 0, 10, 0)
-            };
-            statusFenster.Show();
-            System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(
-                System.Windows.Threading.DispatcherPriority.Render, new Action(() => { }));
-
+            TxtStatus.Text = "Minimale Änderungen: Lauf läuft …";
             try
             {
                 bool meldeMinus2 = input.VerbotMinus2Verletzungen || input.StrafeMinus2Verletzungen > 0;
@@ -4111,45 +4128,6 @@ namespace Stundenplan_V2
                 // Ausgangsplan auf die AKTUELLEN input.Blocks umrechnen (Zuordnung per UNr),
                 // siehe BildeAusgangsplanAufAktuelleBlocks.
                 var ausgangsplanMapped = BildeAusgangsplanAufAktuelleBlocks(ausgangsLösung);
-
-                // Rückfrage vor der Ursachensuche, falls der Plan unlösbar ist
-                // (wie bei Knopf 10). Der Lauf läuft hier im UI-Thread, daher
-                // direkt fragen; das Statusfenster ist Besitzer, damit die Frage
-                // nicht hinter dem (obersten) Statusfenster verschwindet.
-                // Die Engine fragt höchstens einmal je Lauf.
-                Func<bool> darfDiagnose = () =>
-                {
-                    var antwort = MessageBox.Show(statusFenster,
-                        "Der Plan ist mit den aktuellen Vorgaben unlösbar.\n\n" +
-                        "Soll das Programm jetzt nach der Ursache suchen?\n" +
-                        "Diese Suche kann je nach Modellgröße mehrere Minuten dauern; " +
-                        "das Programm reagiert währenddessen nicht.\n\n" +
-                        "Tipp: Mit „Teilplan zulassen“ bleiben nicht verplanbare Unterrichte offen, " +
-                        "statt dass der Lauf scheitert.\n\n" +
-                        "[Ja] = Ursache suchen (Details erscheinen im Log)\n" +
-                        "[Nein] = keine Suche, Lauf beenden",
-                        "Unlösbar – Ursache suchen?",
-                        MessageBoxButton.YesNo, MessageBoxImage.Question);
-                    bool suchen = antwort == MessageBoxResult.Yes;
-                    if (suchen && statusFenster.Content is System.Windows.Controls.TextBlock statusText)
-                    {
-                        statusText.Text = "Ursachensuche läuft...";
-                        System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(
-                            System.Windows.Threading.DispatcherPriority.Render, new Action(() => { }));
-                    }
-                    return suchen;
-                };
-
-                // Rückfrage „Mehr Laufzeit?“ bei unentschiedenen Auslass-Tests (wie
-                // bei Knopf 10). Nach der Antwort das Statusfenster neu zeichnen,
-                // weil der UI-Thread danach wieder rechnet.
-                StundenplanEngine.MehrZeitRückfrage = (test, bisher) =>
-                {
-                    var antwort = MehrZeitDialog.Frage(statusFenster, test, bisher, abbrechbar: false);
-                    System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(
-                        System.Windows.Threading.DispatcherPriority.Render, new Action(() => { }));
-                    return antwort;
-                };
 
                 // Tauschlösung als Ausgangsplan? Button 11 rechnet mit den Lehrern
                 // aus der UV (input.Blocks), nicht mit den getauschten Lehrern der
@@ -4160,65 +4138,18 @@ namespace Stundenplan_V2
                         "(Tauschlösung). „Minimale Änderungen“ rechnet mit den Lehrern aus der UV – der Startplan ist " +
                         "dann meist nicht zulässig. Erst den Tausch in die UV übernehmen (Lösung sichern).");
 
-                var ergebnisse = StundenplanEngine.PlanenMitStabilitaet(
-                    excelPfad,
-                    input.Blocks,
-                    input.Slots,
-                    input.Fachraeume,
-                    input.ExtraFreieTage,
-                    ausgangsplanMapped,
-                    dialog.StabilitaetsGewicht,
-                    dialog.AnzahlLoesungen,
-                    dialog.ZeitlimitSekunden,
-                    input.NichtFreieTage,
-                    input.GewichtFrüheDoppel,
-                    input.GewichtSpäteDoppel,
-                    input.GewichtSpätePädEinheiten,
-                    input.GewichtFreieTage,
-                    input.StrafeHohlstunde,
-                    input.StrafeDoppelHohlstunde,
-                    input.StrafeDreifachHohlstunde,
-                    input.StrafeStdFolge,
-                    input.StrafeEinzelstunde,
-                    input.StrafeSpäteLkStunden,
-                    input.GrenzeSpäteLk,
-                    input.LehrerStammdaten,
-                    input.GrossePausen,
-                    input.VerbotSpäteDoppel,
-                    input.HauptfachSpätAnteilProzent,
-                    input.StrafeHauptfachSpät,
-                    input.VerbotMinus2Verletzungen,
-                    input.StrafeMinus2Verletzungen,
-                    input.LehrerFreiTageMinus2,
-                    input.LehrerFreiTageMinus3,
-                    Log,
-                    out string debug,
-                    extraFreieStunden: input.ExtraFreieStunden,
-                    freieStundenBereich: input.FreieStundenBereich,
-                    lehrerFreieStundenMinus2: input.LehrerFreieStundenMinus2,
-                    lehrerFreieStundenMinus3: input.LehrerFreieStundenMinus3,
-                    doppelSelberTagFaecher: input.DoppelSelberTagFaecher,
-                    strafeDoppelSelberTag: input.StrafeDoppelSelberTag,
-                    spätGrenzeFolgetag: input.SpätGrenzeFolgetag,
-                    frühGrenzeFolgetag: input.FrühGrenzeFolgetag,
-                    strafeSpätFrüh: input.StrafeSpätFrüh,
-                    schwelleStdTagVortag: input.SchwelleStdTagVortag,
-                    lehrerSpätFrühMinus2: input.LehrerSpätFrühMinus2,
-                    lehrerSpätFrühMinus3: input.LehrerSpätFrühMinus3,
-                    klassenGruppen: input.KlassenGruppen,
-                    fixRelaxBeiFixInfeasible: input.FixRelaxBeiFixInfeasible,
-                    teilplanModus: dialog.TeilplanAktiv,
-                    teilplanGapWst: dialog.TeilplanGapWst,
-                    darfDiagnose: darfDiagnose,
-                    teilplanFixierteBehalten: dialog.TeilplanFixierteBehalten,
-                    nuHoSollwert: input.NuHoSollwertProZeitslot,
-                    strafeNuHo: input.StrafeZuWenigNuHo);
-
-                StundenplanEngine.MehrZeitRückfrage = null;
-                statusFenster.Close();
+                var (ergebnisse, debug, abgebrochen) =
+                    await RechneMinimalAenderungImHintergrund(dialog, ausgangsplanMapped);
 
                 if (ergebnisse.Count == 0)
                 {
+                    if (abgebrochen)
+                    {
+                        Log("Button 15 abgebrochen, nichts gespeichert. " + debug.Replace("\n\n", " "));
+                        TxtStatus.Text = "Minimale Änderungen abgebrochen – kein Plan gefunden, nichts gespeichert.";
+                        return;
+                    }
+                    TxtStatus.Text = "Minimale Änderungen: kein Ergebnis.";
                     MessageBox.Show("Kein Ergebnis gefunden.\n\n" + debug,
                         "Minimale Änderungen", MessageBoxButton.OK, MessageBoxImage.Warning);
                     return;
@@ -4230,9 +4161,15 @@ namespace Stundenplan_V2
                     letzteSolutions.RemoveAll(s => s.label == sol.label);
                     letzteSolutions.Add(sol);
                 }
-                SchreibeInExcel(letzteSolutions);
-                SchreibeLehrerAbweichungenLös(letzteSolutions);
-                SchreibeRanking(letzteSolutions);
+
+                // Die Oberfläche bleibt während des Laufs bedienbar, die Datei kann also
+                // inzwischen in Excel offen sein: klare Meldung, die Pläne bleiben im
+                // Programm und lassen sich beim Beenden noch einmal speichern.
+                if (!SpeichereLösungenInExcel(letzteSolutions))
+                {
+                    TxtStatus.Text = "Lösungen gefunden, aber Speichern fehlgeschlagen.";
+                    return;
+                }
                 ErzeugeNuHoAusgaben(letzteSolutions);
 
                 // Diagnose: komplettes Diag/Dstd-F wie bei "Plan bewerten" neu
@@ -4303,7 +4240,7 @@ namespace Stundenplan_V2
                     catch (Exception ex) { Log($"Abweichungsliste-Fehler: {ex.Message}"); }
                 }
 
-                Log($"Button 15 abgeschlossen: {ergebnisse.Count} Lösung(en) gefunden → " +
+                Log($"Button 15 {(abgebrochen ? "abgebrochen" : "abgeschlossen")}: {ergebnisse.Count} Lösung(en) gefunden → " +
                     string.Join(", ", ergebnisse.Select(s => $"[{s.label}] Q={s.quality}")));
 
                 // Teilplan: offene (nicht verplante) Unterrichte je Lösung melden.
@@ -4319,18 +4256,153 @@ namespace Stundenplan_V2
                             : $"  [{sol.label}] {offenUNr} Unterricht(e) mit {offenStd} Stunde(n) offen – im Plan-Editor als offen sichtbar.");
                     }
                 }
+                string ende = abgebrochen
+                    ? "abgebrochen, bis dahin gefundene Pläne gespeichert"
+                    : "abgeschlossen";
                 TxtStatus.Text = offenMax > 0
-                    ? "Minimale Änderungen (Teilplan) abgeschlossen – offene Stunden im Plan-Editor."
-                    : "Minimale Änderungen abgeschlossen.";
+                    ? $"Minimale Änderungen (Teilplan) {ende} – offene Stunden im Plan-Editor."
+                    : $"Minimale Änderungen {ende}.";
                 LadeExcelDatenNeu(zeigeWarnungen: false);
             }
             catch (Exception ex)
             {
-                StundenplanEngine.MehrZeitRückfrage = null;
-                statusFenster.Close();
                 MessageBox.Show("Fehler bei Button 15:\n" + ex.Message);
                 Log($"Button 15 Fehler: {ex.Message}");
+                TxtStatus.Text = "Minimale Änderungen mit Fehler beendet.";
             }
+        }
+
+        // Rechnet „Minimale Änderungen“ in einem Hintergrund-Thread, zeigt das
+        // Statusfenster mit „Abbrechen“ und sperrt solange die Knöpfe (574), wie
+        // VerbessereImHintergrund: Der Lauf liest 'input' mit und schreibt das Blatt
+        // „ChkStart“, ein anderer Schritt darf dabei nicht dazwischenkommen.
+        private async System.Threading.Tasks.Task<(
+                List<(int quality, int badUnits, int[,] belegung, string label, List<UnterrichtsBlock> blocks)> ergebnisse,
+                string debug, bool abgebrochen)>
+            RechneMinimalAenderungImHintergrund(MinimalAenderungDialog dialog, int[,] ausgangsplan)
+        {
+            var daten = input;
+            string pfad = excelPfad;
+            using var cts = new System.Threading.CancellationTokenSource();
+            var fenster = new MinimalAenderungStatusFenster(
+                pfad, dialog.GewählterAusgangsLabel, dialog.AnzahlLoesungen, dialog.TeilplanAktiv) { Owner = this };
+            fenster.AbbruchGewuenscht += () => cts.Cancel();
+
+            Action<string> logUi = s => Dispatcher.BeginInvoke(new Action(() => Log(s)));
+            Action<SolverFortschritt> prog =
+                f => Dispatcher.BeginInvoke(new Action(() => fenster.Aktualisiere(f)));
+
+            // Rückfrage vor der Ursachensuche, falls der Plan unlösbar ist (wie bei
+            // Button 10). Der Rechen-Thread wartet auf die Antwort; die Engine fragt
+            // höchstens einmal je Lauf. Die Höchstdauer kommt aus der Engine (575).
+            Func<int, bool> darfDiagnose = hoechstSekunden => Dispatcher.Invoke(() => fenster.MitRueckfrage(() =>
+                MessageBox.Show(fenster,
+                    "Der Plan ist mit den aktuellen Vorgaben unlösbar.\n\n" +
+                    "Soll das Programm jetzt nach der Ursache suchen?\n" +
+                    $"Die Suche dauert höchstens etwa {DauerText(hoechstSekunden)}; viele Tests enden früher. " +
+                    "Das Zeitlimit aus dem Dialog begrenzt dabei nur die einzelnen Tests, nicht die ganze Suche.\n" +
+                    "Sie lässt sich jederzeit über „Abbrechen“ beenden, bis dahin gefundene Hinweise stehen im Log.\n\n" +
+                    (dialog.TeilplanAktiv
+                        ? ""
+                        : "Tipp: Mit „Teilplan zulassen“ bleiben nicht verplanbare Unterrichte offen, " +
+                          "statt dass der Lauf scheitert.\n\n") +
+                    "[Ja] = Ursache suchen (Details erscheinen im Log)\n" +
+                    "[Nein] = keine Suche, Lauf beenden",
+                    "Unlösbar – Ursache suchen?",
+                    MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes));
+
+            _minimalFenster = fenster;
+            KnopfBereich.IsEnabled = false;
+            try
+            {
+                fenster.Show();
+
+                // Rückfrage „Mehr Laufzeit?“ bei unentschiedenen Auslass-Tests (wie
+                // bei Button 10).
+                StundenplanEngine.MehrZeitRückfrage = (test, bisher) => Dispatcher.Invoke(() =>
+                    fenster.MitRueckfrage(() => MehrZeitDialog.Frage(fenster, test, bisher)));
+
+                string debug = "";
+                var ergebnisse = await System.Threading.Tasks.Task.Run(() =>
+                    StundenplanEngine.PlanenMitStabilitaet(
+                        pfad,
+                        daten.Blocks,
+                        daten.Slots,
+                        daten.Fachraeume,
+                        daten.ExtraFreieTage,
+                        ausgangsplan,
+                        dialog.StabilitaetsGewicht,
+                        dialog.AnzahlLoesungen,
+                        dialog.ZeitlimitSekunden,
+                        daten.NichtFreieTage,
+                        daten.GewichtFrüheDoppel,
+                        daten.GewichtSpäteDoppel,
+                        daten.GewichtSpätePädEinheiten,
+                        daten.GewichtFreieTage,
+                        daten.StrafeHohlstunde,
+                        daten.StrafeDoppelHohlstunde,
+                        daten.StrafeDreifachHohlstunde,
+                        daten.StrafeStdFolge,
+                        daten.StrafeEinzelstunde,
+                        daten.StrafeSpäteLkStunden,
+                        daten.GrenzeSpäteLk,
+                        daten.LehrerStammdaten,
+                        daten.GrossePausen,
+                        daten.VerbotSpäteDoppel,
+                        daten.HauptfachSpätAnteilProzent,
+                        daten.StrafeHauptfachSpät,
+                        daten.VerbotMinus2Verletzungen,
+                        daten.StrafeMinus2Verletzungen,
+                        daten.LehrerFreiTageMinus2,
+                        daten.LehrerFreiTageMinus3,
+                        logUi,
+                        out debug,
+                        extraFreieStunden: daten.ExtraFreieStunden,
+                        freieStundenBereich: daten.FreieStundenBereich,
+                        lehrerFreieStundenMinus2: daten.LehrerFreieStundenMinus2,
+                        lehrerFreieStundenMinus3: daten.LehrerFreieStundenMinus3,
+                        doppelSelberTagFaecher: daten.DoppelSelberTagFaecher,
+                        strafeDoppelSelberTag: daten.StrafeDoppelSelberTag,
+                        spätGrenzeFolgetag: daten.SpätGrenzeFolgetag,
+                        frühGrenzeFolgetag: daten.FrühGrenzeFolgetag,
+                        strafeSpätFrüh: daten.StrafeSpätFrüh,
+                        schwelleStdTagVortag: daten.SchwelleStdTagVortag,
+                        lehrerSpätFrühMinus2: daten.LehrerSpätFrühMinus2,
+                        lehrerSpätFrühMinus3: daten.LehrerSpätFrühMinus3,
+                        klassenGruppen: daten.KlassenGruppen,
+                        fixRelaxBeiFixInfeasible: daten.FixRelaxBeiFixInfeasible,
+                        teilplanModus: dialog.TeilplanAktiv,
+                        teilplanGapWst: dialog.TeilplanGapWst,
+                        darfDiagnose: darfDiagnose,
+                        teilplanFixierteBehalten: dialog.TeilplanFixierteBehalten,
+                        nuHoSollwert: daten.NuHoSollwertProZeitslot,
+                        strafeNuHo: daten.StrafeZuWenigNuHo,
+                        fortschritt: prog,
+                        abbruch: cts.Token));
+
+                // Wartende Log-Zeilen erst ausgeben, damit das Ergebnis darunter steht.
+                await Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.Background);
+                return (ergebnisse, debug, cts.IsCancellationRequested);
+            }
+            finally
+            {
+                StundenplanEngine.MehrZeitRückfrage = null;
+                _minimalFenster = null;
+                KnopfBereich.IsEnabled = true;
+                fenster.Beende();
+            }
+        }
+
+        // „40 Sekunden“, „12 Minuten“, „1 Stunde 35 Minuten“ – ab einer Minute auf
+        // volle Minuten aufgerundet.
+        private static string DauerText(int sekunden)
+        {
+            if (sekunden < 60) return $"{sekunden} Sekunden";
+            int minuten = (sekunden + 59) / 60;
+            string Min(int m) => m == 1 ? "1 Minute" : $"{m} Minuten";
+            if (minuten < 60) return Min(minuten);
+            int stunden = minuten / 60, rest = minuten % 60;
+            return (stunden == 1 ? "1 Stunde" : $"{stunden} Stunden") + (rest > 0 ? " " + Min(rest) : "");
         }
 
         // Rechnet eine Lösung auf die AKTUELLEN input.Blocks um (Zuordnung per UNr).

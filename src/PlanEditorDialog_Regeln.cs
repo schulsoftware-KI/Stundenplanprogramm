@@ -116,11 +116,11 @@ namespace Stundenplan_V2
             StdRegel("StdTag", "Std./Tag", "Std./Tag", "Erlaubte Stundenzahl je Unterrichtstag (StD).",
                      () => StdGrund(x => x.StdTagHart, x => x.StdTagMax.HasValue));
             StdRegel("HohlWoche", "Hohlstunden je Woche", "HohlWoche",
-                     "Obergrenze aus „HohlStd. soll“ (StD). Färbt keine Kachel, weil keine einzelne Stunde schuld ist.",
+                     "Obergrenze aus „HohlStd. soll“ (StD). Vber-Stunden zählen als Hohlstunden, auch am Rand. Färbt keine Kachel, weil keine einzelne Stunde schuld ist.",
                      () => StdGrund(x => x.HohlWocheHart, x => x.HohlStdMax.HasValue));
-            Regel("DoppelHohl", "Doppelhohlstunden", true, false, "StD „DoppelHohl hart“: keine Lücke von genau zwei Stunden.",
+            Regel("DoppelHohl", "Doppelhohlstunden", true, false, "StD „DoppelHohl hart“: nie genau zwei Hohlstunden in Folge (Vber zählt mit).",
                   () => sd.Any(x => x.DoppelHohlHart) ? null : "in StD nicht gesetzt", "DoppelHohl");
-            Regel("DreifachHohl", "Dreifachhohlstunden", true, false, "StD „DreifachHohl hart“: keine Lücke von drei oder mehr Stunden.",
+            Regel("DreifachHohl", "Dreifachhohlstunden", true, false, "StD „DreifachHohl hart“: nie drei oder mehr Hohlstunden in Folge (Vber zählt mit).",
                   () => sd.Any(x => x.DreifachHohlHart) ? null : "in StD nicht gesetzt", "DreifachHohl");
             Regel("FreieTage", "Freie Tage", true, false,
                   "StD „Freie Tage“. Färbt keine Kachel, weil keine einzelne Stunde schuld ist.",
@@ -141,6 +141,10 @@ namespace Stundenplan_V2
                   "PM „Höchstzahl Vber 1. Stunde je Lehrkraft“: so oft darf eine Lehrkraft pro Woche mit Vber in der 1. Stunde liegen.",
                   () => Bereitschaft.Aktuell.Aktiv && Bereitschaft.Aktuell.HöchstzahlVber.HasValue ? null : "in PM aus",
                   Bereitschaft.NameHöchstzahl);
+            Regel("VberErste", VberErsteStunde.Name + " nur vor Unterricht", true, false,
+                  "Feste Regel: Vber in der 1. Stunde nur, wenn dieselbe Lehrkraft in der 2. Stunde Unterricht hat. Nicht als Unterricht zählen Vber und die Fächer aus PM „" + VberErsteStunde.PmZeile + "“.",
+                  () => _blocks != null && _slots != null && new VberErsteStunde(_blocks, _slots).Aktiv ? null : "keine Vber-Stunden im Plan",
+                  VberErsteStunde.Name);
 
             foreach (var r in _regeln)
                 foreach (var k in r.Kategorien)
@@ -497,15 +501,15 @@ namespace Stundenplan_V2
                     if (i == start) i++;
                 }
             }
-            else   // DoppelHohl, DreifachHohl: Stunde vor und nach der Lücke
+            else   // DoppelHohl, DreifachHohl: Stunde vor und nach der Folge, dazu ihre Vber-Stunden
             {
-                int letzte = -1;
-                for (int i = 0; i < belegt.Count; i++)
+                var unterrichtsBloecke = bloecke.Where(b => !Hohlstunden.NurVber(_blocks[b], lehrer)).ToList();
+                var unterricht = tagesSlots.Select(s => unterrichtsBloecke.Any(b => _belegung[b, s] == 1)).ToList();
+                foreach (var (von, laenge) in Hohlstunden.Folgen(Hohlstunden.JePlatz(belegt, unterricht)))
                 {
-                    if (!belegt[i]) continue;
-                    int luecke = letzte < 0 ? 0 : i - letzte - 1;
-                    if (regelKey == "DoppelHohl" ? luecke == 2 : luecke >= 3) { Nimm(letzte); Nimm(i); }
-                    letzte = i;
+                    if (regelKey == "DoppelHohl" ? laenge != 2 : laenge < 3) continue;
+                    for (int i = Math.Max(0, von - 1); i <= von + laenge && i < belegt.Count; i++)
+                        if (belegt[i]) Nimm(i);
                 }
             }
             return stunden;
@@ -533,7 +537,8 @@ namespace Stundenplan_V2
                        v.BetroffeneUNrn != null && v.BetroffeneUNrn.Contains(block.UNr) &&
                        !_slots[slotIdx].FixUNrn.Contains(block.UNr);
 
-            if (v.Kategorie == Bereitschaft.Name || v.Kategorie == Bereitschaft.NameHöchstzahl)
+            if (v.Kategorie == Bereitschaft.Name || v.Kategorie == Bereitschaft.NameHöchstzahl ||
+                v.Kategorie == VberErsteStunde.Name)
                 return stunde == Bereitschaft.Stunde && (v.Tag == "" || v.Tag == tag) &&
                        v.BetroffeneUNrn != null && v.BetroffeneUNrn.Contains(block.UNr);
 

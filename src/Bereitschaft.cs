@@ -118,7 +118,7 @@ namespace Stundenplan_V2
         public static bool IstVber(string? fach) => IstFachMitNummer(fach, "Vber");
 
         // „UV“, „UV1“, „Vber12“ – aber nicht „Vberatung“.
-        private static bool IstFachMitNummer(string? fach, string name)
+        internal static bool IstFachMitNummer(string? fach, string name)
         {
             string f = (fach ?? "").Trim();
             return f.StartsWith(name, StringComparison.OrdinalIgnoreCase) &&
@@ -517,14 +517,17 @@ namespace Stundenplan_V2
         // =================================================================
         // ERREICHBARKEIT: Wie viele Plätze bleiben auf jeden Fall leer?
         // Kleines eigenes Modell nur mit den UV-/Vber-Unterrichten und den ersten
-        // Stunden. Es kennt Lehrer- und Klassenkollision, Sperren, Höchstzahl und
-        // Fixierungen, aber keine Regeln, die am übrigen Plan hängen. Das Ergebnis
+        // Stunden. Es kennt Lehrer- und Klassenkollision, Sperren, Höchstzahl,
+        // Fixierungen und Vber-Stunden, nach denen nie Unterricht liegen kann, aber
+        // keine Regeln, die am übrigen Plan hängen. Das Ergebnis
         // ist deshalb eine Untergrenze: Weniger fehlt nie, mehr ist möglich.
         // =================================================================
         private int FehltMindestens(
             KlassenGruppen gruppen, bool verbotMinus2,
-            bool mitFixierungen = true, bool mitKlassen = true, bool mitSperren = true, bool mitHöchstzahl = true)
+            bool mitFixierungen = true, bool mitKlassen = true, bool mitSperren = true, bool mitHöchstzahl = true,
+            bool mitZweiterStunde = true)
         {
+            var vberErste = new VberErsteStunde(_blocks, _slots);
             var tagSlots = _ersteStunden.Select(s => _slots[s]).ToList();
             var auswahl = _zeilen.Select(z => _blocks[z.Block]).ToList();
             int anzahlBereit = auswahl.Count;
@@ -546,6 +549,10 @@ namespace Stundenplan_V2
                     fix[i, d] = mitFixierungen && tagSlots[d].FixUNrn.Contains(auswahl[i].UNr);
                     if (fix[i, d]) { model.Add(y[i, d] == 1); fixHier++; }
                     else if (i >= anzahlBereit) model.Add(y[i, d] == 0);
+                    // Vber braucht danach Unterricht: hier sicher nicht möglich?
+                    else if (mitZweiterStunde && vberErste.Unmöglich(
+                                 _zeilen[i].Block, _ersteStunden[d], mitFixierungen, mitSperren, verbotMinus2))
+                        model.Add(y[i, d] == 0);
                 }
                 // Anderswo fixierte Stunden stehen für die 1. Stunde nicht mehr zur Verfügung.
                 int fixGesamt = mitFixierungen ? _slots.Count(z => z.FixUNrn.Contains(auswahl[i].UNr)) : 0;
@@ -665,6 +672,10 @@ namespace Stundenplan_V2
                 int ohneSperren = FehltMindestens(gruppen, verbotMinus2, mitSperren: false);
                 if (ohneSperren < fehlt)
                     gründe.Add($"Sperren in ZWL/ZWK in der {Bereitschaft.Stunde}. Stunde (ohne sie fehlte {Rest(ohneSperren)}).");
+                int ohneZweite = FehltMindestens(gruppen, verbotMinus2, mitZweiterStunde: false);
+                if (ohneZweite < fehlt)
+                    gründe.Add("Vber in der 1. Stunde braucht Unterricht derselben Lehrkraft in der 2. Stunde, " +
+                               $"der bei manchen dort nie möglich ist (ohne diese Regel fehlte {Rest(ohneZweite)}).");
                 if (_vorgabe.HöchstzahlVber is int grenze)
                 {
                     int ohneGrenze = FehltMindestens(gruppen, verbotMinus2, mitHöchstzahl: false);

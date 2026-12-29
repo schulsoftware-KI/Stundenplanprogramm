@@ -966,10 +966,12 @@ namespace Stundenplan_V2
             //     Constraints in StundenplanEngine.AddHarteStdRegeln (positionell
             //     ueber die nach Stunde sortierten Slots des Tages), damit "Verl"
             //     keine Faelle meldet, die der Solver gar nicht so behandelt:
-            //       - u[si]      = Lehrer unterrichtet im si-ten Slot des Tages
-            //       - Hohlstunde = freier Slot mit Unterricht davor UND danach
-            //       - DoppelHohl = Muster U,frei,frei,U (Luecke genau 2)
-            //       - DreifachHohl = U,frei,frei,frei,...(danach noch U) (>=3 am Stueck)
+            //       - u[si]      = Lehrer ist im si-ten Slot des Tages belegt
+            //                      (Unterricht oder Vber)
+            //       - Hohlstunde = freier Slot mit belegtem davor UND danach, dazu
+            //                      jede Vber-Stunde, auch am Rand (Hohlstunden.cs)
+            //       - DoppelHohl = genau 2 Hohlstunden am Stueck
+            //       - DreifachHohl = 3 oder mehr Hohlstunden am Stueck
             //       - Std.Folge  = mehr als StdFolge Stunden am Stueck
             //       - Std./Tag   = Unterrichtstag (>=1 Std) ausserhalb [min,max]
             //     DoppelHohl/DreifachHohl gibt es nur als hartes Flag (kein
@@ -985,6 +987,13 @@ namespace Stundenplan_V2
                         verletzungen.Add(new Verletzung(
                             "Hinweis: " + kat + " (weich)", tag, 0, 0, lehrer, "",
                             details + " Im Solver nur weiche Strafe.", Maß: maß));
+                }
+
+                // „, davon 1 Vber“, wenn in der Folge Vber-Stunden liegen.
+                static string VberZusatz(bool[] belegt, int von, int länge)
+                {
+                    int vber = belegt.Skip(von).Take(länge).Count(x => x);
+                    return vber > 0 ? $", davon {vber} Vber" : "";
                 }
 
                 var alleLehrerSD = blocks
@@ -1009,6 +1018,10 @@ namespace Stundenplan_V2
                         .ToList();
 
                     int hohlWoche = 0;   // fuer HohlWoche ueber die ganze Woche sammeln
+                    int vberWoche = 0;   // davon Vber-Stunden (nur fuer den Meldungstext)
+                    var unterrichtsBlöcke = lehrerBlöcke
+                        .Where(b => !Hohlstunden.NurVber(blocks[b], lehrer)).ToList();
+                    bool hatVber = unterrichtsBlöcke.Count < lehrerBlöcke.Count;
 
                     foreach (var tag in tageSD)
                     {
@@ -1031,8 +1044,10 @@ namespace Stundenplan_V2
                         int anzahl = u.Count(x => x);
                         if (anzahl == 0) continue;   // freier Tag -> nie eine Verletzung
 
-                        int ersteIdx  = Array.FindIndex(u, x => x);
-                        int letzteIdx = Array.FindLastIndex(u, x => x);
+                        var unterricht = !hatVber ? u : tagesSlots
+                            .Select(sIdx => unterrichtsBlöcke.Any(b => belegung[b, sIdx] == 1)).ToArray();
+                        var hohl = Hohlstunden.JePlatz(u, unterricht);
+                        var hohlFolgen = Hohlstunden.Folgen(hohl);
 
                         // ---- Std./Tag: Stundenzahl ausserhalb [min,max] ----
                         if (hatStdTag)
@@ -1048,11 +1063,14 @@ namespace Stundenplan_V2
                                     unter ? mn - anzahl : anzahl - mx);
                         }
 
-                        // ---- HohlWoche: Hohlstunden je Tag sammeln (frei mit
-                        //      Unterricht davor UND danach am selben Tag) ----
+                        // ---- HohlWoche: Hohlstunden je Tag sammeln ----
                         if (hatHohl)
-                            for (int p = ersteIdx + 1; p < letzteIdx; p++)
-                                if (!u[p]) hohlWoche++;
+                            for (int p = 0; p < n; p++)
+                                if (hohl[p])
+                                {
+                                    hohlWoche++;
+                                    if (u[p]) vberWoche++;
+                                }
 
                         // ---- Std.Folge: laengste Kette am Stueck > StdFolge ----
                         if (hatFolge)
@@ -1070,39 +1088,36 @@ namespace Stundenplan_V2
                                     maxRun - limit);
                         }
 
-                        // ---- DoppelHohl: Muster U,frei,frei,U (nur hart) ----
-                        if (hatDoppel)
-                            for (int si = 2; si <= n - 2; si++)
-                                if (u[si - 2] && !u[si - 1] && !u[si] && u[si + 1])
-                                {
-                                    AddStd(true, "DoppelHohl", tag, lehrer,
-                                        $"{tag}: 2 Hohlstunden in Folge " +
-                                        $"(Std {slots[tagesSlots[si - 1]].Stunde}-{slots[tagesSlots[si]].Stunde}).", 1);
-                                    break;   // eine Meldung pro Tag genuegt
-                                }
+                        // ---- DoppelHohl: genau 2 am Stueck (nur hart). Eine Meldung
+                        //      pro Tag genuegt. ----
+                        int zweier = hohlFolgen.FindIndex(x => x.länge == 2);
+                        if (hatDoppel && zweier >= 0)
+                        {
+                            int von = hohlFolgen[zweier].von;
+                            AddStd(true, "DoppelHohl", tag, lehrer,
+                                $"{tag}: 2 Hohlstunden in Folge " +
+                                $"(Std {slots[tagesSlots[von]].Stunde}-{slots[tagesSlots[von + 1]].Stunde})" +
+                                VberZusatz(u, von, 2) + ".", 1);
+                        }
 
-                        // ---- DreifachHohl: >=3 frei am Stueck, danach noch
-                        //      Unterricht (nur hart) ----
-                        if (hatDrei)
-                            for (int si = 1; si + 3 < n; si++)
-                            {
-                                if (!(u[si - 1] && !u[si] && !u[si + 1] && !u[si + 2])) continue;
-                                bool restNachher = false;
-                                for (int k = si + 3; k < n; k++) if (u[k]) { restNachher = true; break; }
-                                if (restNachher)
-                                {
-                                    AddStd(true, "DreifachHohl", tag, lehrer,
-                                        $"{tag}: 3 Hohlstunden in Folge " +
-                                        $"(Std {slots[tagesSlots[si]].Stunde}-{slots[tagesSlots[si + 2]].Stunde}).", 1);
-                                    break;
-                                }
-                            }
+                        // ---- DreifachHohl: 3 oder mehr am Stueck (nur hart) ----
+                        int dreier = hohlFolgen.FindIndex(x => x.länge >= 3);
+                        if (hatDrei && dreier >= 0)
+                        {
+                            int von = hohlFolgen[dreier].von;
+                            AddStd(true, "DreifachHohl", tag, lehrer,
+                                $"{tag}: 3 Hohlstunden in Folge " +
+                                $"(Std {slots[tagesSlots[von]].Stunde}-{slots[tagesSlots[von + 2]].Stunde})" +
+                                VberZusatz(u, von, hohlFolgen[dreier].länge) + ".", 1);
+                        }
                     }
 
                     // ---- HohlWoche-Summe der Woche gegen HohlStdMax ----
                     if (hatHohl && hohlWoche > sd.HohlStdMax.Value)
                         AddStd(sd.HohlWocheHart, "HohlWoche", "", lehrer,
-                            $"Hohlstunden/Woche: {hohlWoche}, erlaubt {sd.HohlStdMax.Value} (HohlStd. soll).",
+                            $"Hohlstunden/Woche: {hohlWoche}" +
+                            (vberWoche > 0 ? $" (davon {vberWoche} Vber)" : "") +
+                            $", erlaubt {sd.HohlStdMax.Value} (HohlStd. soll).",
                             hohlWoche - sd.HohlStdMax.Value);
                 }
             }
@@ -1192,6 +1207,12 @@ namespace Stundenplan_V2
             // =====================================================
             verletzungen.AddRange(new BereitschaftsPlan(Bereitschaft.Aktuell, blocks, slots).Verstöße(belegung));
 
+            // =====================================================
+            // 15. VBER IN DER 1. STUNDE nur mit Unterricht derselben Lehrkraft in
+            // der 2. Stunde. Feste Regel, siehe VberErsteStunde.cs.
+            // =====================================================
+            verletzungen.AddRange(new VberErsteStunde(blocks, slots).Verstöße(belegung));
+
             return verletzungen;
         }
 
@@ -1260,6 +1281,8 @@ namespace Stundenplan_V2
                             // Zu wenige Bereitschaften: Nicht fixierte füllen noch auf.
                             v.Kategorie != Bereitschaft.Name)
                 .Where(v => !(v.Kategorie == "Std./Tag" && v.Details.Contains("(unterschritten)")))
+                // Vber in der 1. Stunde: Die leere 2. Stunde füllen noch nicht fixierte.
+                .Where(v => !VberErsteStunde.NochFüllbar(v))
                 .ToList();
 
             // Freie Tage / freie Stunden (Band): Ein Verstoß, der genauso auch ohne
@@ -1385,6 +1408,7 @@ namespace Stundenplan_V2
                     ["Fachraum-Limit"]  = XLColor.LightSteelBlue,
                     [Bereitschaft.Name] = XLColor.LightGoldenrodYellow,
                     [Bereitschaft.NameHöchstzahl] = XLColor.LightGoldenrodYellow,
+                    [VberErsteStunde.Name] = XLColor.LightGoldenrodYellow,
                     // Checkup FixUNrn: was der Fix-Relax-Lauf dulden würde (FR-3).
                     ["Fix-Relax-Duldung"] = XLColor.LightCyan,
                 };

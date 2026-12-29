@@ -176,8 +176,11 @@ namespace Stundenplan_V2
                     int minStunde = tagesSlots.First().s.Stunde;
                     int maxStunde = tagesSlots.Last().s.Stunde;
 
-                    // Für jede Stunde: hat der Lehrer Unterricht?
+                    // Für jede Stunde: Ist der Lehrer belegt? Vber zählt hier als belegt
+                    // (Std.Folge, Std./Tag), bei den Hohlstunden aber als Hohlstunde
+                    // (Hohlstunden.cs) – dafür die Menge „ohne Vber“.
                     var stundenMitUnterricht = new HashSet<int>();
+                    var stundenOhneVber = new HashSet<int>();
                     foreach (var (slot, sIdx) in tagesSlots)
                     {
                         for (int b = 0; b < blocks.Count; b++)
@@ -186,6 +189,8 @@ namespace Stundenplan_V2
                                 blocks[b].Teile.Any(t => t.Lehrer == lehrer))
                             {
                                 stundenMitUnterricht.Add(slot.Stunde);
+                                if (Hohlstunden.NurVber(blocks[b], lehrer)) continue;
+                                stundenOhneVber.Add(slot.Stunde);
                                 break;
                             }
                         }
@@ -196,26 +201,11 @@ namespace Stundenplan_V2
                     int ersteStunde = stundenMitUnterricht.Min();
                     int letzteStunde = stundenMitUnterricht.Max();
 
-                    // Hohlstunden: Stunden zwischen erster und letzter Unterrichtsstunde ohne Unterricht
-                    for (int std = ersteStunde + 1; std < letzteStunde; std++)
-                    {
-                        if (!stundenMitUnterricht.Contains(std))
-                            diag.HohlstundenGesamt++;
-                    }
-
-                    // Doppel- und Dreifach-Hohlstunden: aufeinanderfolgende Hohlstunden
-                    int hohlFolge = 0;
-                    for (int std = ersteStunde + 1; std <= letzteStunde; std++)
-                    {
-                        if (!stundenMitUnterricht.Contains(std) && std < letzteStunde)
-                            hohlFolge++;
-                        else
-                        {
-                            if (hohlFolge >= 3) diag.DreifachHohlstunden++;
-                            else if (hohlFolge == 2) diag.DoppelHohlstunden++;
-                            hohlFolge = 0;
-                        }
-                    }
+                    // Hohlstunden, dazu Folgen von zwei bzw. ab drei Hohlstunden
+                    var (hohl, doppel, dreifach) = Hohlstunden.Zähle(stundenMitUnterricht, stundenOhneVber);
+                    diag.HohlstundenGesamt += hohl;
+                    diag.DoppelHohlstunden += doppel;
+                    diag.DreifachHohlstunden += dreifach;
 
                     // Einzelstunden: genau 1 Unterrichtsstunde am Tag
                     if (stundenMitUnterricht.Count == 1)

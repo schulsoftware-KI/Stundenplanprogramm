@@ -20,6 +20,10 @@ namespace Stundenplan_V2
     // Unterrichtsstunde des Lehrers an diesem Tag (identische Definition wie in
     // LehrerDiagnose/PlanBewertung).
     //
+    // Eine VERPLANTE Vber-Stunde in den Stunden 2..5 ist immer eine NuHo, auch am
+    // Rand des Tages und unabhaengig von Std.Folge: Die Bereitschaft ist genau
+    // dafuer eingeplant (VH, 579). Fuer UV gilt das nicht.
+    //
     // Std.Folge-Pruefung: wuerde man die Luecke h mit einer Vertretung fuellen,
     // entstuende eine Unterrichtsfolge der Laenge  L + 1 + R  (L = unmittelbar
     // darunter, R = unmittelbar darueber liegende zusammenhaengende belegte
@@ -132,21 +136,29 @@ namespace Stundenplan_V2
                     var lehrerBloecke = Enumerable.Range(0, blocks.Count)
                         .Where(b => blocks[b].Teile.Any(t => t.Lehrer == lehrer))
                         .ToList();
+                    var vberBloecke = lehrerBloecke
+                        .Where(b => Hohlstunden.NurVber(blocks[b], lehrer)).ToHashSet();
 
                     foreach (var tag in tage)
                     {
-                        // Belegte Stunden dieses Lehrers an diesem Tag.
-                        long belegt = 0;
+                        // Belegte Stunden dieses Lehrers an diesem Tag, dazu die
+                        // davon mit Unterricht (ohne Vber).
+                        long belegt = 0, unterricht = 0;
                         for (int s = 0; s < slots.Count; s++)
                         {
                             if (slots[s].WTag != tag) continue;
                             foreach (var b in lehrerBloecke)
-                                if (belegung[b, s] == 1) { belegt |= 1L << slots[s].Stunde; break; }
+                            {
+                                if (belegung[b, s] != 1) continue;
+                                belegt |= 1L << slots[s].Stunde;
+                                if (!vberBloecke.Contains(b)) unterricht |= 1L << slots[s].Stunde;
+                            }
                         }
                         if (belegt == 0) continue;
 
                         for (int h = ErsterNuHoSlot; h <= LetzterNuHoSlot; h++)
-                            if (vorhandeneSlots.Contains((tag, h)) && IstNuHo(belegt, h, stdFolge))
+                            if (vorhandeneSlots.Contains((tag, h)) &&
+                                IstNuHo(belegt, h, stdFolge, belegt & ~unterricht))
                                 le.Slots.Add((tag, h));
                     }
                 }
@@ -171,12 +183,15 @@ namespace Stundenplan_V2
         }
 
         // Ist die Stunde h fuer diese Lehrkraft an diesem Tag eine NuHo?
-        // belegt: Bit n = sie unterrichtet in Stunde n.
+        // belegt: Bit n = sie ist in Stunde n belegt (Unterricht oder Vber).
+        // vber:   Bit n = belegt nur durch Vber -> immer eine NuHo. Sonst gilt:
         //   - h ist frei, davor und danach liegt am selben Tag Unterricht,
         //   - die beim Fuellen entstehende Folge L+1+R ist <= Std.Folge (oder es
         //     gibt keine Std.Folge-Vorgabe).
-        internal static bool IstNuHo(long belegt, int h, int? stdFolge)
+        internal static bool IstNuHo(long belegt, int h, int? stdFolge, long vber = 0)
         {
+            if (((vber >> h) & 1L) != 0) return true;
+
             bool Belegt(int stunde) => stunde >= 0 && ((belegt >> stunde) & 1L) != 0;
 
             if (Belegt(h)) return false;
@@ -210,19 +225,38 @@ namespace Stundenplan_V2
         // vorher[k] = Unterricht vor stunden[k], rest[k] = Unterricht ab stunden[k].
         // Nur nach oben begrenzt: Die Zielfunktion zieht die Variable auf 1, wo
         // eine NuHo fehlt. null = hier kann keine NuHo liegen.
+        // unterricht: nur fuer Lehrkraefte mit verplanten Vber-Stunden, sonst null.
+        // unterricht[k] = Unterricht ohne Vber in stunden[k]. Eine Vber-Stunde
+        // (u = 1, unterricht = 0) ist immer eine NuHo.
         internal static BoolVar? BaueSolverNuHo(
             CpModel model, string name, int si, int[] stunden,
-            BoolVar[] u, BoolVar[] vorher, BoolVar[] rest, int? stdFolge)
+            BoolVar[] u, BoolVar[] vorher, BoolVar[] rest, int? stdFolge,
+            BoolVar[]? unterricht = null)
         {
             int h = stunden[si];
             if (h < ErsterNuHoSlot || h > LetzterNuHoSlot) return null;
-            if (si < 1 || si + 1 >= stunden.Length) return null;   // Tagesrand
-            if (stdFolge.HasValue && stdFolge.Value < 1) return null;
+            bool rand = si < 1 || si + 1 >= stunden.Length;        // Tagesrand
+            bool nurVber = rand || (stdFolge.HasValue && stdFolge.Value < 1);
+            if (nurVber && unterricht == null) return null;
 
             var nuHo = model.NewBoolVar(name);
-            model.Add(nuHo <= 1 - u[si]);
-            model.Add(nuHo <= vorher[si]);
-            model.Add(nuHo <= rest[si + 1]);
+            if (unterricht != null)
+            {
+                model.Add(nuHo <= 1 - unterricht[si]);
+                if (nurVber)
+                {
+                    model.Add(nuHo <= u[si]);
+                    return nuHo;
+                }
+                model.Add(nuHo <= u[si] + vorher[si]);
+                model.Add(nuHo <= u[si] + rest[si + 1]);
+            }
+            else
+            {
+                model.Add(nuHo <= 1 - u[si]);
+                model.Add(nuHo <= vorher[si]);
+                model.Add(nuHo <= rest[si + 1]);
+            }
 
             // L+1+R > Std.Folge heisst: Es gibt Std.Folge+1 aufeinanderfolgende
             // Stunden mit h darin, die bis auf h alle belegt sind. Genau das darf
@@ -242,7 +276,11 @@ namespace Stundenplan_V2
                         if (k < 0) { vollstaendig = false; break; }
                         uebrige.Add(u[k]);
                     }
-                    if (vollstaendig) model.Add(nuHo + LinearExpr.Sum(uebrige) <= folge);
+                    if (!vollstaendig) continue;
+                    if (unterricht != null)   // Vber: die Folge spielt keine Rolle
+                        model.Add(nuHo + LinearExpr.Sum(uebrige) <= u[si] - unterricht[si] + folge);
+                    else
+                        model.Add(nuHo + LinearExpr.Sum(uebrige) <= folge);
                 }
             }
             return nuHo;
@@ -295,8 +333,10 @@ namespace Stundenplan_V2
             {
                 if (kv.Value == null || kv.Value.VberWstd <= 0) continue;
                 int stunden = blocks.Where(b => b.Teile.Any(t => t.Lehrer == kv.Key)).Sum(b => b.Wst);
-                // Eine NuHo braucht am selben Tag Unterricht davor und danach.
+                // Eine NuHo braucht am selben Tag Unterricht davor und danach – ausser
+                // sie ist selbst eine verplante Vber-Stunde.
                 int hoechstens = maxProTag * Math.Min(tage, stunden / 2);
+                hoechstens = Math.Min(maxProTag * tage, hoechstens + Hohlstunden.VberStunden(kv.Key, blocks));
                 if (kv.Value.HohlWocheHart && kv.Value.HohlStdMax.HasValue)
                     hoechstens = Math.Min(hoechstens, kv.Value.HohlStdMax.Value);
                 if (hoechstens <= 0) continue;

@@ -20,7 +20,8 @@ namespace Stundenplan_V2
     {
         private sealed class LehrerTag
         {
-            public List<int> Blöcke = new List<int>();
+            public List<int> Blöcke = new List<int>();    // zuerst Unterricht, dann reine Vber
+            public int AbVber;                            // ab diesem Platz in Blöcke: nur Vber
             public int[] Slots = Array.Empty<int>();      // nach Stunde sortiert
             public bool FreierTagZählt;                   // Tag nicht komplett per ZWL (-3) gesperrt
             public int[] BandSlots = Array.Empty<int>();  // leer = kein zählbares Band an dem Tag
@@ -92,6 +93,11 @@ namespace Stundenplan_V2
                     slots[s].LehrerWunsch != null &&
                     slots[s].LehrerWunsch.TryGetValue(name, out int lw) && lw == -3;
 
+                // Vber-Stunden sind immer NuHos (Hohlstunden.cs): Unterricht nach vorn,
+                // damit in Berechne der erste Treffer sagt, was in der Stunde liegt.
+                var seine = kv.Value.OrderBy(b => Hohlstunden.NurVber(blocks[b], name) ? 1 : 0).ToList();
+                int abVber = seine.Count(b => !Hohlstunden.NurVber(blocks[b], name));
+
                 LehrerStammdaten? sd = null;
                 input.LehrerStammdaten?.TryGetValue(name, out sd);
                 // Eine harte Folge-Regel bestraft der Solver nicht zusätzlich.
@@ -114,7 +120,8 @@ namespace Stundenplan_V2
 
                     _lehrerTage.Add(new LehrerTag
                     {
-                        Blöcke = kv.Value,
+                        Blöcke = seine,
+                        AbVber = abVber,
                         Slots = tagSlots[d],
                         FreierTagZählt = !tagSlots[d].All(Gesperrt),
                         BandSlots = band,
@@ -170,16 +177,17 @@ namespace Stundenplan_V2
 
                 bool tagFrei = true, bandFrei = t.BandSlots.Length > 0;
                 int folge = 0;
-                long belegteStunden = 0;   // Bit n = Unterricht in Stunde n
+                long belegteStunden = 0;   // Bit n = Unterricht oder Vber in Stunde n
+                long vberStunden = 0;      // Bit n = in Stunde n nur Vber
                 foreach (int s in t.Slots)
                 {
-                    bool belegt = false;
-                    foreach (int b in t.Blöcke)
-                        if (belegung[b, s] == 1) { belegt = true; break; }
+                    int treffer = 0;
+                    while (treffer < t.Blöcke.Count && belegung[t.Blöcke[treffer], s] != 1) treffer++;
 
-                    if (!belegt) { folge = 0; continue; }
+                    if (treffer == t.Blöcke.Count) { folge = 0; continue; }
                     tagFrei = false;
                     belegteStunden |= 1L << _slots[s].Stunde;
+                    if (treffer >= t.AbVber) vberStunden |= 1L << _slots[s].Stunde;
                     if (bandFrei && Array.IndexOf(t.BandSlots, s) >= 0) bandFrei = false;
 
                     // Der Solver zählt jedes Fenster aus Limit+1 belegten Stunden,
@@ -192,7 +200,7 @@ namespace Stundenplan_V2
                 if (t.TagBelohnt && ((tagFrei && t.FreierTagZählt) || bandFrei)) wert += _gewichtFrei;
 
                 foreach (int h in t.NuHoStunden)
-                    if (NuHoAnalyse.IstNuHo(belegteStunden, h, t.StdFolge)) nuHos[NuHoPlatz(t.Tag, h)]++;
+                    if (NuHoAnalyse.IstNuHo(belegteStunden, h, t.StdFolge, vberStunden)) nuHos[NuHoPlatz(t.Tag, h)]++;
             }
 
             foreach (int platz in _nuHoPlätze)

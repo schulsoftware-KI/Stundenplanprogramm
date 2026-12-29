@@ -164,10 +164,13 @@ namespace Stundenplan_V2
 
             log($"Ausgangsqualität: {ergebnis.AusgangsQualität}");
             log($"Algorithmus: {optionen.Algorithmus}, Ziel: {optionen.Ziel}");
-            if (mitZusatz)
-                log("Gesamtqualität wie im Solver: mit freien Tagen, Std.-Folge, Fächer-Doppelstunden am selben Tag, NuHo-Strafe " +
-                    "und Bereitschaften in der 1. Stunde. " +
-                    $"Ohne diese Posten (so rechnet die angezeigte Qualität): {ergebnis.AusgangsQualität - zusatz.Berechne(belegung)}.");
+            // Rank und Diag zeigen weniger Posten als das Ziel; beide Werte ins Log.
+            bool meldeAngezeigte = optionen.Ziel == VerbesserungsZiel.Gesamt &&
+                (mitZusatz || AngezeigteQualität(belegung, blocks, slots, input) != ergebnis.AusgangsQualität);
+            if (meldeAngezeigte)
+                log("Gesamtqualität wie im Solver: mit −2-Wünschen, Spät-Früh, freien Tagen, Std.-Folge, Fächer-Doppelstunden " +
+                    "am selben Tag, NuHo-Strafe und Bereitschaften in der 1. Stunde. Ohne diese Posten, " +
+                    $"also wie in Rank und Diag angezeigt: {AngezeigteQualität(belegung, blocks, slots, input)}.");
 
             // Fehlende NuHos vor und nach dem Lauf, wenn sie zum Ziel gehören.
             bool meldeNuHos = NuHoAnalyse.ImZiel(
@@ -248,9 +251,9 @@ namespace Stundenplan_V2
                 log("Lauf vom Nutzer abgebrochen – der beste bis dahin gefundene Plan bleibt erhalten.");
             log($"Endqualität: {ergebnis.EndQualität} " +
                 $"(Verbesserung: {ergebnis.Verbesserung:+0;-0;0})");
-            if (mitZusatz)
-                log($"  ohne freie Tage, Std.-Folge, Fächer-Doppelstunden am selben Tag, NuHo-Strafe und Bereitschaften: " +
-                    $"{ergebnis.EndQualität - zusatz.Berechne(ergebnis.BesteBelegung)}");
+            if (meldeAngezeigte)
+                log("  in Rank und Diag angezeigt: " +
+                    $"{AngezeigteQualität(ergebnis.BesteBelegung, blocks, slots, input)}");
             if (meldeNuHos) log($"Fehlende NuHos im Endplan: {FehlendeNuHos(ergebnis.BesteBelegung)}");
             if (bereitschaft.Aktiv) log($"Endplan – {bereitschaft.ErgebnisText(ergebnis.BesteBelegung)}");
             log($"Iterationen: {ergebnis.Iterationen}, " +
@@ -1247,7 +1250,8 @@ namespace Stundenplan_V2
         // Belegung nachgerechnet werden. Die Muster sind BEWUSST 1:1 aus den
         // Modellformulierungen in StundenplanEngine.PlanenIntern uebernommen —
         // insbesondere gilt: "Hohlstunde" ist JEDER freie Slot zwischen der
-        // ersten und der letzten Stunde des Tages (vorher/rest im Modell). Eine
+        // ersten und der letzten Stunde des Tages (vorher/rest im Modell), dazu
+        // jede Vber-Stunde, auch am Rand (Hohlstunden.cs). Eine
         // Luecke von zwei Stunden zaehlt zwei Hohlstunden und zusaetzlich eine
         // Doppel-Hohlstunde. (Frueher zaehlte der Solver nur einzelne Luecken;
         // diese Pruefung war dabei stehen geblieben.)
@@ -1342,6 +1346,9 @@ namespace Stundenplan_V2
                 .Where(b => blocks[b].Teile.Any(t => t.Lehrer == sd.Name))
                 .ToList();
             if (lehrerBlöcke.Count == 0) return true;
+            var unterrichtsBlöcke = lehrerBlöcke
+                .Where(b => !Hohlstunden.NurVber(blocks[b], sd.Name)).ToList();
+            bool hatVber = unterrichtsBlöcke.Count < lehrerBlöcke.Count;
 
             var tage = slots.Select(s => s.WTag).Distinct().ToList();
             int hohlWoche = 0;
@@ -1362,34 +1369,17 @@ namespace Stundenplan_V2
                     u[si] = lehrerBlöcke.Any(b => belegung[b, sIdx] == 1);
                 }
 
-                // Hohlstunden: alle freien Slots zwischen erster und letzter Stunde
-                if (sd.HohlWocheHart)
+                if (sd.HohlWocheHart || sd.DoppelHohlHart || sd.DreifachHohlHart)
                 {
-                    int erste = Array.IndexOf(u, true), letzte = Array.LastIndexOf(u, true);
-                    for (int si = erste + 1; erste >= 0 && si < letzte; si++)
-                        if (!u[si]) hohlWoche++;
+                    var unterricht = !hatVber ? u : tagesSlots
+                        .Select(sIdx => unterrichtsBlöcke.Any(b => belegung[b, sIdx] == 1)).ToArray();
+                    foreach (var (_, länge) in Hohlstunden.Folgen(Hohlstunden.JePlatz(u, unterricht)))
+                    {
+                        hohlWoche += länge;
+                        if (sd.DoppelHohlHart && länge == 2) return false;
+                        if (sd.DreifachHohlHart && länge >= 3) return false;
+                    }
                 }
-
-                for (int si = 1; si < n - 1; si++)
-                {
-                    // Doppel-Hohlstunde: si-1 und si frei, si-2 und si+1 belegt
-                    if (sd.DoppelHohlHart && si >= 2 &&
-                        u[si - 2] && !u[si - 1] && !u[si] && u[si + 1])
-                        return false;
-                }
-
-                // Hohlfolge der Laenge >= 3 (faengt auch 4er, 5er ... ab).
-                // Wie im Modell: es muss NACH der Luecke noch Unterricht
-                // kommen — ein frueher Feierabend ist keine Hohlstunde.
-                if (sd.DreifachHohlHart)
-                    for (int si = 1; si + 2 < n; si++)
-                        if (u[si - 1] && !u[si] && !u[si + 1] && !u[si + 2])
-                        {
-                            bool nochUnterricht = false;
-                            for (int j = si + 3; j < n && !nochUnterricht; j++)
-                                nochUnterricht = u[j];
-                            if (nochUnterricht) return false;
-                        }
 
                 if (sd.StdTagHart)
                 {
@@ -1417,6 +1407,28 @@ namespace Stundenplan_V2
             return true;
         }
 
+        // Die Qualität, wie „4. Plan bewerten“, Rank und Diag sie zeigen.
+        private static int AngezeigteQualität(
+            int[,] belegung,
+            List<UnterrichtsBlock> blocks,
+            List<ZeitSlot> slots,
+            StundenplanInput input)
+        {
+            return PlanBewertung.Berechne(belegung, blocks, slots,
+                input.GewichtFrüheDoppel,
+                input.GewichtSpäteDoppel,
+                input.GewichtSpätePädEinheiten,
+                input.StrafeHohlstunde,
+                input.StrafeDoppelHohlstunde,
+                input.StrafeDreifachHohlstunde,
+                input.StrafeEinzelstunde,
+                input.StrafeSpäteLkStunden,
+                input.StrafeHauptfachSpät,
+                input.HauptfachSpätAnteilProzent,
+                input.LehrerStammdaten,
+                grenzeSpäteLk: input.GrenzeSpäteLk).Quality;
+        }
+
         private static int BerechneZiel(
             int[,] belegung,
             List<UnterrichtsBlock> blocks,
@@ -1427,19 +1439,7 @@ namespace Stundenplan_V2
             switch (ziel)
             {
                 case VerbesserungsZiel.Gesamt:
-                    return PlanBewertung.Berechne(belegung, blocks, slots,
-                        input.GewichtFrüheDoppel,
-                        input.GewichtSpäteDoppel,
-                        input.GewichtSpätePädEinheiten,
-                        input.StrafeHohlstunde,
-                        input.StrafeDoppelHohlstunde,
-                        input.StrafeDreifachHohlstunde,
-                        input.StrafeEinzelstunde,
-                        input.StrafeSpäteLkStunden,
-                        input.StrafeHauptfachSpät,
-                        input.HauptfachSpätAnteilProzent,
-                        input.LehrerStammdaten,
-                        grenzeSpäteLk: input.GrenzeSpäteLk).Quality
+                    return AngezeigteQualität(belegung, blocks, slots, input)
                         - BerechneMinus2Strafe(belegung, blocks, slots, input)
                         - BerechneSpätFrühHartStrafe(belegung, blocks, slots, input);
 
@@ -1486,6 +1486,9 @@ namespace Stundenplan_V2
                     .Where(b => blocks[b].Teile.Any(t => t.Lehrer == lehrer))
                     .ToList();
 
+                var vberBlöcke = lehrerBlöcke
+                    .Where(b => Hohlstunden.NurVber(blocks[b], lehrer)).ToHashSet();
+
                 foreach (var tag in tage)
                 {
                     var tagesSlots = Enumerable.Range(0, S)
@@ -1493,20 +1496,17 @@ namespace Stundenplan_V2
                         .OrderBy(s => slots[s].Stunde)
                         .ToList();
 
-                    var mitUnterricht = new HashSet<int>();
+                    var belegt = new HashSet<int>();
+                    var unterricht = new HashSet<int>();
                     foreach (var s in tagesSlots)
                         foreach (var b in lehrerBlöcke)
                             if (belegung[b, s] == 1)
-                                mitUnterricht.Add(slots[s].Stunde);
+                            {
+                                belegt.Add(slots[s].Stunde);
+                                if (!vberBlöcke.Contains(b)) unterricht.Add(slots[s].Stunde);
+                            }
 
-                    if (mitUnterricht.Count < 2) continue;
-
-                    int ersteStd = mitUnterricht.Min();
-                    int letzteStd = mitUnterricht.Max();
-
-                    for (int std = ersteStd + 1; std < letzteStd; std++)
-                        if (!mitUnterricht.Contains(std))
-                            gesamt++;
+                    gesamt += Hohlstunden.Zähle(belegt, unterricht).gesamt;
                 }
             }
 

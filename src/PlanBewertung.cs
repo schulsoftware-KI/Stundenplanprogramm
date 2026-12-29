@@ -416,6 +416,8 @@ namespace Stundenplan_V2
                 var lehrerBlöcke = Enumerable.Range(0, B)
                     .Where(b => blocks[b].Teile.Any(t => t.Lehrer == lehrer))
                     .ToList();
+                // Vber belegt die Stunde, zählt aber als Hohlstunde (Hohlstunden.cs).
+                var vberBlöcke = lehrerBlöcke.Where(b => Hohlstunden.NurVber(blocks[b], lehrer)).ToHashSet();
 
                 // Std./Tag-Bereich dieses Lehrers (fuer die weiche Strafe (B)).
                 LehrerStammdaten sdL = null;
@@ -436,19 +438,22 @@ namespace Stundenplan_V2
 
                     if (tagesSlots.Count == 0) continue;
 
-                    var mitUnterricht = new HashSet<int>();
+                    // belegt = Unterricht oder Vber; ohne Vber sind beide Mengen gleich.
+                    var belegt = new HashSet<int>();
+                    var mitUnterricht = vberBlöcke.Count == 0 ? belegt : new HashSet<int>();
                     foreach (var s in tagesSlots)
                         foreach (var b in lehrerBlöcke)
                             if (belegung[b, s] == 1)
-                                mitUnterricht.Add(slots[s].Stunde);
+                            {
+                                belegt.Add(slots[s].Stunde);
+                                if (vberBlöcke.Count > 0 && !vberBlöcke.Contains(b))
+                                    mitUnterricht.Add(slots[s].Stunde);
+                            }
 
-                    if (mitUnterricht.Count == 0) continue;
-
-                    int ersteStd  = mitUnterricht.Min();
-                    int letzteStd = mitUnterricht.Max();
+                    if (belegt.Count == 0) continue;
 
                     // Einzelstunden (Diagnose-Metrik: Tage mit genau 1 Stunde)
-                    if (mitUnterricht.Count == 1)
+                    if (belegt.Count == 1)
                         result.Einzelstunden++;
 
                     // Std./Tag-Bereichsverletzung (weiche Strafe (B)): Unterrichtstag
@@ -457,31 +462,17 @@ namespace Stundenplan_V2
                     // des Solvers (StundenplanEngine).
                     if (stdTagMax.HasValue)
                     {
-                        int stdProTag = mitUnterricht.Count;
+                        int stdProTag = belegt.Count;
                         bool unter = stdTagMin.HasValue && stdProTag < stdTagMin.Value;
                         bool ueber = stdProTag > stdTagMax.Value;
                         if (unter || ueber) result.StdTagVerletzungen++;
                     }
 
-                    // Hohlstunden
-                    int hohlFolge = 0;
-                    for (int std = ersteStd + 1; std <= letzteStd; std++)
-                    {
-                        bool hatUnterricht = mitUnterricht.Contains(std);
-                        bool istLetzte     = std == letzteStd;
-
-                        if (!hatUnterricht && !istLetzte)
-                        {
-                            hohlWoche++;            // pro Lehrer sammeln statt direkt global
-                            hohlFolge++;
-                        }
-                        else
-                        {
-                            if (hohlFolge >= 3) result.DreifachHohlstunden++;
-                            else if (hohlFolge == 2) result.DoppelHohlstunden++;
-                            hohlFolge = 0;
-                        }
-                    }
+                    // Hohlstunden (pro Lehrer sammeln statt direkt global)
+                    var (hohl, doppel, dreifach) = Hohlstunden.Zähle(belegt, mitUnterricht);
+                    hohlWoche += hohl;
+                    result.DoppelHohlstunden += doppel;
+                    result.DreifachHohlstunden += dreifach;
                 }
 
                 // Wochen-Freibetrag abziehen (StD: HohlStdMax). Kein Limit -> 0.

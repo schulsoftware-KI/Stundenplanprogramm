@@ -89,7 +89,8 @@ namespace Stundenplan_V2
             private static readonly HashSet<string> _nochVermeidbar = new HashSet<string>
             {
                 "Hohlmax Woche hart", "Doppelhohlstunde hart",
-                "Dreifachhohlstunde hart", "Std./Tag-Minimum hart"
+                "Dreifachhohlstunde hart", "Std./Tag-Minimum hart",
+                VberErsteStunde.Name
             };
 
             /// <summary>Die Stellen, die der Checkup in Log und Blatt nennt.</summary>
@@ -111,7 +112,7 @@ namespace Stundenplan_V2
         {
             SpäteDoppel, GrossePausen, Doppelstunden, Fachraum, KlassenSperren,
             FachProKlasseTag, DreiInFolge, Tagesregel,
-            Bereitschaft, VberHöchstzahl,
+            Bereitschaft, VberHöchstzahl, VberErsteStunde,
             LehrerSperren, FreieTage, FreieStunden,
             HohlWoche, Folge, StdTag, DoppelHohl, DreifachHohl,
             BadUnits, SpätFrüh
@@ -432,6 +433,18 @@ namespace Stundenplan_V2
             {
                 lock (_lock) { _phase = phase; _hatZielwert = false; _besterBad = 0; }
                 Emit(force: true);
+            }
+
+            // „Minimale Änderungen“ (Button 15, 574): Name des laufenden Teillaufs
+            // („Lösung 1 von 2“). Gesetzt => PlanenIntern meldet jeden Solverlauf als
+            // eigenen Abschnitt mit seinem Zeitlimit. null (Button 10) => die
+            // Phasenzeile bleibt, wie der Aufrufer sie gesetzt hat.
+            public string? Teillauf { get; set; }
+
+            public void SetzeAbschnitt(string text, int maxSekunden)
+            {
+                if (Teillauf == null) return;
+                SetzePhase($"{Teillauf} – {text} (höchstens {maxSekunden} s)");
             }
 
             // badUnits: BadUnits der Zwischenlösung, zu der der gemeldete Zielwert z gehört
@@ -925,7 +938,9 @@ namespace Stundenplan_V2
             int schwelleStdTagVortag = 0,
             // Bereitschaften in der 1. Stunde (eigene Diagnosestufe); null = nicht
             // im Modell. Eingebaut werden nur die harten Teile.
-            Bereitschaft? bereitschaftHart = null)
+            Bereitschaft? bereitschaftHart = null,
+            // „Vber in der 1. Stunde nur mit Unterricht in der 2.“ (eigene Stufe)
+            bool mitVberErsteStunde = false)
         {
             // Abbruch VOR dem Modellbau: die Diagnose-Kaskade ruft diese Methode
             // reihum mit über einem Dutzend Flag-Kombinationen auf. Ohne diese
@@ -1357,6 +1372,10 @@ namespace Stundenplan_V2
             if (verbotBadUnitsLehrer != null && verbotBadUnitsLehrer.Count > 0)
                 PlanBewertung.AddVerbotBadUnits(model, x, blocks, slots, verbotBadUnitsLehrer);
 
+            // === OPTIONAL: Vber in der 1. Stunde nur mit Unterricht in der 2. ===
+            if (mitVberErsteStunde)
+                new VberErsteStunde(blocks, slots).BaueModell(model, x);
+
             // === OPTIONAL: Bereitschaften in der 1. Stunde (Mindest- und Höchstzahl) ===
             if (bereitschaftHart != null)
                 new BereitschaftsPlan(bereitschaftHart, blocks, slots).BaueModell(
@@ -1426,6 +1445,11 @@ namespace Stundenplan_V2
                     .Where(b => blocks[b].Teile.Any(t => t.Lehrer == lName))
                     .ToList();
                 if (lehrerBlöcke.Count == 0) continue;
+                // Verplante Vber-Stunden zählen als Hohlstunden, auch am Rand des
+                // Tages (Hohlstunden.cs). Ohne sie bleibt das Modell wie bisher.
+                var unterrichtsBlöcke = lehrerBlöcke
+                    .Where(b => !Hohlstunden.NurVber(blocks[b], lName)).ToList();
+                bool hatVber = unterrichtsBlöcke.Count < lehrerBlöcke.Count;
 
                 var hohlVarsLehrer = new List<BoolVar>();
 
@@ -1457,7 +1481,9 @@ namespace Stundenplan_V2
                     // gebraucht, daher einmal gemeinsam gebaut.
                     //   rest[si]   = in si oder spaeter ist Unterricht
                     //   vorher[si] = vor si (echt frueher) ist Unterricht
-                    bool brauchtKetten = sd.HohlWocheHart || sd.DreifachHohlHart;
+                    bool hohlMitVber = hatVber &&
+                        (sd.HohlWocheHart || sd.DoppelHohlHart || sd.DreifachHohlHart);
+                    bool brauchtKetten = sd.HohlWocheHart || sd.DreifachHohlHart || hohlMitVber;
                     BoolVar[]? rest = null;
                     BoolVar[]? vorher = null;
 
@@ -1474,7 +1500,7 @@ namespace Stundenplan_V2
                         }
                     }
 
-                    if (sd.HohlWocheHart)
+                    if (sd.HohlWocheHart || hohlMitVber)
                     {
                         vorher = new BoolVar[n];
                         vorher[0] = model.NewBoolVar($"d_vorher_{l}_{dayIdx}_0");
@@ -1488,7 +1514,24 @@ namespace Stundenplan_V2
                         }
                     }
 
-                    for (int si = 1; si < n - 1; si++)
+                    if (hohlMitVber)
+                    {
+                        var unterricht = Hohlstunden.BaueUnterricht(model, $"d_unt_{l}_{dayIdx}",
+                            tagesSlots.Select(sIdx => unterrichtsBlöcke.Select(b => x[b, sIdx]).ToList()).ToList());
+                        var hohl = Hohlstunden.BaueSolver(
+                            model, $"d_hohlV_{l}_{dayIdx}", u, unterricht, vorher!, rest!);
+                        if (sd.HohlWocheHart) hohlVarsLehrer.AddRange(hohl);
+                        if (sd.DoppelHohlHart)
+                            for (int von = 0; von + 1 < n; von++)
+                                model.Add(Hohlstunden.BaueDoppel(
+                                    model, $"d_doppelhohlV_{l}_{dayIdx}_{von}", hohl, von) == 0);
+                        if (sd.DreifachHohlHart)
+                            for (int von = 0; von + 2 < n; von++)
+                                model.Add(Hohlstunden.BaueDreifach(
+                                    model, $"d_dreihohlV_{l}_{dayIdx}_{von}", hohl, von) == 0);
+                    }
+
+                    for (int si = 1; si < n - 1 && !hohlMitVber; si++)
                     {
                         if (sd.HohlWocheHart)
                         {
@@ -1514,7 +1557,7 @@ namespace Stundenplan_V2
                         }
                     }
 
-                    if (sd.DreifachHohlHart)
+                    if (sd.DreifachHohlHart && !hohlMitVber)
                     {
                         // rest[si] (oben gebaut): ab hier kommt noch Unterricht.
                         // Ohne diese Bedingung waere auch ein frueher Feierabend
@@ -3071,6 +3114,8 @@ namespace Stundenplan_V2
 
             // Bereitschaften in der 1. Stunde: nur, wenn etwas davon hart gilt.
             var bereitschaftHart = HarteBereitschaft();
+            // Vber in der 1. Stunde: feste Regel, sobald Vber-Zeilen verplant werden.
+            bool vberErsteStunde = VberErsteStundeGilt(blocks, slots);
 
             // Jetzt steht fest, welche Stufen überhaupt laufen.
             stufenGesamt = 6
@@ -3079,6 +3124,7 @@ namespace Stundenplan_V2
                 + ((stdRegelnHart != null && stdRegelnHart.Count > 0) ? 1 : 0)
                 + (extraFreieStundenHart != null ? 1 : 0)
                 + (spätFrühHart != null ? 1 : 0)
+                + (vberErsteStunde ? 1 : 0)
                 + (bereitschaftHart != null ? 1 : 0)
                 + (verbotBadUnitsLehrer != null ? 1 : 0);
 
@@ -3120,7 +3166,8 @@ namespace Stundenplan_V2
                 bool mitVerbotBadUnits = true,
                 bool mitFreeHourHart = true,
                 bool mitSpätFrüh = true,
-                bool mitBereitschaft = true)
+                bool mitBereitschaft = true,
+                bool mitVberErste = true)
                 => LöseModellMitFlags(blocks, slots, B, S, ignoriereLehrerSperren,
                     mitKlassenSperren: mitKlassenSperren,
                     fachraumLimit: fachraumLimit, mitRäume: mitRäume,
@@ -3143,6 +3190,7 @@ namespace Stundenplan_V2
                     frühGrenzeFolgetag: frühGrenzeFolgetag,
                     schwelleStdTagVortag: schwelleStdTagVortag,
                     bereitschaftHart: mitBereitschaft ? bereitschaftHart : null,
+                    mitVberErsteStunde: mitVberErste && vberErsteStunde,
                     timeoutSekunden: tAuslass);
 
             // Kandidat für den Auslass-Test. 'Rang' sortiert die Ausgabe nach
@@ -3207,6 +3255,11 @@ namespace Stundenplan_V2
                 stellhebel.Add((8, $"Klassen-Zeitwunsch-Sperren ({anzahlKlassenSperren})",
                     "Sheet ZWK, Wert -3",
                     () => VollesModell(mitKlassenSperren: false)));
+
+            if (vberErsteStunde)
+                stellhebel.Add((9, "Vber in der 1. Stunde nur mit Unterricht in der 2. Stunde",
+                    "fest verdrahtete Regel; in ZWL/Fix UNrn prüfen, ob die 2. Stunde frei für Unterricht ist",
+                    () => VollesModell(mitVberErste: false)));
 
             stellhebel.Add((9, "Fach pro Klasse pro Tag (max. 2)",
                 "fest verdrahtete Regel",
@@ -3849,6 +3902,22 @@ namespace Stundenplan_V2
                 }
             }
 
+            // Vorletzte Stufe: + Vber in der 1. Stunde nur mit Unterricht in der 2.
+            if (vberErsteStunde)
+            {
+                var sVe = Schritt(StufenName(VberErsteStunde.Name), tVoll, () => VollesModell(mitBereitschaft: false));
+                if (StufeIstUrsache(sVe, VberErsteStunde.Name, tVoll))
+                {
+                    DiagLog(log, "  [Diagnose]    → Eine Vber-Stunde muss in die 1. Stunde, aber die Lehrkraft kann danach " +
+                                 "in der 2. Stunde keinen Unterricht haben " +
+                                 $"(es genügen nicht: {string.Join(", ", VberErsteStunde.KeinUnterricht)}).");
+                    DiagLog(log, "  [Diagnose]    Prüfen: in der 1. Stunde fixierte Vber-Zeilen (Fix UNrn) und Sperren in ZWL/ZWK, " +
+                                 "die nur noch Randstunden übrig lassen.");
+                    MeldeStellhebel(VberErsteStunde.Name);
+                    return;
+                }
+            }
+
             // Letzte Stufe: + Bereitschaften in der 1. Stunde = volles Modell.
             if (bereitschaftHart != null)
             {
@@ -4067,6 +4136,9 @@ namespace Stundenplan_V2
                 return diagnoseErlaubtCache.Value;
             };
 
+            Hohlstunden.MeldeVorgabe(log, blocks, lehrerStammdaten);
+            if (VberErsteStundeGilt(blocks, slots))
+                new VberErsteStunde(blocks, slots).MeldeVorgabe(log, verbotMinus2Lehrer);
             NuHoAnalyse.MeldeVorgabe(log, blocks, slots, lehrerStammdaten, nuHoSollwert, strafeNuHo, _fixRelaxErlaubt);
             MeldeBereitschaft(blocks, slots, verbotMinus2Lehrer, _fixRelaxErlaubt, teilplanModus, log);
 
@@ -4820,6 +4892,8 @@ namespace Stundenplan_V2
                             BereitschaftImLauf.Aktiv && BereitschaftImLauf.Hart),
                         (ProbenRegel.VberHöchstzahl, "Höchstzahl Vber in der 1. Stunde je Lehrkraft", "Tabelle PM",
                             BereitschaftImLauf.Aktiv && BereitschaftImLauf.HöchstzahlVber.HasValue),
+                        (ProbenRegel.VberErsteStunde, "Vber in der 1. Stunde nur mit Unterricht in der 2. Stunde",
+                            "feste Regel", VberErsteStundeGilt(blocks, slots)),
                         (ProbenRegel.GrossePausen, "Große Pausen (keine Doppelstunde über die Pause)",
                             "Tabelle PM; Ausnahme je Unterricht: Spalte (E) in der UV", grossePausen != null && grossePausen.Count > 0),
                         (ProbenRegel.Doppelstunden, "Doppelstunden-Vorgaben", "Spalte „Dopp.Std.“ in der UV", true),
@@ -5980,6 +6054,11 @@ namespace Stundenplan_V2
                 log($"  ⚠ … und {klassen.Count(k => k.Knapp) - maxKnapp} weitere Klassen ohne Spielraum.");
         }
 
+        // „Vber in der 1. Stunde nur mit Unterricht in der 2.“ (VberErsteStunde.cs).
+        // Nicht in Phase 1 der gekoppelten Vorplanung: Dort fehlt der übrige Unterricht.
+        private static bool VberErsteStundeGilt(List<UnterrichtsBlock> blocks, List<ZeitSlot> slots) =>
+            !_bereitschaftAus && new VberErsteStunde(blocks, slots).Aktiv;
+
         // Bereitschaften in der 1. Stunde: Vorgabe und Erreichbarkeit vor dem Lauf.
         // Fehler hier dürfen den Lauf nie verhindern.
         private static void MeldeBereitschaft(
@@ -7130,6 +7209,20 @@ namespace Stundenplan_V2
             }
 
             // =====================================================
+            // VBER IN DER 1. STUNDE nur mit Unterricht derselben Lehrkraft in der
+            // 2. Stunde (VberErsteStunde.cs, immer hart). Fix-Relax duldet fixierte
+            // Vber-Stunden ohne Unterricht danach, soweit nötig (Schritt 1);
+            // „Lösung verbessern“ duldet den Stand des Ausgangsplans.
+            // =====================================================
+            var duldVberErsteVars = new List<BoolVar>();
+            if (VberErsteStundeGilt(blocks, slots))
+                new VberErsteStunde(blocks, slots).BaueModell(model, x,
+                    entfällt: Entfällt(ProbenRegel.VberErsteStunde),
+                    ausgangsplan: lnsLauf?.Ausgangsplan,
+                    duldung: fixRelax ? duldVberErsteVars : null,
+                    gelockert: wo => Gelockert(VberErsteStunde.Name, wo));
+
+            // =====================================================
             // BEREITSCHAFTEN IN DER 1. STUNDE (PM, siehe Bereitschaft.cs)
             // Mindestzahl hart nur mit „hart“ = ja. Im Teilplan bleibt es bei der
             // Strafe: Fällt eine UV-/Vber-Zeile weg, wäre er sonst unlösbar. Die
@@ -7189,6 +7282,8 @@ namespace Stundenplan_V2
 
             // =====================================================
             // HOHLSTUNDEN-VARIABLEN
+            // Verplante Vber-Stunden zählen als Hohlstunden, auch am Rand des Tages
+            // (Hohlstunden.cs, VH 577–579).
             // Für jeden Lehrer, jeden Tag: Hohlstunden = Slots ohne Unterricht
             // zwischen erstem und letztem Unterrichtsslot des Tages
             // =====================================================
@@ -7263,6 +7358,12 @@ namespace Stundenplan_V2
                         .Where(b => blocks[b].Teile.Any(t => t.Lehrer == lName))
                         .ToList();
                     if (lehrerBlöcke.Count == 0) continue;
+                    // Nur Lehrkräfte mit verplanten Vber-Stunden bekommen die
+                    // Formeln aus Hohlstunden.cs; für alle anderen bleibt das
+                    // Modell, wie es war.
+                    var unterrichtsBlöcke = lehrerBlöcke
+                        .Where(b => !Hohlstunden.NurVber(blocks[b], lName)).ToList();
+                    bool hatVber = unterrichtsBlöcke.Count < lehrerBlöcke.Count;
 
                     for (int dayIdx = 0; dayIdx < tageListe.Count; dayIdx++)
                     {
@@ -7275,7 +7376,7 @@ namespace Stundenplan_V2
 
                         if (tagesSlots.Count < 2) continue;
 
-                        // Für jeden Slot: hat Lehrer Unterricht?
+                        // Für jeden Slot: ist der Lehrer belegt (Unterricht oder Vber)?
                         // u[si] = 1 gdw. mindestens ein Block des Lehrers in diesem Slot
                         // Lineare Formulierung ohne AddMaxEquality:
                         // u[si] >= x[b,sIdx] für jeden Block b  (u=1 wenn irgendein Block belegt)
@@ -7312,6 +7413,8 @@ namespace Stundenplan_V2
 
                         bool brauchtHohl = strafeHohl != 0 || hohlHart;
                         bool brauchtDrei = strafeDreifachHohl != 0 || dreifachHart;
+                        bool brauchtDoppel = strafeDoppelHohl != 0 || doppelHart;
+                        bool hohlMitVber = hatVber && (brauchtHohl || brauchtDoppel || brauchtDrei);
 
                         // "rest[si]"   = ab Index si hat der Lehrer an diesem Tag
                         //                noch Unterricht.
@@ -7320,7 +7423,7 @@ namespace Stundenplan_V2
                         // Beide werden von der Hohlstunden-, der Dreifach-Regel
                         // und den NuHos gebraucht, deshalb hier einmal gemeinsam.
                         BoolVar[]? rest = null;
-                        if (brauchtHohl || brauchtDrei || nuHoLehrer)
+                        if (brauchtHohl || brauchtDrei || nuHoLehrer || hohlMitVber)
                         {
                             rest = new BoolVar[n];
                             rest[n - 1] = u[n - 1];
@@ -7334,7 +7437,7 @@ namespace Stundenplan_V2
                         }
 
                         BoolVar[]? vorher = null;
-                        if (brauchtHohl || nuHoLehrer)
+                        if (brauchtHohl || nuHoLehrer || hohlMitVber)
                         {
                             vorher = new BoolVar[n];
                             vorher[0] = model.NewBoolVar($"vorher_{l}_{dayIdx}_0");
@@ -7348,6 +7451,64 @@ namespace Stundenplan_V2
                             }
                         }
 
+                        // Lehrkraft mit verplanten Vber-Stunden: jede Vber-Stunde ist
+                        // eine Hohlstunde, Doppel- und Dreifachhohlstunden sind Folgen
+                        // davon. Harte Regeln, Strafen und Fix-Relax wie unten.
+                        BoolVar[]? unterricht = null;
+                        if (hatVber && (hohlMitVber || nuHoLehrer))
+                            unterricht = Hohlstunden.BaueUnterricht(model, $"unt_{l}_{dayIdx}",
+                                tagesSlots.Select(sIdx => unterrichtsBlöcke.Select(b => x[b, sIdx]).ToList()).ToList());
+                        if (hohlMitVber)
+                        {
+                            var hohl = Hohlstunden.BaueSolver(
+                                model, $"hohlV_{l}_{dayIdx}", u, unterricht!, vorher!, rest!);
+
+                            // Fix-Relax: Diese Hohlstunde erzwingen die Fixierungen –
+                            // eine fixierte Vber-Stunde oder eine freie Stunde
+                            // zwischen fixierten.
+                            bool FixHohl(int si) => fu[si]
+                                ? !unterrichtsBlöcke.Any(b => fixSlot[b, tagesSlots[si]])
+                                : FixVor(si) && FixAb(si + 1);
+
+                            if (brauchtHohl)
+                                for (int si = 0; si < n; si++)
+                                {
+                                    hohlVarsLehrer.Add(hohl[si]);
+                                    if (hohlHart && FixHohl(si)) hohlVarsLehrerFixBegrenzt.Add(hohl[si]);
+                                }
+
+                            if (brauchtDoppel)
+                                for (int si = 0; si + 1 < n; si++)
+                                {
+                                    var doppelVar = Hohlstunden.BaueDoppel(
+                                        model, $"doppelhohlV_{l}_{dayIdx}_{si}", hohl, si);
+                                    if (doppelHart && FixHohl(si) && FixHohl(si + 1))
+                                    {
+                                        Gelockert("Doppelhohlstunde hart",
+                                            $"{lName}, {tag} Std. {slots[tagesSlots[si]].Stunde}–{slots[tagesSlots[si + 1]].Stunde} (durch Fixierungen)");
+                                        duldDoppelHohlVars.Add(doppelVar);
+                                    }
+                                    else if (doppelHart) model.Add(doppelVar == 0);
+                                    else doppelHohlVars.Add(doppelVar);
+                                }
+
+                            if (brauchtDrei)
+                                for (int si = 0; si + 2 < n; si++)
+                                {
+                                    var dreiVar = Hohlstunden.BaueDreifach(
+                                        model, $"dreihohlV_{l}_{dayIdx}_{si}", hohl, si);
+                                    if (dreifachHart && FixHohl(si) && FixHohl(si + 1) && FixHohl(si + 2))
+                                    {
+                                        Gelockert("Dreifachhohlstunde hart",
+                                            $"{lName}, {tag} ab Std. {slots[tagesSlots[si]].Stunde} (durch Fixierungen)");
+                                        duldDreifachHohlVars.Add(dreiVar);
+                                    }
+                                    else if (dreifachHart) model.Add(dreiVar == 0);
+                                    else dreifachHohlVars.Add(dreiVar);
+                                }
+                        }
+
+                        // Ohne Vber-Stunden:
                         // Hohlstunde: si ist frei, und am selben Tag liegt davor
                         // IRGENDWO und danach IRGENDWO Unterricht.
                         //
@@ -7369,7 +7530,7 @@ namespace Stundenplan_V2
                         // kommen hinzu — genau wie PlanBewertung beides
                         // nebeneinander zaehlt (Zweierluecke = 2 Hohlstunden +
                         // 1 Doppelhohlstunde).
-                        for (int si = 1; si < n - 1; si++)
+                        for (int si = 1; si < n - 1 && !hohlMitVber; si++)
                         {
                             // Bei hohlHart muessen die Variablen auch dann
                             // entstehen, wenn strafeHohl 0 ist — die Wochensumme
@@ -7421,10 +7582,12 @@ namespace Stundenplan_V2
                         if (nuHoLehrer)
                         {
                             var nuHoStunden = tagesSlots.Select(ts => slots[ts].Stunde).ToArray();
-                            for (int si = 1; si < n - 1; si++)
+                            // Vber-Stunden zählen auch am Rand des Tages.
+                            for (int si = hatVber ? 0 : 1; si < (hatVber ? n : n - 1); si++)
                             {
                                 var nuHoVar = NuHoAnalyse.BaueSolverNuHo(
-                                    model, $"nuho_{l}_{dayIdx}_{si}", si, nuHoStunden, u, vorher!, rest!, maxFolge);
+                                    model, $"nuho_{l}_{dayIdx}_{si}", si, nuHoStunden, u, vorher!, rest!, maxFolge,
+                                    unterricht);
                                 if (nuHoVar is null) continue;
                                 if (!nuHosJeSlot.TryGetValue(tagesSlots[si], out var nuHosHier))
                                     nuHosJeSlot[tagesSlots[si]] = nuHosHier = new List<BoolVar>();
@@ -7438,7 +7601,7 @@ namespace Stundenplan_V2
                         // So werden auch 4-, 5-, 6-fach-Folgen als 1 Dreifach gezählt
                         // (sonst Bug: 4+ fach Hohlfolge feuert KEINE Strafe!).
                         // Pro Hohlfolge der Länge ≥3 wird genau eine dreiVar aktiv.
-                        if (brauchtDrei)
+                        if (brauchtDrei && !hohlMitVber)
                         {
                             // "rest[si]" wird oben gemeinsam mit "vorher[si]"
                             // gebaut. Es wird hier gebraucht, weil eine
@@ -8037,7 +8200,7 @@ namespace Stundenplan_V2
             // Fix-Relax: Summe der geduldeten Verstöße, die sich vielleicht
             // vermeiden lassen (für Schritt 1, siehe SOLVER). Die Zielfunktion
             // selbst bleibt dieselbe wie ohne Fix-Relax. null = nichts dergleichen
-            // im Modell (ohne Fix-Relax sind alle vier Listen leer).
+            // im Modell (ohne Fix-Relax sind alle Listen leer).
             LinearExpr duldSumme = null;
             {
                 var duldAlle = new List<IntVar>();
@@ -8045,6 +8208,7 @@ namespace Stundenplan_V2
                 duldAlle.AddRange(duldDreifachHohlVars);
                 duldAlle.AddRange(duldStdTagVars);
                 duldAlle.AddRange(duldHohlWocheVars);
+                duldAlle.AddRange(duldVberErsteVars);
                 if (duldAlle.Count > 0) duldSumme = LinearExpr.Sum(duldAlle);
             }
 
@@ -8120,7 +8284,9 @@ namespace Stundenplan_V2
                       string.Join(", ", fixRelaxLockerungen.Select(kv => $"{kv.Key} {kv.Value}×")) + ".");
             if (duldSumme is not null)
                 log?.Invoke("  Fix-Relax: Harte Hohlstunden-Regeln und das Std./Tag-Minimum werden zwischen fixierten " +
-                            "Stunden nur so weit gelockert, wie es nötig ist (wird zuerst berechnet).");
+                            "Stunden nur so weit gelockert, wie es nötig ist" +
+                            (duldVberErsteVars.Count > 0 ? ", ebenso „Vber 1. Stunde nur vor Unterricht“ bei fixierten Vber-Stunden" : "") +
+                            " (wird zuerst berechnet).");
 
             // Stabilitätsmodus: Für jeden Block, der im Ausgangsplan einen
             // bekannten Slot hat, wird das Beibehalten dieses Slots belohnt
@@ -8316,6 +8482,14 @@ namespace Stundenplan_V2
                     }
                 }
 
+                // Abbruch während des Modellaufbaus: StopSearch() greift nur in einen
+                // laufenden Solve, der erste Schritt liefe sonst sein volles Zeitlimit.
+                if (abbruch.IsCancellationRequested)
+                {
+                    log?.Invoke("  Teilplan: Lauf abgebrochen – kein Teilplan.");
+                    return new List<(int quality, int badUnits, int[,] belegung, string label)>();
+                }
+
                 int workerTeil = SolverWorkerAnzahl();
                 LogSolverKerne(log, workerTeil);
 
@@ -8345,6 +8519,7 @@ namespace Stundenplan_V2
                     model.Maximize(fixZiel);
                     solverFix.StringParameters =
                         $"max_time_in_seconds:{zeitlimitSekunden} num_search_workers:{workerTeil} random_seed:{randomSeed} log_search_progress:true";
+                    reporter?.SetzeAbschnitt("Teilplan, Schritt 1: fixierte Unterrichte unterbringen", zeitlimitSekunden);
                     using (var regFix = HängeAbbruchAn(solverFix, abbruch))
                         statusFix = solverFix.Solve(model);
                     LogSolveErgebnis(log, fixierteBehalten
@@ -8440,6 +8615,7 @@ namespace Stundenplan_V2
                     var statusA = statusFix;
                     if (!nurFixierte)
                     {
+                        reporter?.SetzeAbschnitt("Teilplan: möglichst viele Unterrichte unterbringen", zeitlimitSekunden);
                         statusA = solverA.Solve(model);
                         LogSolveErgebnis(log, !fixZuerst ? "Teilplan-A"
                                 : fixBewiesen ? "Teilplan-A Schritt 2 (übrige Unterrichte)"
@@ -8629,10 +8805,14 @@ namespace Stundenplan_V2
                 var prüfSolver = new CpSolver();
                 CpSolverStatus PrüfeMit(List<int> indizes, int sekunden, bool presolve = true)
                 {
+                    // Nach „Abbrechen“ keinen weiteren Lauf starten. Unknown heißt an
+                    // allen Aufrufstellen „keine Aussage“.
+                    if (abbruch.IsCancellationRequested) return CpSolverStatus.Unknown;
                     model.ClearAssumptions();
                     model.AddAssumptions(indizes.Select(i => litNachIndex[i].lit));
                     prüfSolver.StringParameters = $"max_time_in_seconds:{sekunden} num_search_workers:1" +
                                                   (presolve ? "" : " cp_model_presolve:false");
+                    using var regPrüf = HängeAbbruchAn(prüfSolver, abbruch);
                     return prüfSolver.Solve(model);
                 }
                 List<int> KernAusLetztemSolve(List<int> annahmen)
@@ -8660,7 +8840,8 @@ namespace Stundenplan_V2
                     foreach (var kandidat in kern)
                     {
                         if (k.Count <= 1) break;
-                        if (uhr.Elapsed.TotalSeconds > maxSekundenEingrenzen) { minimal = false; break; }
+                        if (abbruch.IsCancellationRequested ||
+                            uhr.Elapsed.TotalSeconds > maxSekundenEingrenzen) { minimal = false; break; }
                         var probe = new List<int>(hintergrund);
                         probe.AddRange(k.Where(i => i != kandidat));
                         if (PrüfeMit(probe, 3) == CpSolverStatus.Infeasible)
@@ -8682,7 +8863,8 @@ namespace Stundenplan_V2
                     {
                         if (!kern.Contains(kandidat)) continue;
                         if (kern.Count <= 1) break;
-                        if (versuche >= 20 || uhr.Elapsed.TotalSeconds > maxSekundenEingrenzen)
+                        if (versuche >= 20 || abbruch.IsCancellationRequested ||
+                            uhr.Elapsed.TotalSeconds > maxSekundenEingrenzen)
                         { minimal = false; break; }
                         versuche++;
                         var probe = kern.Where(i => i != kandidat).ToList();
@@ -8696,6 +8878,7 @@ namespace Stundenplan_V2
                 }
 
                 var aktiv = new HashSet<int>(litNachIndex.Keys);
+                reporter?.SetzePhase("Vorabprüfung des Ausgangsplans: Hält er alle harten Regeln ein? (höchstens 30 s)");
                 var stPrüf = PrüfeMit(aktiv.ToList(), 30);
 
                 if (stPrüf == CpSolverStatus.Optimal || stPrüf == CpSolverStatus.Feasible)
@@ -8705,6 +8888,7 @@ namespace Stundenplan_V2
                 else if (stPrüf != CpSolverStatus.Infeasible)
                 {
                     startplanPrüfung.Unklar = true;
+                    startplanPrüfung.VomNutzerAbgebrochen = abbruch.IsCancellationRequested;
                 }
                 else
                 {
@@ -8716,6 +8900,8 @@ namespace Stundenplan_V2
                     bool restLösbar = false;
                     while (true)
                     {
+                        reporter?.SetzePhase("Vorabprüfung des Ausgangsplans: Konflikte sammeln – " +
+                                             $"bisher {kerne.Count} (höchstens rund {(int)maxSekundenSuche} s)");
                         var liste = aktiv.ToList();
                         var kern = KernAusLetztemSolve(liste);
 
@@ -8723,6 +8909,10 @@ namespace Stundenplan_V2
                         // liefert dann keinen. Ohne Presolve noch einmal versuchen.
                         if (kern.Count == 0 && PrüfeMit(liste, 30, presolve: false) == CpSolverStatus.Infeasible)
                             kern = KernAusLetztemSolve(liste);
+
+                        // Abbruch durch den Nutzer: kein Ergebnis dieses Durchgangs,
+                        // die schon gefundenen Konflikte bleiben erhalten.
+                        if (kern.Count == 0 && abbruch.IsCancellationRequested) break;
 
                         if (kern.Count == 0)
                         {
@@ -8757,16 +8947,21 @@ namespace Stundenplan_V2
                             restLösbar = true;                    // alle Konflikte gefunden
                             break;
                         }
+                        if (abbruch.IsCancellationRequested) break;
                         if (stWeiter != CpSolverStatus.Infeasible)
                         {
                             startplanPrüfung.WeitereUnklar = true; // Zeitlimit
                             break;
                         }
                     }
+                    startplanPrüfung.VomNutzerAbgebrochen = !restLösbar && abbruch.IsCancellationRequested;
 
                     // PHASE 2 – jeden Konflikt eingrenzen.
                     var hintergrund = aktiv.ToList();
                     var uhrEingrenzen = System.Diagnostics.Stopwatch.StartNew();
+                    if (kerne.Any(k => k.Count > 1))
+                        reporter?.SetzePhase($"Vorabprüfung des Ausgangsplans: {kerne.Count} Konflikt(e) eingrenzen " +
+                                             $"(höchstens rund {(int)maxSekundenEingrenzen} s)");
                     foreach (var kernRoh in kerne)
                     {
                         bool minimal = true;
@@ -8914,6 +9109,7 @@ namespace Stundenplan_V2
                 solverDuld.StringParameters =
                     $"max_time_in_seconds:{zeitlimitSekunden} num_search_workers:{workerHaupt} random_seed:{randomSeed} log_search_progress:true";
                 model.Minimize(duldSumme);
+                reporter?.SetzeAbschnitt("Fix-Relax: geduldete Verstöße minimieren", zeitlimitSekunden);
                 status = solverDuld.Solve(model);
                 model.Maximize(qualityExpr);
 
@@ -8927,12 +9123,14 @@ namespace Stundenplan_V2
                     string aufteilung = nötig == 0 ? "" :
                         $" (DoppelHohl {Anzahl(duldDoppelHohlVars)}, DreifachHohl {Anzahl(duldDreifachHohlVars)}, " +
                         $"Hohlstunden über dem Wochenmaximum {duldHohlWocheVars.Sum(v => solverDuld.Value(v))}, " +
-                        $"zu kurze Tage {Anzahl(duldStdTagVars)})";
+                        $"zu kurze Tage {Anzahl(duldStdTagVars)}" +
+                        (duldVberErsteVars.Count > 0
+                            ? $", Vber 1. Stunde ohne Unterricht danach {Anzahl(duldVberErsteVars)}" : "") + ")";
                     log?.Invoke($"[Solver] {labelPrefix} Fix-Relax Schritt 1: {status} nach {solverDuld.WallTime():F1}s " +
                                 $"von max. {zeitlimitSekunden}s — " +
                                 (status == CpSolverStatus.Optimal
                                     ? (nötig == 0
-                                        ? "alle harten Hohlstunden-Regeln und das Std./Tag-Minimum sind einhaltbar."
+                                        ? "alle Regeln, die Fix-Relax hier dulden könnte, sind einhaltbar."
                                         : $"unvermeidbare Verstöße: {nötig}{aufteilung}; mehr werden nicht geduldet.")
                                     : $"nötige Verstöße: höchstens {nötig}{aufteilung}, mindestens " +
                                       $"{Math.Max(0, solverDuld.BestObjectiveBound):F0}. Das Minimum ist nicht bewiesen – mit höherem " +
@@ -8962,6 +9160,7 @@ namespace Stundenplan_V2
             // Phase 1: Beste Lösung
             if (schritt2)
             {
+                reporter?.SetzeAbschnitt("Plan nahe am Ausgangsplan suchen", zeitlimitSekunden);
                 status = progressCb != null ? solver.Solve(model, progressCb) : solver.Solve(model);
                 LogSolveErgebnis(log, labelPrefix + "_1", solver, status, zeitlimitSekunden);
             }
@@ -9353,6 +9552,7 @@ namespace Stundenplan_V2
                                     mitFachProKlasseProTag: true,
                                     stdRegelnHart: stdRegelnHartDiag,
                                     bereitschaftHart: HarteBereitschaft(),
+                                    mitVberErsteStunde: VberErsteStundeGilt(blocks, slots),
                                     timeoutSekunden: timeout > 0 ? timeout : diagTimeout);
 
                             // Alle Lehrer mit Sperren sammeln
@@ -10251,6 +10451,17 @@ namespace Stundenplan_V2
             public bool Abgebrochen;                // Grenze (Anzahl/Zeit) erreicht
             public bool WeitereUnklar;              // Weiterprüfen lief ins Zeitlimit
             public bool WeitereNichtBenannt;        // weiterer Konflikt ohne benannte Stunden
+            public bool VomNutzerAbgebrochen;       // „Abbrechen“ im Statusfenster
+
+            // 576: Warum steht nicht für alle Regelverstöße fest, ob sie den Startplan
+            // blockieren? null = die Prüfung ist vollständig durchgelaufen.
+            public string? GrundUnvollständig =>
+                VomNutzerAbgebrochen ? "vom Nutzer abgebrochen" :
+                Unklar               ? "Zeitlimit der Prüfung erreicht, bevor ein Konflikt feststand" :
+                Abgebrochen          ? "Grenze von 100 Konflikten bzw. 2 Minuten erreicht" :
+                WeitereUnklar        ? "Zeitlimit bei der Suche nach weiteren Konflikten erreicht" :
+                WeitereNichtBenannt  ? "es gibt einen weiteren Konflikt, dessen Stunden der Solver nicht nennen konnte" :
+                null;
 
             public sealed class Konflikt
             {
@@ -10506,7 +10717,7 @@ namespace Stundenplan_V2
 
             if (erg.Unklar)
             {
-                log?.Invoke("  ? Prüfung ohne Ergebnis (Zeitlimit der Prüfung erreicht).");
+                log?.Invoke($"  ? Prüfung ohne Ergebnis ({erg.GrundUnvollständig}).");
             }
             else if (erg.Zulässig)
             {
@@ -10523,7 +10734,9 @@ namespace Stundenplan_V2
 
                 if (!kernBekannt)
                 {
-                    if (erg.ModellOhneAnnahmenUnlösbar)
+                    if (erg.VomNutzerAbgebrochen)
+                        log?.Invoke("    (Prüfung vom Nutzer abgebrochen, bevor ein Konflikt benannt war.)");
+                    else if (erg.ModellOhneAnnahmenUnlösbar)
                         log?.Invoke("    Das Modell ist schon OHNE Startplan und OHNE Fixierungen unlösbar – die Ursache " +
                                     "liegt in den Daten/Regeln (z. B. StD, freie Tage, Doppelstunden-Vorgaben), nicht im Startplan.");
                     else
@@ -10533,6 +10746,7 @@ namespace Stundenplan_V2
                 else
                 {
                     string vollständigTxt =
+                        erg.VomNutzerAbgebrochen ? " – Suche vom Nutzer abgebrochen, es kann weitere geben" :
                         erg.Abgebrochen ? " – Suche an der Grenze (100 Konflikte / 2 min) beendet, es kann weitere geben" :
                         erg.WeitereUnklar ? " – danach Zeitlimit, es kann weitere geben" :
                         erg.WeitereNichtBenannt ? " – danach ein weiterer Konflikt ohne benannte Stunden (siehe Regelverstöße)" :
@@ -10698,21 +10912,23 @@ namespace Stundenplan_V2
                     .Where(s => slots[s].WTag == v.Tag).OrderBy(s => slots[s].Stunde).ToList();
                 var lehrerIdx = Enumerable.Range(0, blocks.Count)
                     .Where(b => blocks[b].Teile.Any(tl => tl.Lehrer == v.Lehrer)).ToList();
+                var unterrichtIdx = lehrerIdx.Where(b => !Hohlstunden.NurVber(blocks[b], v.Lehrer)).ToList();
                 var belegt = tagesSlots.Select(s => lehrerIdx.Any(b => startBelegung[b, s] == 1)).ToList();
+                var unterricht = tagesSlots.Select(s => unterrichtIdx.Any(b => startBelegung[b, s] == 1)).ToList();
                 var fixiert = tagesSlots.Select(s => lehrerIdx.Any(b => IstFix(b, s))).ToList();
 
+                // Erzwingen die Fixierungen diese Hohlstunde? Eine Vber-Stunde muss
+                // selbst fixiert sein, eine freie zwischen fixierten liegen.
+                bool FixHohl(int i) => belegt[i]
+                    ? fixiert[i]
+                    : fixiert.Take(i).Any(f => f) && fixiert.Skip(i + 1).Any(f => f);
+
                 bool gefunden = false;
-                int letzte = -1;
-                for (int i = 0; i < belegt.Count; i++)
+                foreach (var (von, länge) in Hohlstunden.Folgen(Hohlstunden.JePlatz(belegt, unterricht)))
                 {
-                    if (!belegt[i]) continue;
-                    int lücke = letzte < 0 ? 0 : i - letzte - 1;
-                    if (v.Kategorie == "DoppelHohl" ? lücke == 2 : lücke >= 3)
-                    {
-                        if (!fixiert.Take(letzte + 1).Any(f => f) || !fixiert.Skip(i).Any(f => f)) return false;
-                        gefunden = true;
-                    }
-                    letzte = i;
+                    if (v.Kategorie == "DoppelHohl" ? länge != 2 : länge < 3) continue;
+                    if (!Enumerable.Range(von, länge).All(FixHohl)) return false;
+                    gefunden = true;
                 }
                 return gefunden;
             }
@@ -10796,9 +11012,15 @@ namespace Stundenplan_V2
                                                "einem Konflikt, dessen Ursache ist aber eine andere Regel", false, 2);
                     if (fix)           return ("fixierungsbedingt – von Fix-Relax geduldet", false, 2);
                     if (imKern)        return ("BLOCKIERT", true, 0);
+                    // 576: „Nicht ausschlaggebend“ steht nur fest, wenn alle Konflikte
+                    // gefunden sind.
+                    if (erg.GrundUnvollständig != null)
+                        return ("nicht geprüft – kann ebenfalls blockieren", false, 1);
                     return ("nicht ausschlaggebend", false, 3);
                 }
                 if (fix) return ("fixierungsbedingt – von Fix-Relax geduldet", false, 2);
+                if (erg.Unklar || erg.VomNutzerAbgebrochen)
+                    return ("nicht geprüft – kann blockieren", false, 1);
                 return ("vermutlich blockierend – Solver hat keine Stunden benannt", true, 1);
             }
 
@@ -10816,7 +11038,9 @@ namespace Stundenplan_V2
             {
                 int geduldet = harte.Count(z => z.u.rang == 2 && z.u.urteil.StartsWith("fixierungsbedingt"));
                 int unverplant = harte.Count(z => z.u.urteil.StartsWith("unverplant"));
+                int nichtGeprüft = harte.Count(z => z.u.urteil.StartsWith("nicht geprüft"));
                 var teile = new List<string>();
+                if (nichtGeprüft > 0) teile.Add($"{nichtGeprüft} nicht geprüft (Prüfung endete vorzeitig)");
                 if (geduldet > 0) teile.Add($"{geduldet} fixierungsbedingt (von Fix-Relax geduldet)");
                 if (unverplant > 0) teile.Add($"{unverplant} wegen unverplanter Stunden (kein Konflikt)");
                 log?.Invoke($"  Planprüfung: {harte.Count} Regelverstoß/-verstöße im Startplan" +
@@ -10835,6 +11059,15 @@ namespace Stundenplan_V2
                 if (gezeigt > 40)
                     log?.Invoke($"    … {gezeigt - 40} weitere, siehe Sheet 'ChkStart'.");
             }
+
+            // 576: Endete die Prüfung vorzeitig, steht das als erste Zeile im Blatt.
+            if (erg.GrundUnvollständig != null)
+                tabelle.Insert(0, new PlanValidator.Verletzung(
+                    "Prüfung unvollständig", "", 0, 0, "", "",
+                    $"Grund: {erg.GrundUnvollständig}. " +
+                    (kernBekannt
+                        ? "Es kann weitere Konflikte geben. „Nicht geprüft“ heißt: Ob dieser Regelverstoß den Startplan blockiert, ist offen."
+                        : "Ob die aufgeführten Regelverstöße den Startplan blockieren, ist offen.")));
 
             try
             {
@@ -10924,15 +11157,21 @@ namespace Stundenplan_V2
             bool teilplanModus = false,
             // Absoluter Wochenstunden-Gap für Phase A (0 = exakt).
             int teilplanGapWst = 0,
-            // Rückfrage vor der (u. U. langen) Ursachensuche bei Unlösbarkeit.
+            // Rückfrage vor der (u. U. langen) Ursachensuche bei Unlösbarkeit;
+            // Parameter: mögliche Höchstdauer der Suche in Sekunden (575).
             // Wird höchstens EINMAL gestellt. null = Ursachensuche ohne Rückfrage
             // (bisheriges Verhalten).
-            Func<bool> darfDiagnose = null,
+            Func<int, bool>? darfDiagnose = null,
             // Häkchen „Fixierte Unterrichte nie weglassen“ (nur mit Teilplan).
             bool teilplanFixierteBehalten = false,
             // NuHo-Strafe in der Suche, wie in Planen().
             int nuHoSollwert = 0,
-            int strafeNuHo = 0)
+            int strafeNuHo = 0,
+            // Statusfenster und „Abbrechen“ (574), wie in Planen(). Nach einem
+            // Abbruch kommen die fertigen Lösungen und der beste Plan der gerade
+            // laufenden Suche zurück.
+            Action<SolverFortschritt>? fortschritt = null,
+            System.Threading.CancellationToken abbruch = default)
         {
             debug = "";
             _infeasibleDetails.Clear();
@@ -10947,10 +11186,11 @@ namespace Stundenplan_V2
             _schnell = null;
             _schnellCapsAus = false;
 
-            // Dieser Einstiegspunkt kennt kein Abbruch-Token. Das Lauf-Token
-            // trotzdem zurücksetzen, damit ein zuvor abgebrochener Planen()-Lauf
-            // die Diagnose-Hilfsmethoden hier nicht sofort aussteigen lässt.
-            _laufAbbruch = System.Threading.CancellationToken.None;
+            // Abbruch-Token für die Diagnose-Hilfsmethoden hinterlegen (wie in
+            // Planen()); am Ende wieder geleert.
+            _laufAbbruch = abbruch;
+            var reporter = fortschritt != null ? new FortschrittReporter(fortschritt) : null;
+            reporter?.SetzePhase("Lauf wird vorbereitet …");
 
             // Rückfrage „Mehr Laufzeit?“ wie in Planen().
             _mehrZeitFragen = darfDiagnose != null;
@@ -11065,6 +11305,9 @@ namespace Stundenplan_V2
 
             log?.Invoke($"Stabilitätsmodus: {ausgangsCompound.Count} belegte Ausgangsslots als Referenz, " +
                         $"Gewicht {stabilitaetsGewicht}.");
+            Hohlstunden.MeldeVorgabe(log, blocks, lehrerStammdaten);
+            if (VberErsteStundeGilt(blocks, slots))
+                new VberErsteStunde(blocks, slots).MeldeVorgabe(log, verbotMinus2Lehrer);
             NuHoAnalyse.MeldeVorgabe(log, blocks, slots, lehrerStammdaten, nuHoSollwert, strafeNuHo,
                 fixRelaxBeiFixInfeasible);
             MeldeBereitschaft(blocks, slots, verbotMinus2Lehrer, fixRelaxAktiv, teilplanModus, log);
@@ -11103,7 +11346,11 @@ namespace Stundenplan_V2
             Func<bool> diagnoseGate = darfDiagnose == null ? null : () =>
             {
                 if (diagnoseErlaubt == null)
-                    diagnoseErlaubt = darfDiagnose();
+                    diagnoseErlaubt = darfDiagnose(UrsachensucheHöchstdauer(
+                        slots, zeitlimitSekunden, lehrerStammdaten,
+                        extraFreieTage, lehrerFreiTageMinus2, lehrerFreiTageMinus3,
+                        extraFreieStunden, lehrerFreieStundenMinus2, lehrerFreieStundenMinus3,
+                        lehrerSpätFrühMinus3, verbotMinus2Lehrer));
                 return diagnoseErlaubt.Value;
             };
 
@@ -11151,6 +11398,7 @@ namespace Stundenplan_V2
                     lehrerSpätFrühMinus3: lehrerSpätFrühMinus3,
                     ausgangsplan: ausgangsCompound,
                     stabilitaetsGewicht: 0,
+                    reporter: reporter, abbruch: abbruch,
                     fixRelax: fixRelaxAktiv,
                     startplanPrüfung: prüfErg);
 
@@ -11195,6 +11443,13 @@ namespace Stundenplan_V2
 
             for (int i = 0; i < anzahlLoesungen; i++)
             {
+                if (abbruch.IsCancellationRequested) break;
+                if (reporter != null)
+                {
+                    reporter.Teillauf = $"Lösung {i + 1} von {anzahlLoesungen}";
+                    reporter.SetzePhase($"{reporter.Teillauf} – Modell wird aufgebaut …");
+                }
+
                 TeilplanUrsache? teilInfo = teilplanModus ? new TeilplanUrsache() : null;
                 var intern = PlanenIntern(
                     excelPfad, blocks, slots, fachraumLimit, extraFreieTage,
@@ -11232,6 +11487,7 @@ namespace Stundenplan_V2
                     lehrerSpätFrühMinus3: lehrerSpätFrühMinus3,
                     ausgangsplan: ausgangsCompound,
                     stabilitaetsGewicht: stabilitaetsGewicht,
+                    reporter: reporter, abbruch: abbruch,
                     fixRelax: fixRelaxAktiv,
                     darfDiagnose: diagnoseGate,
                     teilplanModus: teilplanModus,
@@ -11245,6 +11501,7 @@ namespace Stundenplan_V2
                     string label = $"{labelPrefix}_{i + 1}";
                     ergebnisse.Add((sol.quality, sol.badUnits, sol.belegung, label, blocks));
                     log?.Invoke($"  [{label}] Qualität: {sol.quality}, BadUnits: {sol.badUnits}");
+                    reporter?.MeldeGefundeneLösung(label, sol.quality, sol.badUnits);
                 }
 
                 // Nachweislich unlösbar: Die weiteren Nah-Klone rechnen dasselbe
@@ -11269,9 +11526,18 @@ namespace Stundenplan_V2
                     extraFreieStunden, freieStundenBereich,
                     lehrerFreieStundenMinus2, lehrerFreieStundenMinus3, klassenGruppen);
 
+            if (abbruch.IsCancellationRequested)
+                log?.Invoke(ergebnisse.Count > 0
+                    ? $"Lauf abgebrochen – {ergebnisse.Count} Lösung(en) bis dahin gefunden."
+                    : "Lauf abgebrochen – bis dahin kein Plan gefunden.");
+
             if (ergebnisse.Count == 0)
             {
-                if (teilplanModus)
+                // „Bewiesen unlösbar“ bleibt auch dann richtig, wenn erst die
+                // Ursachensuche abgebrochen wurde.
+                if (abbruch.IsCancellationRequested && !nachweislichUnlösbar)
+                    debug = "Der Lauf wurde abgebrochen, bevor ein Plan gefunden war.";
+                else if (teilplanModus)
                     debug = TeilplanFixierteUnvereinbar ? TeilplanFixierteUnvereinbarText
                           : nachweislichUnlösbar ? TeilplanUnlösbarText
                           : TeilplanZeitlimitText(zeitlimitSekunden);
@@ -11289,7 +11555,64 @@ namespace Stundenplan_V2
                     debug = "Kein Ergebnis gefunden. Zeitlimit erhöhen oder Stabilitätsgewicht senken.";
             }
 
+            _laufAbbruch = System.Threading.CancellationToken.None;
             return ergebnisse;
+        }
+
+        // =====================================================
+        // MÖGLICHE HÖCHSTDAUER DER URSACHENSUCHE (575), in Sekunden
+        // Für die Rückfrage von Button 15. Rechnet mit denselben Zeitlimits wie die
+        // Suche selbst (Ende von PlanenIntern, MacheSequenzielleDiagnose), als liefe
+        // jeder Test bis zu seinem Limit:
+        //   - Test ohne Lehrer-Sperren; danach ENTWEDER Lehrkräfte mit Sperren
+        //     eingrenzen (aufbauen und verkleinern) ODER die Stufen-Diagnose
+        //   - Stufen-Diagnose: alle Stufen, einmal Einzeltests (die längste Reihe,
+        //     denn nur eine Stufe kippt), alle Auslass-Tests
+        // Nicht enthalten: Modellaufbau und Zeit, die der Nutzer bei „Mehr
+        // Laufzeit?“ dazugibt.
+        // =====================================================
+        private static int UrsachensucheHöchstdauer(
+            List<ZeitSlot> slots,
+            int zeitlimitSekunden,
+            Dictionary<string, LehrerStammdaten>? lehrerStammdaten,
+            Dictionary<string, int>? extraFreieTage,
+            HashSet<string>? lehrerFreiTageMinus2,
+            HashSet<string>? lehrerFreiTageMinus3,
+            Dictionary<string, int>? extraFreieStunden,
+            HashSet<string>? lehrerFreieStundenMinus2,
+            HashSet<string>? lehrerFreieStundenMinus3,
+            HashSet<string>? lehrerSpätFrühMinus3,
+            bool verbotMinus2Lehrer)
+        {
+            const int frühereStufen = 8;    // Basis bis harte freie Tage, je tStufe
+            const int spätereStufen = 6;    // StD, Bad units, Band, Spät-Früh, Vber 1. Stunde, Bereitschaften, je tVoll
+            const int auslassTests = 15;    // so viele kennt MacheSequenzielleDiagnose höchstens
+            const int kombinationssuche = 160; // Doppelstunden-Gruppen: höchstens 32 Tests zu 5 s
+
+            int tStufe = Math.Clamp(zeitlimitSekunden / 4, 5, 60);
+            int tVoll = tStufe * 2;
+
+            int Harte(Dictionary<string, int>? vorgaben, HashSet<string>? minus3, HashSet<string>? minus2) =>
+                vorgaben == null ? 0 : vorgaben.Keys.Count(l =>
+                    (minus3 != null && minus3.Contains(l)) ||
+                    (verbotMinus2Lehrer && minus2 != null && minus2.Contains(l)));
+
+            int mitStd = lehrerStammdaten?.Values.Count(v => v != null && v.HatHarteRegel) ?? 0;
+            int mitBadUnits = lehrerStammdaten?.Values.Count(v => v != null && v.VerbotBadUnits) ?? 0;
+            int mitFreienTagen = Harte(extraFreieTage, lehrerFreiTageMinus3, lehrerFreiTageMinus2);
+            int mitBand = Harte(extraFreieStunden, lehrerFreieStundenMinus3, lehrerFreieStundenMinus2);
+            int mitSpätFrüh = lehrerSpätFrühMinus3?.Count ?? 0;
+
+            int einzeltests = Math.Max(
+                Math.Max(mitFreienTagen * tStufe, kombinationssuche),
+                Math.Max(Math.Max(mitStd, mitBadUnits), Math.Max(mitBand, mitSpätFrüh)) * tVoll);
+            int stufenDiagnose = frühereStufen * tStufe + (spätereStufen + auslassTests) * tVoll + einzeltests;
+
+            int mitSperren = slots.SelectMany(s => s.LehrerWunsch)
+                .Where(w => w.Value == -3).Select(w => w.Key).Distinct().Count();
+            return mitSperren == 0
+                ? stufenDiagnose
+                : tVoll + Math.Max(stufenDiagnose, 2 * mitSperren * Math.Min(tStufe, 15));
         }
 
         // =====================================================

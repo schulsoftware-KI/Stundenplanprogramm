@@ -101,7 +101,8 @@ namespace Stundenplan_V2
                     });
                 }
 
-                ErgänzeBereitschaft(sheet.LastRowUsed()?.RowNumber() ?? 0);
+                int letzteZeile = ErgänzeBereitschaft(sheet.LastRowUsed()?.RowNumber() ?? 0);
+                ErgänzeKeinUnterricht(letzteZeile);
             }
             catch (Exception ex)
             {
@@ -113,10 +114,11 @@ namespace Stundenplan_V2
         // Ältere Dateien kennen die Zeilen für die Bereitschaften in der 1. Stunde
         // nicht. Sie erscheinen hier am Ende und kommen mit „Speichern“ in die Datei.
         // Ohne Zahl in der ersten Zeile bleibt die Vorgabe aus.
-        private void ErgänzeBereitschaft(int letzteZeile)
+        // Rückgabe: die letzte belegte Zeile danach.
+        private int ErgänzeBereitschaft(int letzteZeile)
         {
             foreach (var z in Zeilen)
-                if (z.Beschriftung.IndexOf("bereitschaft", StringComparison.OrdinalIgnoreCase) >= 0) return;
+                if (z.Beschriftung.IndexOf("bereitschaft", StringComparison.OrdinalIgnoreCase) >= 0) return letzteZeile;
 
             var neu = new (string beschriftung, string wert, string bemerkung)[]
             {
@@ -135,6 +137,23 @@ namespace Stundenplan_V2
                     ExcelZeile = ++zeile, Neu = true,
                     Beschriftung = beschriftung, Wert = wert, Bemerkung = bemerkung
                 });
+            return zeile;
+        }
+
+        // Ebenso die Zeile „Fächer, die nicht als Unterricht zählen“, vorbelegt mit
+        // dem, was ohne die Zeile gilt.
+        private void ErgänzeKeinUnterricht(int letzteZeile)
+        {
+            foreach (var z in Zeilen)
+                if (z.Beschriftung.IndexOf("als unterricht", StringComparison.OrdinalIgnoreCase) >= 0) return;
+
+            Zeilen.Add(new PMZeile
+            {
+                ExcelZeile = letzteZeile + 1, Neu = true,
+                Beschriftung = VberErsteStunde.PmZeile, Wert = VberErsteStunde.PmStandard,
+                Bemerkung = "Vber in der 1. Stunde ist nur erlaubt, wenn die Lehrkraft in der 2. Stunde Unterricht hat; diese Fächer " +
+                            "genügen dafür nicht. Mit Komma trennen, PSF gilt auch für PSF1, PSF2 …; ohne UV in der Liste zählt UV als Unterricht; Vber gilt immer"
+            });
         }
 
         private void BtnSpeichern_Click(object sender, RoutedEventArgs e)

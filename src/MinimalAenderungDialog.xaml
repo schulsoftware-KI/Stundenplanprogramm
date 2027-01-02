@@ -1,7 +1,7 @@
 <Window x:Class="Stundenplan_V2.MinimalAenderungDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="11. Minimale Änderungen – Solver"
+        Title="15. Minimale Änderungen – Solver"
         Width="460" SizeToContent="Height"
         WindowStartupLocation="CenterOwner"
         ResizeMode="NoResize">

@@ -4140,7 +4140,7 @@ namespace Stundenplan_V2
                 // siehe BildeAusgangsplanAufAktuelleBlocks.
                 var ausgangsplanMapped = BildeAusgangsplanAufAktuelleBlocks(ausgangsLösung);
 
-                // Tauschlösung als Ausgangsplan? Button 11 rechnet mit den Lehrern
+                // Tauschlösung als Ausgangsplan? Button 15 rechnet mit den Lehrern
                 // aus der UV (input.Blocks), nicht mit den getauschten Lehrern der
                 // Lösung. Der Startplan passt dann meist nicht zu den harten Regeln
                 // (Lehrerkonflikte, Sperren) -> deutlich warnen.
@@ -5821,7 +5821,7 @@ namespace Stundenplan_V2
             {
                 Title = titel,
                 Width = 350,
-                Height = 200,
+                SizeToContent = SizeToContent.Height,   // feste Höhe schnitt den OK-Knopf ab
                 WindowStartupLocation = WindowStartupLocation.CenterOwner,
                 Owner = this,
                 ResizeMode = ResizeMode.NoResize

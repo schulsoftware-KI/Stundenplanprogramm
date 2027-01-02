@@ -1942,13 +1942,16 @@ namespace Stundenplan_V2
                 bool mitFreeDay, bool mitRäume, bool mitFachProKlasse, bool mitDoppel,
                 Dictionary<string, int> freieTageHart,
                 bool mitKeine3 = true, bool mitTagesregel = true, bool mitVerbotBad = true,
-                bool mitFreeHour = true)
+                bool mitFreeHour = true,
+                bool mitLehrerSperren = true, bool mitKlassenSperren = true, bool mitUnterrichtSperren = true)
             {
                 if (subset.Count == 0) return CpSolverStatus.Unknown;
                 return LöseModellMitFlags(
                     subset, slots, subset.Count, S,
-                    new HashSet<string>(),
-                    mitKlassenSperren: true,
+                    mitLehrerSperren
+                        ? new HashSet<string>()
+                        : new HashSet<string>(subset.SelectMany(b => b.Teile.Select(t => t.Lehrer))),
+                    mitKlassenSperren: mitKlassenSperren,
                     fachraumLimit: mitRäume ? fachraumLimit : null,
                     mitRäume: mitRäume && fachraumLimit != null,
                     extraFreieTage: mitFreeDay ? freieTageHart : null,
@@ -1964,8 +1967,14 @@ namespace Stundenplan_V2
                     extraFreieStunden: mitFreeHour ? extraFreieStundenHart : null,
                     mitFreeHour: mitFreeHour && extraFreieStundenHart != null,
                     freieStundenBereich: mitFreeHour ? freieStundenBereichHart : null,
-                    timeoutSekunden: proTestLimit);
+                    timeoutSekunden: proTestLimit,
+                    mitUnterrichtSperren: mitUnterrichtSperren);
             }
+
+            // Nur ein gefundener Plan zählt als "lösbar". Unknown (Zeitlimit oder
+            // Abbruch) ist keine Aussage und darf nie als Ursache gelten.
+            static bool IstLösbar(CpSolverStatus st) =>
+                st == CpSolverStatus.Optimal || st == CpSolverStatus.Feasible;
 
             CpSolverStatus KandidatStatus(List<UnterrichtsBlock> teilmenge)
             {
@@ -1981,42 +1990,77 @@ namespace Stundenplan_V2
             {
                 var subset = teilmenge.Concat(fixBlöcke).Distinct().ToList();
                 var ursachen = new List<string>();
+                // Tests ohne Ergebnis (Zeitlimit) sind KEINE Ursache, sie werden
+                // nur genannt. Nur ein gefundener Plan belegt die Wirkung.
+                var unentschieden = new List<string>();
+
+                void Teste(string name, Func<CpSolverStatus> test)
+                {
+                    if (AbbruchAngefordert) return;
+                    var st = test();
+                    if (IstLösbar(st)) ursachen.Add(name);
+                    else if (st != CpSolverStatus.Infeasible && !AbbruchAngefordert) unentschieden.Add(name);
+                }
 
                 // Konflikt mit den FixUNr-Unterrichten? Kandidat OHNE Fix-Blöcke testen.
-                if (teilmenge.Count > 0 && fixBlöcke.Count > 0 &&
-                    StatusMit(teilmenge.Distinct().ToList(), true, true, true, true, extraFreieTageHart)
-                        != CpSolverStatus.Infeasible)
-                    ursachen.Add("Konflikt mit den FixUNr-Unterrichten");
+                if (teilmenge.Count > 0 && fixBlöcke.Count > 0)
+                    Teste("Konflikt mit den FixUNr-Unterrichten", () =>
+                        StatusMit(teilmenge.Distinct().ToList(), true, true, true, true, extraFreieTageHart));
 
-                if (extraFreieTageHart != null &&
-                    StatusMit(subset, false, true, true, true, extraFreieTageHart) != CpSolverStatus.Infeasible)
-                    ursachen.Add("freie Tage");
-                if (fachraumLimit != null &&
-                    StatusMit(subset, true, false, true, true, extraFreieTageHart) != CpSolverStatus.Infeasible)
-                    ursachen.Add("Räume (FGR)");
-                if (StatusMit(subset, true, true, false, true, extraFreieTageHart) != CpSolverStatus.Infeasible)
-                    ursachen.Add("Fach pro Klasse pro Tag");
-                if (StatusMit(subset, true, true, true, false, extraFreieTageHart) != CpSolverStatus.Infeasible)
-                    ursachen.Add("Doppelstunden/große Pausen");
-                if (StatusMit(subset, true, true, true, true, extraFreieTageHart, mitKeine3: false) != CpSolverStatus.Infeasible)
-                    ursachen.Add("keine 3 in Folge");
-                if (StatusMit(subset, true, true, true, true, extraFreieTageHart, mitTagesregel: false) != CpSolverStatus.Infeasible)
-                    ursachen.Add("Tagesregel");
-                if (verbotBadUnitsLehrer != null && verbotBadUnitsLehrer.Count > 0 &&
-                    StatusMit(subset, true, true, true, true, extraFreieTageHart, mitVerbotBad: false) != CpSolverStatus.Infeasible)
-                    ursachen.Add("Verbot Bad units");
-                if (extraFreieStundenHart != null && extraFreieStundenHart.Count > 0 &&
-                    StatusMit(subset, true, true, true, true, extraFreieTageHart, mitFreeHour: false) != CpSolverStatus.Infeasible)
-                    ursachen.Add("freies Band");
+                // Zeitsperren: je Blatt ein Test, aber nur wenn das Blatt für diese
+                // Unterrichte überhaupt etwas sperrt.
+                if (subset.Any(b => slots.Any(z => b.Teile.Any(t =>
+                        z.LehrerWunsch.TryGetValue(t.Lehrer, out int lw) &&
+                        (lw == -3 || (verbotMinus2Lehrer && lw == -2))))))
+                    Teste("Sperren der Lehrkräfte (ZWL)", () =>
+                        StatusMit(subset, true, true, true, true, extraFreieTageHart, mitLehrerSperren: false));
+                if (subset.Any(b => slots.Any(z => b.Teile.Any(t => t.Klassen.Any(k =>
+                        !AusnahmenZwk.Aktuell.IstIgnoriert(b, k) &&
+                        z.KlassenWunsch.TryGetValue(k, out int kw) && kw == -3)))))
+                    Teste("Sperren der Klassen (ZWK)", () =>
+                        StatusMit(subset, true, true, true, true, extraFreieTageHart, mitKlassenSperren: false));
+                if (subset.Any(b => slots.Any(z => ZeitwunschUnterricht.Gesperrt(z, b, verbotMinus2Lehrer))))
+                    Teste("Sperren je Unterricht (ZWU)", () =>
+                        StatusMit(subset, true, true, true, true, extraFreieTageHart, mitUnterrichtSperren: false));
 
-                if (ursachen.Count == 0)
+                if (extraFreieTageHart != null)
+                    Teste("freie Tage", () => StatusMit(subset, false, true, true, true, extraFreieTageHart));
+                if (fachraumLimit != null)
+                    Teste("Räume (FGR)", () => StatusMit(subset, true, false, true, true, extraFreieTageHart));
+                Teste("Fach pro Klasse pro Tag", () => StatusMit(subset, true, true, false, true, extraFreieTageHart));
+                Teste("Doppelstunden/große Pausen", () => StatusMit(subset, true, true, true, false, extraFreieTageHart));
+                Teste("keine 3 in Folge", () =>
+                    StatusMit(subset, true, true, true, true, extraFreieTageHart, mitKeine3: false));
+                Teste("Tagesregel", () =>
+                    StatusMit(subset, true, true, true, true, extraFreieTageHart, mitTagesregel: false));
+                if (verbotBadUnitsLehrer != null && verbotBadUnitsLehrer.Count > 0)
+                    Teste("Verbot Bad units", () =>
+                        StatusMit(subset, true, true, true, true, extraFreieTageHart, mitVerbotBad: false));
+                if (extraFreieStundenHart != null && extraFreieStundenHart.Count > 0)
+                    Teste("freies Band", () =>
+                        StatusMit(subset, true, true, true, true, extraFreieTageHart, mitFreeHour: false));
+
+                string offen = unentschieden.Count == 0 ? ""
+                    : $" Nicht entschieden (Zeitlimit {proTestLimit}s je Test): {string.Join(", ", unentschieden)}.";
+
+                if (AbbruchAngefordert)
                 {
-                    log("       Ursache: kein einzelner Constraint löst es allein auf – " +
-                        "echte Kombination mehrerer Constraints oder Wochenstunden/Lehrer-/Klassenregel.");
+                    log(ursachen.Count == 0
+                        ? "       Ursache: nicht ermittelt (Abbruch)."
+                        : $"       Ursache(n), bis zum Abbruch gefunden: {string.Join(", ", ursachen)}.");
                     return;
                 }
 
-                log($"       Ursache(n): {string.Join(", ", ursachen)}.");
+                if (ursachen.Count == 0)
+                {
+                    log(unentschieden.Count == 0
+                        ? "       Ursache: kein einzelner Constraint löst es allein auf – " +
+                          "echte Kombination mehrerer Constraints oder Wochenstunden/Lehrer-/Klassenregel."
+                        : "       Ursache: nicht gefunden – kein einzelner Constraint löst es nachweislich allein auf." + offen);
+                    return;
+                }
+
+                log($"       Ursache(n): {string.Join(", ", ursachen)}.{offen}");
 
                 // Bei 'freie Tage': welcher Lehrer?
                 if (ursachen.Contains("freie Tage") && extraFreieTageHart != null)
@@ -2033,7 +2077,7 @@ namespace Stundenplan_V2
                             .ToDictionary(p => p.Key, p => p.Value);
                         var freieTageTest = ohneDenLehrer.Count > 0 ? ohneDenLehrer : null;
 
-                        if (StatusMit(subset, freieTageTest != null, true, true, true, freieTageTest) != CpSolverStatus.Infeasible)
+                        if (IstLösbar(StatusMit(subset, freieTageTest != null, true, true, true, freieTageTest)))
                             log($"          → freier Tag von Lehrer '{kv.Key}' (gefordert: {kv.Value}) ist (mit-)ursächlich.");
                     }
                 }
@@ -2069,7 +2113,7 @@ namespace Stundenplan_V2
 
                         string bandTxt = freieStundenBereichHart.TryGetValue(kv.Key, out var b3)
                             ? FreieStunden.FormatBereich(b3.von, b3.bis) : "?";
-                        if (st != CpSolverStatus.Infeasible)
+                        if (IstLösbar(st))
                             log($"          → freies Band von Lehrer '{kv.Key}' (Band {bandTxt}, gefordert: {kv.Value} Tag(e)) ist (mit-)ursächlich.");
                     }
                 }
@@ -2087,8 +2131,10 @@ namespace Stundenplan_V2
                     BreakdownUrsache(teilmenge);
                     return true;
                 }
-                if (status == CpSolverStatus.Optimal || status == CpSolverStatus.Feasible)
+                if (IstLösbar(status))
                     log($"  ✓ lösbar: {info}");
+                else if (AbbruchAngefordert)
+                    log($"  ? nicht geprüft (Abbruch): {info}");
                 else
                     log($"  ? unklar (Timeout, {proTestLimit}s): {info}");
                 return false;
@@ -2111,12 +2157,16 @@ namespace Stundenplan_V2
             // binäre (QuickXplain-)Suche, für die üblichen Klassengrößen aber
             // einfach und schnell genug.
             // =====================================================
-            List<UnterrichtsBlock> EngrenzeUrsacheLinear(List<UnterrichtsBlock> teilmenge)
+            // 'ohneErgebnis' = Einzeltests, die am Zeitlimit endeten. Bei Abbruch
+            // ist das Ergebnis nicht minimal (der Aufrufer prüft AbbruchAngefordert).
+            List<UnterrichtsBlock> EngrenzeUrsacheLinear(List<UnterrichtsBlock> teilmenge, out int ohneErgebnis)
             {
+                ohneErgebnis = 0;
                 var rest = new List<UnterrichtsBlock>(teilmenge);
                 for (int i = rest.Count - 1; i >= 0; i--)
                 {
                     if (rest.Count <= 1) break; // mindestens ein Unterricht muss übrig bleiben
+                    if (AbbruchAngefordert) break;
 
                     var probe = new List<UnterrichtsBlock>(rest);
                     var entfernt = probe[i];
@@ -2129,6 +2179,7 @@ namespace Stundenplan_V2
                         // -> er war für die Ursache nicht nötig, dauerhaft entfernen.
                         rest = probe;
                     }
+                    else if (!IstLösbar(status)) ohneErgebnis++;
                     // Feasible ODER Unknown (Timeout) -> Unterricht gehört (vermutlich)
                     // zur minimalen Ursache, bleibt in 'rest' enthalten.
                 }
@@ -2140,18 +2191,28 @@ namespace Stundenplan_V2
             // beteiligt ist (bei genau einem ist die Menge schon minimal).
             void EngrenzeUndLoggeUrsache(string art, string name, List<UnterrichtsBlock> teilmenge)
             {
-                if (teilmenge.Count <= 1) return;
+                if (teilmenge.Count <= 1 || AbbruchAngefordert) return;
 
                 log($"     Grenze Ursache innerhalb {art} '{name}' ein " +
                     $"({teilmenge.Count} Unterrichte, lineare Suche)...");
 
-                var minimal = EngrenzeUrsacheLinear(teilmenge);
+                var minimal = EngrenzeUrsacheLinear(teilmenge, out int ohneErgebnis);
+
+                if (AbbruchAngefordert)
+                {
+                    log($"     → Eingrenzung in {art} '{name}' abgebrochen, kein Ergebnis " +
+                        $"(noch {minimal.Count} von {teilmenge.Count} Unterrichten im Verdacht).");
+                    return;
+                }
 
                 if (minimal.Count < teilmenge.Count)
                 {
                     string unrText = string.Join(", ", minimal.Select(b => "UNr " + b.UNr));
                     log($"     → Minimale Ursache in {art} '{name}': {minimal.Count} von " +
-                        $"{teilmenge.Count} Unterrichten genügen bereits ({unrText}).");
+                        $"{teilmenge.Count} Unterrichten genügen bereits ({unrText})." +
+                        (ohneErgebnis > 0
+                            ? $" Vielleicht genügen noch weniger: {ohneErgebnis} Einzeltest(s) ohne Ergebnis (Zeitlimit {proTestLimit}s)."
+                            : ""));
                     if (minimal.Count > 1)
                         BreakdownUrsache(minimal);
                 }
@@ -2182,7 +2243,10 @@ namespace Stundenplan_V2
                     log("     (Die folgenden Klassen-/Gruppentests enthalten diese Fix-Blöcke und sind daher ebenfalls infeasible.)");
                     return true;
                 }
-                log($"  ✓ FixUNr-Unterrichte allein sind lösbar ({fixBlöcke.Count} Blöcke).");
+                log(IstLösbar(fixStatus)
+                    ? $"  ✓ FixUNr-Unterrichte allein sind lösbar ({fixBlöcke.Count} Blöcke)."
+                    : $"  ? unklar ({(AbbruchAngefordert ? "Abbruch" : $"Timeout, {proTestLimit}s")}): " +
+                      $"FixUNr-Unterrichte allein ({fixBlöcke.Count} Blöcke).");
             }
 
             // 1) Pro nicht-ignorierter Klasse (ignorierte i-Unterrichte sind gar
@@ -2198,6 +2262,7 @@ namespace Stundenplan_V2
             log($"  Prüfe {klassen.Count} Klassen einzeln (jeweils inkl. {fixBlöcke.Count} FixUNr-Unterrichte)...");
             foreach (var klasse in klassen)
             {
+                if (AbbruchAngefordert) break;
                 var klassenBlöcke = blocks
                     .Where(b => b.Teile.Any(t => t.Klassen.Contains(klasse)))
                     .ToList();
@@ -2217,9 +2282,11 @@ namespace Stundenplan_V2
                 .GroupBy(b => b.Zeilentext2.Trim())
                 .ToList();
 
-            log($"  Prüfe {zt2Gruppen.Count} Zeilentext2-Gruppen einzeln...");
+            if (!AbbruchAngefordert)
+                log($"  Prüfe {zt2Gruppen.Count} Zeilentext2-Gruppen einzeln...");
             foreach (var g in zt2Gruppen)
             {
+                if (AbbruchAngefordert) break;
                 if (LogUndPrüfe("Zeilentext2", g.Key, g.ToList()))
                 {
                     gefunden = true;
@@ -2228,7 +2295,7 @@ namespace Stundenplan_V2
                 }
             }
 
-            log($"  Zusammenfassung: {anzKlassenInfeasible} von {klassen.Count} Klassen und " +
+            log($"  Zusammenfassung{(AbbruchAngefordert ? " (bis zum Abbruch)" : "")}: {anzKlassenInfeasible} von {klassen.Count} Klassen und " +
                 $"{anzGruppenInfeasible} von {zt2Gruppen.Count} Zeilentext2-Gruppen sind allein infeasible.");
 
             return gefunden;
@@ -6209,7 +6276,7 @@ namespace Stundenplan_V2
             int schwelleStdTagVortag = 0,
             HashSet<string> lehrerSpätFrühMinus2 = null,
             HashSet<string> lehrerSpätFrühMinus3 = null,
-            // Stabilitätsmodus (Button 11 "Minimale Änderungen"):
+            // Stabilitätsmodus (Button 15 "Minimale Änderungen"):
             // ausgangsplan  = blockIdx → slotIdx der Referenzlösung
             // stabilitaetsGewicht > 0 aktiviert Belohnung für beibehaltene Slots
             Dictionary<int, int> ausgangsplan = null,
@@ -6267,7 +6334,7 @@ namespace Stundenplan_V2
             // vor der Stufen-Diagnose). Liefert sie true, ist die Ursache
             // benannt und die Stufen-Diagnose entfällt. null = wie bisher.
             Func<bool> ursacheVorab = null,
-            // Vorabprüfung (Button 11): gesetzt => KEIN Optimierungslauf, sondern
+            // Vorabprüfung (Button 15): gesetzt => KEIN Optimierungslauf, sondern
             // nur prüfen, ob der Ausgangsplan im fertigen Modell zulässig ist;
             // das Ergebnis landet in diesem Objekt. null = normales Verhalten.
             StartplanPruefErgebnis startplanPrüfung = null,
@@ -8390,7 +8457,7 @@ namespace Stundenplan_V2
             // Wochenstunden. Ergebnis wird fixiert; Phase B (der reguläre
             // Qualitäts-Solve unten) ordnet nur die platzierten UNr an.
             //
-            // Mit Ausgangsplan (Button 11 "Minimale Änderungen" mit Teilplan):
+            // Mit Ausgangsplan (Button 15 "Minimale Änderungen" mit Teilplan):
             // Phase A startet vom Ausgangsplan (statt Greedy) und behält bei
             // gleicher Stundenzahl lieber die UNr, die im Ausgangsplan verplant
             // sind. Phase B startet mit der Phase-A-Lösung und optimiert
@@ -10502,7 +10569,7 @@ namespace Stundenplan_V2
         }
 
         // =====================================================
-        // VORABPRÜFUNG DES STARTPLANS (Button 11)
+        // VORABPRÜFUNG DES STARTPLANS (Button 15)
         // Ergebnis der Prüfung "Ist der Ausgangsplan im Solver-Modell zulässig?".
         // Wird von PlanenIntern (Parameter startplanPrüfung) befüllt.
         // =====================================================
@@ -11150,7 +11217,7 @@ namespace Stundenplan_V2
         }
 
         // =====================================================
-        // ÖFFENTLICHE METHODE: MINIMALE ÄNDERUNGEN (Button 11)
+        // ÖFFENTLICHE METHODE: MINIMALE ÄNDERUNGEN (Button 15)
         // Führt einen Solver-Lauf mit Stabilitätsbelohnung durch.
         // Der Ausgangsplan (als int[,] belegung) gibt vor, welche
         // Block-Slot-Belegungen beibehalten werden sollen. Das

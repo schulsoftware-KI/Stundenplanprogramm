@@ -813,6 +813,19 @@ namespace Stundenplan_V2
             AusnahmenZwk.Aktuell = new AusnahmenZwk(ausnahmenZwkRoh);
 
             // =====================================================
+            // ZEITWÜNSCHE JE UNTERRICHT – Sheet "ZWU" (Aufbau wie ZWK, statt der
+            // Klasse steht die UNr). Hier und nicht bei ZWL/ZWK, weil die Meldung
+            // "Verbot -2" und "Strafe -2" aus PM braucht. Fehlt das Sheet, bleibt
+            // alles wie bisher.
+            // =====================================================
+            var zwuMeldungen = new List<string>();
+            if (workbook.Worksheets.TryGetWorksheet(ZeitwunschUnterricht.Blatt, out var sheetZwu))
+                zwuMeldungen = ZeitwunschUnterricht.Lies(
+                    sheetZwu, zeitRaster,
+                    unterrichtListe.Select(b => b.UNr).ToHashSet(), ignorierteUNrn,
+                    verbotMinus2, strafeMinus2);
+
+            // =====================================================
             // STAMMDATEN – HohlStd. soll + Std.Folge
             // =====================================================
             var lehrerStammdaten = new Dictionary<string, LehrerStammdaten>();
@@ -1252,6 +1265,7 @@ namespace Stundenplan_V2
                 MindestAbstandLösungenBloecke = mindestAbstandBloecke,
                 UvFachKlasseWarnungen = uvFachKlasseWarnungen,
                 PmWarnungen = pmWarnungen,
+                ZwuMeldungen = zwuMeldungen,
                 UvFachKlasseWarnungUNrn = uvFachKlasseWarnungUNrn.OrderBy(u => u).ToList(),
                 NichtFreieTage = nichtFreieTage,
                 GewichtFrüheDoppel = gewichtFrüh,

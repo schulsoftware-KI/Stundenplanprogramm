@@ -264,6 +264,7 @@ namespace Stundenplan_V2
             if (!mitSperren) return true;
 
             var slot = _slots[f.SlotZwei];
+            if (ZeitwunschUnterricht.Gesperrt(slot, _blocks[c], verbotMinus2)) return false;
             foreach (var t in _blocks[c].Teile)
             {
                 if (slot.LehrerWunsch.TryGetValue(t.Lehrer, out int lw) &&

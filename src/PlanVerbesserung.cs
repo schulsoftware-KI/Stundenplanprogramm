@@ -438,7 +438,8 @@ namespace Stundenplan_V2
                     Stunde = z.Stunde,
                     BelegteUNrn = z.BelegteUNrn,
                     LehrerWunsch = z.LehrerWunsch,
-                    KlassenWunsch = z.KlassenWunsch
+                    KlassenWunsch = z.KlassenWunsch,
+                    UnterrichtWunsch = z.UnterrichtWunsch
                 }).ToList();
 
             // Ganz fixierte Unterrichte kann keine Runde bewegen.
@@ -1070,6 +1071,13 @@ namespace Stundenplan_V2
                 for (int s = 0; s < S; s++)
                 {
                     if (belegung[b, s] != 1) continue;
+                    if (ZeitwunschUnterricht.Gesperrt(slots[s], blocks[b], input.VerbotMinus2Verletzungen))
+                    {
+                        if (gründe == null) return false;
+                        ok = false;
+                        Vermerke(gründe, $"UNr {blocks[b].UNr} liegt {Wann(slots[s])}, dort ist sie laut ZWU gesperrt " +
+                                         $"({ZeitwunschUnterricht.Wert(slots[s], blocks[b])})");
+                    }
                     foreach (var t in blocks[b].Teile)
                     {
                         if (slots[s].LehrerWunsch.TryGetValue(t.Lehrer, out int lw) &&
@@ -1687,6 +1695,10 @@ namespace Stundenplan_V2
                             strafe += input.StrafeMinus2Verletzungen;
                             break; // pro Block×Slot einmal zählen
                         }
+                    // Blatt ZWU: eigener Posten, auch neben dem -2 einer Lehrkraft.
+                    // Mit „Verbot -2“ ist es eine Sperre und keine Strafe (wie im Modell).
+                    if (!input.VerbotMinus2Verletzungen && ZeitwunschUnterricht.Wert(slots[s], blocks[b]) == -2)
+                        strafe += input.StrafeMinus2Verletzungen;
                 }
 
             // (b) Fehlende freie Tage für -2-markierte Lehrer

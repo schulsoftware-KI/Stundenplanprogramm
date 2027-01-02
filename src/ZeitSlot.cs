@@ -13,6 +13,9 @@ namespace Stundenplan_V2
         // 🔥 Zeitwünsche
         public Dictionary<string, int> LehrerWunsch { get; set; }
         public Dictionary<string, int> KlassenWunsch { get; set; }
+        // Blatt ZWU: UNr -> -3/-2 (siehe ZeitwunschUnterricht). Beim Kopieren von
+        // Slots mitnehmen, sonst gehen die Sperren im kopierten Lauf verloren.
+        public Dictionary<int, int> UnterrichtWunsch { get; set; } = new();
 
         public ZeitSlot()
         {

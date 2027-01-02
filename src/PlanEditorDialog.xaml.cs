@@ -7872,6 +7872,11 @@ namespace Stundenplan_V2
 
             foreach (int s in neueSlots)
             {
+                // --- Harte Zeitsperre (-3) fuer die UNr selbst (Blatt ZWU) ---
+                // -2 meldet die Regelpruefung (Hinweis bzw. Verstoss mit "Verbot -2").
+                if (ZeitwunschUnterricht.Wert(_slots[s], block) == -3)
+                    { Add("UNr " + block.UNr + " hat Sperre (-3, Blatt ZWU) in " + _slots[s].WTag + " Std" + _slots[s].Stunde); if (nurErster) return alle; }
+
                 // --- Harte Zeitsperre (-3) fuer Lehrer ---
                 foreach (var lehrer in block.Teile.Select(t => t.Lehrer).Distinct())
                 {

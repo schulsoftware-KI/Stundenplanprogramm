@@ -671,7 +671,7 @@ namespace Stundenplan_V2
                                $"(sonst fehlte {Rest(ohneKlassen)}). Abhilfe in der UV: bei diesen Zeilen dasselbe KKK eintragen.");
                 int ohneSperren = FehltMindestens(gruppen, verbotMinus2, mitSperren: false);
                 if (ohneSperren < fehlt)
-                    gründe.Add($"Sperren in ZWL/ZWK in der {Bereitschaft.Stunde}. Stunde (ohne sie fehlte {Rest(ohneSperren)}).");
+                    gründe.Add($"Sperren in ZWL/ZWK/ZWU in der {Bereitschaft.Stunde}. Stunde (ohne sie fehlte {Rest(ohneSperren)}).");
                 int ohneZweite = FehltMindestens(gruppen, verbotMinus2, mitZweiterStunde: false);
                 if (ohneZweite < fehlt)
                     gründe.Add("Vber in der 1. Stunde braucht Unterricht derselben Lehrkraft in der 2. Stunde, " +

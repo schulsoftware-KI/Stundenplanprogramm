@@ -23,7 +23,9 @@ namespace Stundenplan_V2
             // Einzelprüfung der Ursachensuche (US): Lehrersperren dieser
             // Lehrkräfte bzw. alle Klassensperren weglassen. null/false = nichts.
             Func<string, bool> lehrerSperreEntfällt = null,
-            bool klassenSperrenEntfallen = false)
+            bool klassenSperrenEntfallen = false,
+            // Ebenso: Sperren aus dem Blatt ZWU für diese UNrn weglassen.
+            Func<int, bool> unterrichtSperreEntfällt = null)
         {
             for (int b = 0; b < B; b++)
             {
@@ -32,6 +34,11 @@ namespace Stundenplan_V2
                     // Fix-Relax: fixierten Block nicht sperren.
                     if (fixSlot != null && fixSlot[b, s])
                         continue;
+
+                    // Unterricht gesperrt (Blatt ZWU: -3 immer, -2 nur wenn Verbot aktiv)
+                    if (ZeitwunschUnterricht.Gesperrt(slots[s], blocks[b], verbotMinus2Lehrer) &&
+                        (unterrichtSperreEntfällt == null || !unterrichtSperreEntfällt(blocks[b].UNr)))
+                        model.Add(x[b, s] == 0);
 
                     foreach (var t in blocks[b].Teile)
                     {

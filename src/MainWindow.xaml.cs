@@ -779,6 +779,8 @@ namespace Stundenplan_V2
         // nach jeder kleinen Aktion dieselbe Warnung erneut aufpoppt; die
         // Warnung landet aber weiterhin im Log-Fenster.
         // =====================================================
+        private string _zwuGemeldet = "";   // zuletzt ins Log geschriebene ZWU-Meldungen
+
         private void LadeExcelDatenNeu(bool zeigeWarnungen)
         {
             if (string.IsNullOrEmpty(excelPfad)) return;
@@ -799,6 +801,15 @@ namespace Stundenplan_V2
                 foreach (var w in input.PmWarnungen)
                     Log("   " + w);
             }
+
+            // Blatt ZWU (Zeitwünsche je UNr): beim manuellen Laden immer, sonst nur,
+            // wenn sich etwas geändert hat. Wer das Blatt ändert und gleich Button 10
+            // drückt, sieht so trotzdem einen Tippfehler in der UNr.
+            string zwuText = string.Join("\n", input.ZwuMeldungen);
+            if (zeigeWarnungen || zwuText != _zwuGemeldet)
+                foreach (var zeile in input.ZwuMeldungen)
+                    Log(zeile);
+            _zwuGemeldet = zwuText;
 
             // FT-Diagnose ausgeben: welche freien Tage aus Tabelle "FT"
             // registriert bzw. (mit Grund) verworfen wurden. Nur beim

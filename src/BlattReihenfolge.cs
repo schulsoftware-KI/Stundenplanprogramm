@@ -8,7 +8,7 @@ namespace Stundenplan_V2
     /// <summary>
     /// Normalisiert die Arbeitsmappe unmittelbar vor dem Speichern:
     ///   1. Feste Prioritäts-Reihenfolge ganz links (siehe <see cref="Prioritaet"/>):
-    ///      UV, Verl, Diag, PM, Fix UNrn, StD, ZWL, ZWK, Chkfix, Tausch, Plan.
+    ///      UV, Verl, Diag, PM, Fix UNrn, StD, ZWL, ZWK, ZWU, Chkfix, Tausch, Plan.
     ///   2. Danach alle übrigen Blätter (bisherige Reihenfolge bleibt).
     ///   3. NuHo-Blätter (Name == "NuHo" oder beginnt mit "NuHo…", inkl. "NuHoKP_")
     ///      immer ganz ans Ende.
@@ -26,7 +26,7 @@ namespace Stundenplan_V2
         private static readonly string[] Prioritaet =
         {
             "uv", "verl", "diag", "pm", "fixunrn", "std",
-            "zwl", "zwk", "chkfix", "tausch", "plan"
+            "zwl", "zwk", "zwu", "chkfix", "tausch", "plan"
         };
 
         private static string Norm(string name) =>

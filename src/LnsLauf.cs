@@ -440,6 +440,9 @@ namespace Stundenplan_V2
                         if (_slots[s].LehrerWunsch != null &&
                             _slots[s].LehrerWunsch.TryGetValue(name, out int lw) && lw == -2)
                             punkte += _input.StrafeMinus2Verletzungen;
+                        if (_vonLehrer[name].Any(b => plan[b, s] == 1 &&
+                                ZeitwunschUnterricht.Wert(_slots[s], _blocks[b]) == -2))
+                            punkte += _input.StrafeMinus2Verletzungen;
                     }
                     lücke = 0;
                     stunden++;

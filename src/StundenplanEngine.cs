@@ -113,14 +113,15 @@ namespace Stundenplan_V2
             SpäteDoppel, GrossePausen, Doppelstunden, Fachraum, KlassenSperren,
             FachProKlasseTag, DreiInFolge, Tagesregel,
             Bereitschaft, VberHöchstzahl, VberErsteStunde,
-            LehrerSperren, FreieTage, FreieStunden,
+            LehrerSperren, UnterrichtSperren, FreieTage, FreieStunden,
             HohlWoche, Folge, StdTag, DoppelHohl, DreifachHohl,
             BadUnits, SpätFrüh
         }
 
         // Eine Probe: PlanenIntern baut dasselbe Modell wie für den echten Lauf,
         // lässt aber die Regeln hier weg (für alle oder nur für bestimmte
-        // Lehrkräfte) und prüft nur, ob es dann einen Plan gibt. Weggelassen wird
+        // Lehrkräfte, bei UnterrichtSperren bestimmte UNrn, siehe UNrName) und
+        // prüft nur, ob es dann einen Plan gibt. Weggelassen wird
         // allein die Regel selbst; was Fix-Relax duldet, wird vorher mit allen
         // Vorgaben bestimmt. Eine Probe ist deshalb nie strenger als der echte
         // Lauf: Hilft eine Regel für alle Lehrkräfte zusammen nicht, hilft sie
@@ -142,6 +143,9 @@ namespace Stundenplan_V2
                 _ohne.Contains(regel) &&
                 (_nurLehrer == null || (lehrer != null && _nurLehrer.Contains(lehrer)));
         }
+
+        // So heißt ein Unterricht in der Einzelprüfung (Sperren aus dem Blatt ZWU).
+        private static string UNrName(int unr) => $"UNr {unr}";
 
         // =====================================================
         // Abbruch-Token des laufenden Planen()-Aufrufs.
@@ -940,7 +944,9 @@ namespace Stundenplan_V2
             // im Modell. Eingebaut werden nur die harten Teile.
             Bereitschaft? bereitschaftHart = null,
             // „Vber in der 1. Stunde nur mit Unterricht in der 2.“ (eigene Stufe)
-            bool mitVberErsteStunde = false)
+            bool mitVberErsteStunde = false,
+            // Sperren je Unterricht (Blatt ZWU); nur der Auslass-Test schaltet sie ab.
+            bool mitUnterrichtSperren = true)
         {
             // Abbruch VOR dem Modellbau: die Diagnose-Kaskade ruft diese Methode
             // reihum mit über einem Dutzend Flag-Kombinationen auf. Ohne diese
@@ -1019,6 +1025,13 @@ namespace Stundenplan_V2
                                     model.Add(x[b, s] == 0);
                             }
             }
+
+            // Sperren je Unterricht (Blatt ZWU)
+            if (mitUnterrichtSperren)
+                for (int b = 0; b < B; b++)
+                    for (int s = 0; s < S; s++)
+                        if (ZeitwunschUnterricht.Gesperrt(slots[s], blocks[b], verbotMinus2Lehrer))
+                            model.Add(x[b, s] == 0);
 
             // Lehrer-Sperren (außer für deaktivierte Lehrer)
             for (int b = 0; b < B; b++)
@@ -2355,6 +2368,7 @@ namespace Stundenplan_V2
 
             bool SlotGesperrtFürBlock(int s, UnterrichtsBlock block)
             {
+                if (ZeitwunschUnterricht.Gesperrt(slots[s], block, verbotMinus2: false)) return true;
                 foreach (var t in block.Teile)
                 {
                     foreach (var k in t.Klassen)
@@ -2416,7 +2430,7 @@ namespace Stundenplan_V2
                     string UNrListe = string.Join(", ", g.Mitglieder.Select(b => blocks[b].UNr).Distinct());
                     meldungen.Add(
                         $"Klasse {g.Klasse}/Fach {g.Fach} (UNr {UNrListe}): benötigt mind. {minD} Doppelstunde(n) (Dopp.Std.), aber im gesamten " +
-                        $"Zeitraster bleiben nach Abzug aller Klassen-/Lehrer-−3-Sperren" +
+                        $"Zeitraster bleiben nach Abzug aller Klassen-/Lehrer-/Unterrichts-−3-Sperren" +
                         $"{(grossePausen != null && grossePausen.Count > 0 ? ", großer Pausen" : "")}" +
                         $"{(verbotSpäteDoppel ? "/verbotSpäteDoppel" : "")} nur {gültigePaare} mögliche(s) " +
                         $"Doppelstunden-Zeitfenster übrig.");
@@ -2489,6 +2503,7 @@ namespace Stundenplan_V2
 
             bool SlotGesperrtFürBlock(int s, UnterrichtsBlock block)
             {
+                if (ZeitwunschUnterricht.Gesperrt(slots[s], block, verbotMinus2: false)) return true;
                 foreach (var t in block.Teile)
                 {
                     foreach (var k in t.Klassen)
@@ -3167,7 +3182,8 @@ namespace Stundenplan_V2
                 bool mitFreeHourHart = true,
                 bool mitSpätFrüh = true,
                 bool mitBereitschaft = true,
-                bool mitVberErste = true)
+                bool mitVberErste = true,
+                bool mitUnterrichtSperren = true)
                 => LöseModellMitFlags(blocks, slots, B, S, ignoriereLehrerSperren,
                     mitKlassenSperren: mitKlassenSperren,
                     fachraumLimit: fachraumLimit, mitRäume: mitRäume,
@@ -3191,6 +3207,7 @@ namespace Stundenplan_V2
                     schwelleStdTagVortag: schwelleStdTagVortag,
                     bereitschaftHart: mitBereitschaft ? bereitschaftHart : null,
                     mitVberErsteStunde: mitVberErste && vberErsteStunde,
+                    mitUnterrichtSperren: mitUnterrichtSperren,
                     timeoutSekunden: tAuslass);
 
             // Kandidat für den Auslass-Test. 'Rang' sortiert die Ausgabe nach
@@ -3255,6 +3272,12 @@ namespace Stundenplan_V2
                 stellhebel.Add((8, $"Klassen-Zeitwunsch-Sperren ({anzahlKlassenSperren})",
                     "Sheet ZWK, Wert -3",
                     () => VollesModell(mitKlassenSperren: false)));
+
+            int anzahlUnterrichtSperren = ZeitwunschUnterricht.AnzahlSperren(blocks, slots, verbotMinus2: false);
+            if (anzahlUnterrichtSperren > 0)
+                stellhebel.Add((8, $"Sperren je Unterricht ({anzahlUnterrichtSperren})",
+                    "Sheet ZWU, Wert -3",
+                    () => VollesModell(mitUnterrichtSperren: false)));
 
             if (vberErsteStunde)
                 stellhebel.Add((9, "Vber in der 1. Stunde nur mit Unterricht in der 2. Stunde",
@@ -3412,8 +3435,10 @@ namespace Stundenplan_V2
                 timeoutSekunden: tStufe));
             if (StufeIstUrsache(s1, "Basis-Modell"))
             {
-                if (anzahlKlassenSperren > 0)
-                    DiagLog(log, $"  [Diagnose]    → {anzahlKlassenSperren} Klassen-Sperren oder Tagesregel/Lehrerregel im Fix-UNr-Setup blockieren.");
+                if (anzahlKlassenSperren > 0 || anzahlUnterrichtSperren > 0)
+                    DiagLog(log, $"  [Diagnose]    → {anzahlKlassenSperren} Klassen-Sperren" +
+                                 (anzahlUnterrichtSperren > 0 ? $", {anzahlUnterrichtSperren} Sperren je Unterricht (ZWU)" : "") +
+                                 " oder Tagesregel/Lehrerregel im Fix-UNr-Setup blockieren.");
                 else
                     DiagLog(log, "  [Diagnose]    → Tagesregel, Lehrerregel oder Klassenregel werden durch FixUNrn verletzt.");
 
@@ -3529,7 +3554,7 @@ namespace Stundenplan_V2
                     blocks, slots, S, ignoriereLehrerSperren, grossePausen, verbotSpäteDoppel);
                 if (kapazitätsKonflikte.Count > 0)
                 {
-                    DiagLog(log, "  [Diagnose]    Blöcke, denen durch Zeitwunsch-−3-Sperren (ZWK/ZWL) zu wenige mögliche Doppelstunden-Zeitfenster bleiben:");
+                    DiagLog(log, "  [Diagnose]    Blöcke, denen durch Zeitwunsch-−3-Sperren (ZWK/ZWL/ZWU) zu wenige mögliche Doppelstunden-Zeitfenster bleiben:");
                     foreach (var m in kapazitätsKonflikte)
                         DiagLog(log, $"  [Diagnose]      • {m}");
                 }
@@ -3561,7 +3586,7 @@ namespace Stundenplan_V2
             if (StufeIstUrsache(s4b, "Zusammenhangs-Regel"))
             {
                 DiagLog(log, "  [Diagnose]    → Blöcke mit Dopp.Std.-Maximum > 0 dürfen an einem Tag nur 1 Einzelstunde OHNE zusammenhängende Doppelstunde haben.");
-                DiagLog(log, "  [Diagnose]    Das kollidiert vermutlich mit Klassen-/Lehrer-Zeitwunsch-Sperren (ZWK/ZWL), die an vielen Tagen nur noch einzelne, nicht benachbarte Slots übrig lassen.");
+                DiagLog(log, "  [Diagnose]    Das kollidiert vermutlich mit Zeitwunsch-Sperren (ZWK/ZWL/ZWU), die an vielen Tagen nur noch einzelne, nicht benachbarte Slots übrig lassen.");
                 var zusKonflikte = ErmittleZusammenhangsKonflikte(blocks, slots, S, ignoriereLehrerSperren);
                 if (zusKonflikte.Count > 0)
                     foreach (var m in zusKonflikte)
@@ -3911,7 +3936,7 @@ namespace Stundenplan_V2
                     DiagLog(log, "  [Diagnose]    → Eine Vber-Stunde muss in die 1. Stunde, aber die Lehrkraft kann danach " +
                                  "in der 2. Stunde keinen Unterricht haben " +
                                  $"(es genügen nicht: {string.Join(", ", VberErsteStunde.KeinUnterricht)}).");
-                    DiagLog(log, "  [Diagnose]    Prüfen: in der 1. Stunde fixierte Vber-Zeilen (Fix UNrn) und Sperren in ZWL/ZWK, " +
+                    DiagLog(log, "  [Diagnose]    Prüfen: in der 1. Stunde fixierte Vber-Zeilen (Fix UNrn) und Sperren in ZWL/ZWK/ZWU, " +
                                  "die nur noch Randstunden übrig lassen.");
                     MeldeStellhebel(VberErsteStunde.Name);
                     return;
@@ -4313,7 +4338,7 @@ namespace Stundenplan_V2
             // Rückfrage – nach einem Teilplan mit offenen Unterrichten). Die
             // Variablen stehen vor dem Teilplan-Block, weil auch er die Suche
             // benutzt (AnalysiereTeilplanUrsache, weiter unten).
-            bool ursacheLautZwk = false;   // Lehrertausch hilft nicht
+            bool ursacheLautZwk = false;   // ZWK/ZWU: Lehrertausch hilft nicht
             var ursacheZeilen = new List<string>();
             // Fix-Relax im Teilplan der Ursachensuche: nach gescheitertem Fix-Relax
             // immer; nach einem Teilplan-Lauf so wie dieser (PM „Fix-Relax“).
@@ -4930,7 +4955,11 @@ namespace Stundenplan_V2
                         .Where(g => g.lehrer.Count > 0)
                         .ToList();
 
-                    int anzahlAllgemein = allgemein.Count(a => a.aktiv);
+                    var zwuUNrn = probenBlöcke
+                        .Where(bl => slots.Any(z => ZeitwunschUnterricht.Gesperrt(z, bl, verbotMinus2Lehrer)))
+                        .Select(bl => bl.UNr).OrderBy(u => u).ToList();
+
+                    int anzahlAllgemein = allgemein.Count(a => a.aktiv) + (zwuUNrn.Count > 0 ? 1 : 0);
                     Zeile($"{anzahlAllgemein + gruppen.Count} Regeln einzeln weglassen, je höchstens {tProbe}s " +
                           "(ein Viertel des Zeitlimits aus PM, 5 bis 60 s). „Abbrechen“ behält die bisherigen Ergebnisse.");
 
@@ -4939,6 +4968,32 @@ namespace Stundenplan_V2
                         if (abbruch.IsCancellationRequested) break;
                         if (Lösbar(Probe($"ohne {a.name}", new[] { a.regel })))
                             treffer.Add($"• {a.name} – {a.wo}");
+                    }
+
+                    // Sperren je Unterricht (Blatt ZWU): erst alle zusammen, dann je UNr.
+                    if (zwuUNrn.Count > 0 && !abbruch.IsCancellationRequested &&
+                        Lösbar(Probe("ohne Sperren je Unterricht " +
+                                     (zwuUNrn.Count == 1 ? $"bei {UNrName(zwuUNrn[0])}" : $"bei allen {zwuUNrn.Count} UNrn"),
+                                     new[] { ProbenRegel.UnterrichtSperren })))
+                    {
+                        const int maxZwuProben = 15;
+                        var allein = new List<string>();
+                        bool alleEntschieden = zwuUNrn.Count <= maxZwuProben;
+                        if (zwuUNrn.Count == 1)
+                            allein.Add(UNrName(zwuUNrn[0]));
+                        else
+                            foreach (int unr in zwuUNrn.Take(maxZwuProben))
+                            {
+                                if (abbruch.IsCancellationRequested) { alleEntschieden = false; break; }
+                                var st = Probe($"{UNrName(unr)} ohne eigene Sperren",
+                                               new[] { ProbenRegel.UnterrichtSperren }, new[] { UNrName(unr) });
+                                if (Lösbar(st)) allein.Add(UNrName(unr));
+                                else if (st != CpSolverStatus.Infeasible) alleEntschieden = false;
+                            }
+                        treffer.Add(allein.Count > 0
+                            ? $"• Sperren je Unterricht bei {string.Join(" oder bei ", allein)} – Blatt ZWU"
+                            : "• Sperren je Unterricht bei mehreren UNrn zugleich – Blatt ZWU" +
+                              (alleEntschieden ? " (eine einzelne genügt nicht)" : " (einzelne UNrn nicht alle entschieden)"));
                     }
 
                     var gruppenStatus = new List<(int nr, CpSolverStatus status)>();
@@ -5259,7 +5314,7 @@ namespace Stundenplan_V2
                             continue;
                         }
 
-                        if (slotErg.ZuWenigLautZwk) ursacheLautZwk = true;
+                        if (slotErg.ZuWenigLautZwkUndZwu) ursacheLautZwk = true;
                         if (slotErg.ZuWenig)
                         {
                             Melde($"• {name}: {SlotPruefung.Anzahltext(slotErg)}.");
@@ -5353,7 +5408,7 @@ namespace Stundenplan_V2
                                   (nachbarnGeprüft > 0
                                       ? $" (geprüft: die eigenen Lehrkräfte und {nachbarnGeprüft} weitere derselben Klassen)"
                                       : "") +
-                                  " – Sperren (ZWL/ZWK), Fixierungen oder mehrere Vorgaben wirken zusammen."
+                                  " – Sperren (ZWL/ZWK/ZWU), Fixierungen oder mehrere Vorgaben wirken zusammen."
                                 : "   → Gegenprobe je Lehrkraft nicht vollständig (Abbruch bzw. Zeitlimit).");
                     }
                     return true;
@@ -5524,11 +5579,11 @@ namespace Stundenplan_V2
                 {
                     // Die Klassen-/Gruppentests rechnen ohne Fix-Relax-Duldungen
                     // und brächten hier nur Scheinursachen. Ein Lehrertausch
-                    // (Phase 2) lohnt sich nur, wenn es nicht am Blatt ZWK liegt.
+                    // (Phase 2) lohnt sich nur, wenn es nicht an ZWK oder ZWU liegt.
                     einzelInfeasible = ursacheLautZwk;
                     if (alleEinzelPaare.Count > 0 && anzahlLösungenMit > 0)
                         log(ursacheLautZwk
-                            ? "→ Mindestens ein Unterricht hat schon laut ZWK zu wenige Slots, ein Lehrertausch hilft dort nicht. " +
+                            ? "→ Mindestens ein Unterricht hat schon laut ZWK/ZWU zu wenige Slots, ein Lehrertausch hilft dort nicht. " +
                               "Tauschversuche werden übersprungen."
                             : fixRelaxVersucht
                                 ? "→ Phase 2 (Tausch) läuft im Fix-Relax-Modus weiter, weil ein Lehrertausch helfen kann."
@@ -6036,7 +6091,7 @@ namespace Stundenplan_V2
                 $"{lehrer.Count(l => l.Knapp)} genau ausreichend.");
             foreach (var l in lehrer.Where(l => l.ZuWenig))
                 DiagLog(log, $"  ❗ {SlotPruefung.Lehrertext(l, slots)} – so nicht verplanbar " +
-                             "(Blätter ZWL/ZWK, StD „Freie Tage“ bzw. Fixierungen prüfen).");
+                             "(Blätter ZWL/ZWK/ZWU, StD „Freie Tage“ bzw. Fixierungen prüfen).");
             foreach (var l in lehrer.Where(l => l.Knapp).Take(maxKnapp))
                 log($"  ⚠ {SlotPruefung.Lehrertext(l, slots)}.");
             if (lehrer.Count(l => l.Knapp) > maxKnapp)
@@ -6047,7 +6102,7 @@ namespace Stundenplan_V2
             log($"Prüfung freie Slots je Klasse: {klassen.Count(k => k.ZuWenig)} mit zu wenigen Slots, " +
                 $"{klassen.Count(k => k.Knapp)} genau ausreichend.");
             foreach (var k in klassen.Where(k => k.ZuWenig))
-                DiagLog(log, $"  ❗ {SlotPruefung.Klassentext(k)} – so nicht verplanbar (Blatt ZWK bzw. Fixierungen prüfen).");
+                DiagLog(log, $"  ❗ {SlotPruefung.Klassentext(k)} – so nicht verplanbar (Blätter ZWK/ZWU bzw. Fixierungen prüfen).");
             foreach (var k in klassen.Where(k => k.Knapp).Take(maxKnapp))
                 log($"  ⚠ {SlotPruefung.Klassentext(k)}.");
             if (klassen.Count(k => k.Knapp) > maxKnapp)
@@ -6665,7 +6720,8 @@ namespace Stundenplan_V2
             // =====================================================
             TimeConstraint.AddBlockedSlots(model, x, blocks, slots, B, S, verbotMinus2Lehrer, fixSlotRelax,
                 lehrerSperreEntfällt: lehrer => Entfällt(ProbenRegel.LehrerSperren, lehrer),
-                klassenSperrenEntfallen: Entfällt(ProbenRegel.KlassenSperren));
+                klassenSperrenEntfallen: Entfällt(ProbenRegel.KlassenSperren),
+                unterrichtSperreEntfällt: unr => Entfällt(ProbenRegel.UnterrichtSperren, UNrName(unr)));
 
             // Fix-Relax (FR-3): Was die drei Helfer oben dulden, nur zählen – mit
             // denselben Bedingungen wie dort. Ohne Fixierungskonflikt bleibt alles 0.
@@ -6699,6 +6755,8 @@ namespace Stundenplan_V2
                     foreach (int b in fixInSlot)
                     {
                         var gesperrt = new List<string>();
+                        if (ZeitwunschUnterricht.Gesperrt(slots[s], blocks[b], verbotMinus2Lehrer))
+                            gesperrt.Add($"ZWU ({ZeitwunschUnterricht.Wert(slots[s], blocks[b])})");
                         foreach (var t in blocks[b].Teile)
                         {
                             if (slots[s].LehrerWunsch.TryGetValue(t.Lehrer, out int lw) &&
@@ -6712,7 +6770,7 @@ namespace Stundenplan_V2
                             }
                         }
                         if (gesperrt.Count > 0)
-                            Gelockert("Sperre ZWL/ZWK",
+                            Gelockert("Sperre ZWL/ZWK/ZWU",
                                 $"UNr {blocks[b].UNr}, {SlotText(s)}: {string.Join(", ", gesperrt.Distinct())}");
                     }
 
@@ -8101,7 +8159,7 @@ namespace Stundenplan_V2
 
             // =====================================================
             // -2-LEHRER-WUNSCH: weiche Strafe / hartes Verbot
-            // (a) Zeitslots mit LehrerWunsch == -2
+            // (a) Zeitslots mit LehrerWunsch == -2, dazu UnterrichtWunsch == -2 (Blatt ZWU)
             // (b) Fehlende freie Tage für Lehrer mit FreiTag-Minus2-Markierung
             // =====================================================
             var minus2LehrerVars = new List<BoolVar>();
@@ -8122,6 +8180,13 @@ namespace Stundenplan_V2
                                     minus2LehrerVars.Add(v);
                                     break;
                                 }
+
+                    // Blatt ZWU: eigener Posten, auch neben dem -2 einer Lehrkraft
+                    // (ebenso gezählt in PlanVerbesserung.BerechneMinus2Strafe).
+                    for (int b = 0; b < B; b++)
+                        for (int s = 0; s < S; s++)
+                            if (ZeitwunschUnterricht.Wert(slots[s], blocks[b]) == -2)
+                                minus2LehrerVars.Add(x[b, s]);
                 }
                 else if (verbotMinus2Lehrer)
                 {
@@ -9235,19 +9300,13 @@ namespace Stundenplan_V2
                 foreach (var k in fixKonflikte)
                     DiagLog(log, $"  [Diagnose] Fix-Lehrer-Konflikt: {k}");
 
-                // Klassen mit zu vielen Wochenstunden
-                // (Distinct: pro Block jede Klasse nur einmal zählen, auch wenn
-                //  mehrere Teile/Lehrer dieselbe Klasse unterrichten)
-                var klassenWst = new Dictionary<string, int>();
-                foreach (var bl in blocks)
-                    foreach (var k in bl.Teile.SelectMany(t => t.Klassen).Distinct())
-                    {
-                        if (!klassenWst.ContainsKey(k)) klassenWst[k] = 0;
-                        klassenWst[k] += bl.Wst;
-                    }
-                foreach (var kv in klassenWst.Where(x => x.Value > S)
-                                              .OrderByDescending(x => x.Value))
-                    DiagLog(log, $"  [Diagnose] ⚠️ Klasse {kv.Key}: {kv.Value} Wst > {S} Slots!");
+                // Klassen mit zu wenigen Slots – dieselbe Prüfung wie vor dem Lauf
+                // (KKK, A/B-Woche und Fixierungen berücksichtigt). Die bloße Summe
+                // der Wst meldete gleichzeitig liegende Unterrichte (gleiches KKK,
+                // z. B. alle Vber-Zeilen) zu Unrecht (591).
+                foreach (var k in SlotPruefung.PruefeKlassen(blocks, slots, _klassenGruppen, verbotMinus2Lehrer)
+                             .Where(k => k.ZuWenig))
+                    DiagLog(log, $"  [Diagnose] ⚠️ {SlotPruefung.Klassentext(k)}");
 
                 // Lehrkräfte mit zu wenig freien Slots (ALLE, nicht nur die mit den
                 // meisten Stunden; A/B-Woche und Fixierungen berücksichtigt).
@@ -9364,6 +9423,9 @@ namespace Stundenplan_V2
                     {
                         var block = blocks.FirstOrDefault(b => b.UNr == unr);
                         if (block == null) continue;
+                        if (ZeitwunschUnterricht.Gesperrt(slot, block, verbotMinus2Lehrer))
+                            DiagLog(log, $"  [Diagnose] FixUNr {unr} ({slot.WTag} Std.{slot.Stunde}): die UNr selbst ist dort gesperrt " +
+                                         $"({ZeitwunschUnterricht.Wert(slot, block)} im Blatt ZWU)!");
                         foreach (var t in block.Teile)
                         {
                             if (slot.LehrerWunsch.TryGetValue(t.Lehrer, out int lw) && lw == -3)
@@ -9483,7 +9545,8 @@ namespace Stundenplan_V2
                         foreach (var kw in slot.KlassenWunsch)
                             if (kw.Value == -3) anzahlKlassenSperren++;
 
-                    DiagLog(log, $"  [Diagnose] Existierende -3 Sperren: {anzahlLehrerSperren} Lehrer, {anzahlKlassenSperren} Klassen");
+                    DiagLog(log, $"  [Diagnose] Existierende -3 Sperren: {anzahlLehrerSperren} Lehrer, {anzahlKlassenSperren} Klassen, " +
+                                 $"{ZeitwunschUnterricht.AnzahlSperren(blocks, slots, verbotMinus2: false)} Unterrichte (ZWU)");
 
                     // Zeitlimit der Diagnose-Solves. Früher fest 5 s — für ein
                     // reales Schuljahr reicht das bei den späten Stufen oft
@@ -10239,6 +10302,7 @@ namespace Stundenplan_V2
                 FixUNrn = new List<int>(s.FixUNrn),
                 LehrerWunsch = new Dictionary<string, int>(s.LehrerWunsch),
                 KlassenWunsch = new Dictionary<string, int>(s.KlassenWunsch),
+                UnterrichtWunsch = new Dictionary<int, int>(s.UnterrichtWunsch),
             }).ToList();
 
             // ExtraFreieTage: nicht tauschen - gehören zum Lehrer als Person
@@ -10554,6 +10618,10 @@ namespace Stundenplan_V2
                     bool fixHier = IstFix(b, s);
 
                     // 1) Sperren (-3, bzw. -2 bei "Verbot -2")
+                    if (!(fixRelaxAktiv && fixHier) &&
+                        ZeitwunschUnterricht.Gesperrt(slots[s], bl, verbotMinus2Lehrer))
+                        Grund($"UNr {bl.UNr} ist in {Wo(s)} gesperrt ({ZeitwunschUnterricht.Wert(slots[s], bl)} in ZWU" +
+                              (ZeitwunschUnterricht.Wert(slots[s], bl) == -2 ? ", „Verbot −2“ aktiv" : "") + ").");
                     if (!(fixRelaxAktiv && fixHier))
                         foreach (var tl in bl.Teile)
                         {
@@ -11586,7 +11654,7 @@ namespace Stundenplan_V2
         {
             const int frühereStufen = 8;    // Basis bis harte freie Tage, je tStufe
             const int spätereStufen = 6;    // StD, Bad units, Band, Spät-Früh, Vber 1. Stunde, Bereitschaften, je tVoll
-            const int auslassTests = 15;    // so viele kennt MacheSequenzielleDiagnose höchstens
+            const int auslassTests = 16;    // so viele kennt MacheSequenzielleDiagnose höchstens
             const int kombinationssuche = 160; // Doppelstunden-Gruppen: höchstens 32 Tests zu 5 s
 
             int tStufe = Math.Clamp(zeitlimitSekunden / 4, 5, 60);

@@ -12,6 +12,7 @@ namespace Stundenplan_V2
     /// unabhängig vom übrigen (nicht fixierten) Plan gelten:
     ///   - ZWK-Sperren (-3) seiner Klassen, mit "Ausnahmen ZWK",
     ///   - ZWL-Sperren seiner Lehrkräfte (-3, bzw. -2 mit "Verbot -2"),
+    ///   - eigene Sperren aus dem Blatt ZWU (ebenso -3, bzw. -2 mit "Verbot -2"),
     ///   - Lehrer-/Klassenkollision mit FIXIERTEN Stunden anderer UNrn
     ///     (A/B-Woche, KKK und Klassengruppen wie in den Solver-Regeln).
     /// Das Ergebnis ist deshalb eine Obergrenze: "zu wenige Slots" ist immer
@@ -46,6 +47,10 @@ namespace Stundenplan_V2
             // mehrere Gründe haben, die Zahlen überschneiden sich also.
             public int GesperrtZwk { get; set; }
             public int GesperrtZwl { get; set; }
+            public int GesperrtZwu { get; set; }
+
+            /// <summary>Slots, die durch ZWK oder ZWU wegfallen (jeder einmal gezählt).</summary>
+            public int GesperrtZwkOderZwu { get; set; }
             public int BelegtFix { get; set; }
 
             /// <summary>Klasse bzw. Lehrkraft -> Anzahl gesperrter Slots.</summary>
@@ -65,10 +70,13 @@ namespace Stundenplan_V2
             public bool Knapp => !ZuWenig && ErlaubteSlots.Count <= OffeneStunden + 1;
 
             /// <summary>
-            /// Reichen die Slots schon allein laut ZWK nicht? Dann hilft weder
-            /// ein Lehrertausch noch eine geänderte Fixierung.
+            /// Reichen die Slots schon allein laut ZWK (bzw. ZWU, bzw. beide
+            /// zusammen) nicht? Dann hilft weder ein Lehrertausch noch eine
+            /// geänderte Fixierung.
             /// </summary>
             public bool ZuWenigLautZwk => GeprüfteSlots - GesperrtZwk < OffeneStunden;
+            public bool ZuWenigLautZwu => GeprüfteSlots - GesperrtZwu < OffeneStunden;
+            public bool ZuWenigLautZwkUndZwu => GeprüfteSlots - GesperrtZwkOderZwu < OffeneStunden;
         }
 
         /// <summary>
@@ -127,6 +135,11 @@ namespace Stundenplan_V2
                     foreach (var k in klassen) Zähle(erg.ZwkJeKlasse, k);
                     if (klassen.Count > 0) erg.GesperrtZwk++;
 
+                    // ZWU: Sperre der UNr selbst
+                    bool zwu = ZeitwunschUnterricht.Gesperrt(slots[s], blocks[b], verbotMinus2Lehrer);
+                    if (zwu) erg.GesperrtZwu++;
+                    if (zwu || klassen.Count > 0) erg.GesperrtZwkOderZwu++;
+
                     // ZWL (-3 immer, -2 nur mit "Verbot -2")
                     var lehrer = lehrerVon[b]
                         .Where(l => l != null && slots[s].LehrerWunsch.TryGetValue(l, out int lw) &&
@@ -143,7 +156,7 @@ namespace Stundenplan_V2
                     foreach (var b2 in gegner) erg.FixGegner.Add(blocks[b2].UNr);
                     if (gegner.Count > 0) erg.BelegtFix++;
 
-                    if (klassen.Count == 0 && gegner.Count == 0)
+                    if (klassen.Count == 0 && !zwu && gegner.Count == 0)
                     {
                         if (lehrer.Count == 0) erg.ErlaubteSlots.Add(s);
                         else if (lehrer.Count == 1) Zähle(erg.NurZwlVon, lehrer[0]);
@@ -472,6 +485,8 @@ namespace Stundenplan_V2
                 teile.Add($"ZWK sperrt {e.GesperrtZwk} ({JeName(e.ZwkJeKlasse)})");
             if (e.GesperrtZwl > 0)
                 teile.Add($"ZWL sperrt {e.GesperrtZwl} ({JeName(e.ZwlJeLehrer)})");
+            if (e.GesperrtZwu > 0)
+                teile.Add($"ZWU sperrt {e.GesperrtZwu}");
             if (e.BelegtFix > 0)
                 teile.Add($"fixierte Stunden belegen {e.BelegtFix} " +
                           $"(UNr {Kurzliste(e.FixGegner.Select(u => u.ToString()), ", ", 8)})");
@@ -484,6 +499,11 @@ namespace Stundenplan_V2
                            "Blatt „Ausnahmen ZWK“ das Fach „" +
                            Kurzliste(e.Block.Teile.Select(t => t.Fach), "“ bzw. „", 3) +
                            "“ mit den betroffenen Klassen eintragen.");
+            else if (e.ZuWenigLautZwu)
+                zeilen.Add($"Schon das Blatt „ZWU“ lässt zu wenige Slots. Abhilfe: dort Zeitwünsche bei UNr {e.Block.UNr} lockern.");
+            else if (e.ZuWenigLautZwkUndZwu)
+                zeilen.Add("„ZWK“ und „ZWU“ zusammen lassen zu wenige Slots. Abhilfe: Zeitwünsche der Klassen oder " +
+                           $"bei UNr {e.Block.UNr} lockern.");
             return zeilen;
         }
 

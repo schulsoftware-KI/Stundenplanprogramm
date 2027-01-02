@@ -242,11 +242,27 @@ namespace Stundenplan_V2
 
             // =====================================================
             // 4. ZEITWUNSCH-VERLETZUNG: Block in gesperrtem Slot (-3)
+            //    Zeitwünsche je Unterricht (Blatt ZWU) auch für -2: mit „Verbot -2“
+            //    als Verstoß, sonst als Hinweis.
             // =====================================================
             for (int b = 0; b < B; b++)
             {
                 foreach (int s in blockSlots[b])
                 {
+                    int zwu = ZeitwunschUnterricht.Wert(slots[s], blocks[b]);
+                    string zwuKategorie =
+                        zwu == -3 ? ZeitwunschUnterricht.Kategorie
+                        : zwu != -2 ? ""
+                        : verbotMinus2Lehrer ? ZeitwunschUnterricht.KategorieVerbot
+                        : meldeLeherMinus2 ? ZeitwunschUnterricht.KategorieWeich : "";
+                    if (zwuKategorie.Length > 0)
+                        verletzungen.Add(new Verletzung(
+                            zwuKategorie, slots[s].WTag, slots[s].Stunde, blocks[b].UNr,
+                            string.Join(", ", blocks[b].Teile.Select(t => t.Lehrer).Distinct()),
+                            FachWert(blocks[b]),
+                            $"UNr {blocks[b].UNr} hat {zwu} im Blatt ZWU",
+                            ZeilenText: blocks[b].Zeilentext));
+
                     foreach (var t in blocks[b].Teile)
                     {
                         // Lehrer-Sperre
@@ -1390,6 +1406,8 @@ namespace Stundenplan_V2
                     ["Klassen-Konflikt"]= XLColor.Orange,
                     ["Zeitwunsch Lehrer"]= XLColor.LightYellow,
                     ["Zeitwunsch Klasse"]= XLColor.LightYellow,
+                    [ZeitwunschUnterricht.Kategorie] = XLColor.LightYellow,
+                    [ZeitwunschUnterricht.KategorieVerbot] = XLColor.LightYellow,
                     ["Doppelstunden"]   = XLColor.LightBlue,
                     ["Pausen-Verletzung"]= XLColor.Plum,
                     ["Tagesregel"]      = XLColor.LightSalmon,

@@ -308,6 +308,7 @@ public static class GekoppelteVorplanung
                 KlassenWunsch = o.KlassenWunsch != null
                                     ? new Dictionary<string, int>(o.KlassenWunsch)
                                     : new Dictionary<string, int>(),
+                UnterrichtWunsch = new Dictionary<int, int>(o.UnterrichtWunsch),
             });
         }
         return neu;

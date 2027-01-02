@@ -66,6 +66,11 @@ public class StundenplanInput
     // weil in diesen Fällen still der Standardwert gilt und der Solver dann
     // mit anderen Vorgaben läuft als in der Tabelle stehen.
     public List<string> PmWarnungen { get; set; } = new();
+
+    // Logzeilen zum Blatt "ZWU" (Zeitwünsche je UNr): was gelesen wurde und was
+    // nicht lesbar war. Leer, wenn das Blatt fehlt oder nichts enthält.
+    public List<string> ZwuMeldungen { get; set; } = new();
+
     public HashSet<string> NichtFreieTage { get; set; } = new HashSet<string>();
 
     // Qualitätsfunktion-Gewichte
